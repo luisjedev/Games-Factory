@@ -29,5 +29,6 @@ pnpm site                                       # portada y juegos -> dist/, lo 
 - Primero que sea divertido con geometría simple; después, los assets.
 - No crees un paquete compartido hasta que dos juegos repitan el mismo código.
 - Antes de dar un cambio por terminado: `pnpm --filter <juego> check` y mira las capturas de `artifacts/`.
+- **Al terminar un trabajo (feature cerrada, arreglo, ajuste), haz commit y push directo a `main` sin pedir permiso**, para que Vercel lo despliegue y se pueda probar desde cualquier sitio. Solo con las comprobaciones en verde y nunca con `--force`; si algo falla o queda a medias, no lo subas y dilo.
 - Pregunta antes de usar servicios de pago. Ninguna clave de API puede llegar al código del navegador.
 - Cuando algo no obvio cueste tiempo, añádelo a `docs/aprendizajes.md`: qué pasaba, por qué y cómo se resuelve.
