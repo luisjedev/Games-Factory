@@ -1,0 +1,121 @@
+// Todas las poses y secuencias de las figuras a dos patas, jugador y enemigos.
+import { WEAPONS } from './sim.ts';
+import { pose, type Key, type Pose, type PoseSpec } from './rig.ts';
+
+const P = (base: Pose, spec: PoseSpec) => pose(spec, base);
+
+/** De pie, con las rodillas sueltas. */
+const stand = pose({
+  hip: [0, -0.045, 0], chest: [0.04, 0, 0], rf: [-0.07, 0.1, 0.15], lf: [0.07, 0.1, -0.14],
+  R: [0.16, 0.86, 0.36], Rd: [0.85, 0.35, 0.2], Ru: [-0.35, 0.9, 0],
+  L: [0.12, 0.86, -0.36], Ld: [1, 0, 0], Lu: [0, 1, 0],
+});
+
+export const IDLE: Pose[] = [
+  P(stand, {}),
+  P(stand, { R: [0.02, 0.92, 0.34], Rd: [0.75, 0.62, 0.05], Ru: [-0.62, 0.75, 0], two: 0 }),
+  P(stand, { L: [0.2, 0.92, -0.36], Ld: [0.95, -0.25, 0.1], Lu: [0.2, 0.9, 0.35], R: [0.1, 0.84, 0.34] }),
+];
+
+// --- Gladius ---
+const slashR = P(stand, { // cargado a la derecha
+  hip: [-0.05, -0.1, 0.03], hipR: [0.02, -0.45, 0], chest: [0.0, -0.75, -0.06], rf: [-0.24, 0.1, 0.2], lf: [0.2, 0.1, -0.13],
+  R: [-0.2, 1.22, 0.5], Rd: [-0.55, 0.35, 0.75], Ru: [0.8, 0, 0.55], L: [0.3, 1.0, -0.26],
+});
+const midR = P(stand, {
+  hip: [0.1, -0.13, 0], hipR: [0.14, 0.15, 0], chest: [0.12, 0.2, 0], rf: [0.1, 0.1, 0.19], lf: [0.16, 0.1, -0.16],
+  R: [0.52, 1.1, 0.12], Rd: [1, 0.02, 0.05], Ru: [0, 0, -1], L: [0.02, 0.92, -0.42],
+});
+const endL = P(stand, { // salida a la izquierda, y arranque del revés
+  hip: [0.12, -0.13, -0.02], hipR: [0.1, 0.5, 0], chest: [0.08, 0.75, 0.08], rf: [0.3, 0.1, 0.12], lf: [-0.12, 0.1, -0.2], lp: 0.5,
+  R: [0.24, 1.06, -0.42], Rd: [-0.25, 0.15, -1], Ru: [-1, 0, 0.2], L: [-0.18, 0.95, -0.4],
+});
+const midL = P(midR, { hipR: [0.14, -0.1, 0], chest: [0.12, -0.15, 0], R: [0.53, 1.12, 0.05], Rd: [1, 0.08, -0.05], Ru: [0, 0, 1] });
+const endR = P(slashR, { hip: [0.08, -0.12, 0.02], hipR: [0.1, -0.5, 0], chest: [0.05, -0.7, -0.05], rf: [-0.18, 0.1, 0.2], rp: 0.5, lf: [0.28, 0.1, -0.12], R: [0.02, 1.2, 0.62], Rd: [-0.35, 0.3, 0.9] });
+const over = P(stand, { // por encima de la cabeza, en el aire
+  hip: [-0.02, 0.2, 0], hipR: [-0.22, -0.15, 0], chest: [-0.24, -0.25, 0], head: [-0.05, 0, 0], rf: [-0.28, 0.28, 0.15], rp: 0.7, lf: [0.12, 0.36, -0.14], lp: 0.4,
+  R: [-0.1, 1.66, 0.22], Rd: [-0.75, 0.65, 0], Ru: [-0.6, -0.75, 0], L: [0.32, 1.42, -0.24],
+});
+const slam = P(stand, {
+  hip: [0.16, -0.24, 0], hipR: [0.42, 0.12, 0], chest: [0.42, 0.18, 0], head: [0.12, 0, 0], rf: [-0.22, 0.1, 0.18], rp: 0.5, lf: [0.36, 0.1, -0.16],
+  R: [0.6, 0.7, 0.06], Rd: [0.88, -0.42, 0], Ru: [0.42, 0.88, 0], L: [-0.22, 0.95, -0.4],
+});
+const spin = P(stand, {
+  hip: [0, -0.16, 0], hipR: [0.08, 0, 0], chest: [0.05, -0.35, 0], rf: [-0.1, 0.1, 0.24], lf: [0.12, 0.1, -0.24], rp: 0.4,
+  R: [0.12, 1.08, 0.66], Rd: [0.15, 0.02, 1], Ru: [1, 0, -0.15], L: [-0.1, 1.05, -0.6],
+});
+
+// --- Lanza ---
+const gripTwo = P(stand, { hipR: [0.05, -0.35, 0], chest: [0.05, -0.35, 0], two: 1 });
+const pull = P(gripTwo, {
+  hip: [-0.1, -0.13, 0], hipR: [-0.02, -0.55, 0], chest: [0, -0.5, 0], rf: [-0.3, 0.1, 0.16], lf: [0.18, 0.1, -0.12],
+  R: [-0.32, 1.04, 0.28], Rd: [1, 0.02, -0.1], Ru: [0, 1, 0],
+});
+const thrust = P(gripTwo, {
+  hip: [0.2, -0.17, 0], hipR: [0.26, -0.15, 0], chest: [0.16, 0.1, 0], rf: [-0.3, 0.1, 0.17], rp: 0.6, lf: [0.42, 0.1, -0.12],
+  R: [0.42, 1.1, 0.1], Rd: [1, -0.03, 0], Ru: [0, 1, 0],
+});
+const sweepR = P(slashR, { hip: [-0.08, -0.16, 0], chest: [0, -0.95, -0.08], two: 1, R: [-0.22, 1.1, 0.42], Rd: [-0.2, 0.05, 1] });
+const sweepM = P(midR, { two: 1, hip: [0.12, -0.2, 0], R: [0.36, 1.02, 0.14], Rd: [1, 0, 0.05] });
+const sweepL = P(endL, { two: 0.6, hip: [0.1, -0.2, 0], R: [0.3, 1.02, -0.28], Rd: [-0.1, 0.05, -1] });
+const charge = P(thrust, { hip: [0.15, -0.16, 0], hipR: [0.45, -0.25, 0], R: [0.2, 1.0, 0.2] });
+
+// --- Arco ---
+const aim = P(stand, {
+  hip: [-0.03, -0.09, 0], hipR: [0, -0.55, 0], chest: [0, -0.55, 0], rf: [-0.22, 0.1, 0.14], lf: [0.2, 0.1, -0.1],
+  L: [0.5, 1.18, -0.12], Ld: [1, 0.02, 0], Lu: [0, 1, 0.12], R: [0.34, 1.17, -0.05],
+});
+const drawn = P(aim, { hip: [-0.08, -0.1, 0], chest: [-0.03, -0.75, 0], R: [-0.06, 1.2, 0.2] });
+const loose = P(aim, { hip: [-0.1, -0.09, 0], chest: [-0.06, -0.8, 0], L: [0.48, 1.24, -0.14], R: [-0.32, 1.2, 0.42] });
+
+/** Extremo de la ventana de golpe: preparar, golpear, acompañar, aguantar y volver. */
+function hit(w: number, i: number, wind: Pose, mid: Pose, end: Pose, follow = 0.07): Key[] {
+  const m = WEAPONS[w].combo[i], h = m.hits[0];
+  return [[0, wind], [h * 0.55, wind], [h, mid, 'in'], [h + follow, end, 'out'], [m.free, end], [m.dur, IDLE[w]]];
+}
+const shot = (h: number, free: number, dur: number): Key[] => [[0, aim], [h * 0.75, drawn, 'out'], [h, drawn], [h + 0.03, loose, 'out'], [free, loose], [dur, IDLE[2]]];
+const [bow, spear, sword] = [WEAPONS[2], WEAPONS[1], WEAPONS[0]];
+
+export const ATTACKS: { combo: Key[][]; special: Key[] }[] = [
+  {
+    combo: [hit(0, 0, slashR, midR, endL), hit(0, 1, endL, midL, endR), hit(0, 2, over, slam, P(slam, { hip: [0.14, -0.28, 0] }), 0.05)],
+    special: [[0, slashR], [0.06, spin], [0.5, spin], [sword.special.free, endR], [sword.special.dur, IDLE[0]]],
+  },
+  {
+    combo: [hit(1, 0, pull, thrust, thrust), hit(1, 1, P(pull, { R: [-0.3, 1.22, 0.3] }), P(thrust, { R: [0.44, 1.16, 0.1] }), P(thrust, { R: [0.44, 1.16, 0.1] })), hit(1, 2, sweepR, sweepM, sweepL, 0.12)],
+    special: [[0, pull], [0.07, pull], [0.12, charge, 'in'], [0.44, charge], [spear.special.free, thrust], [spear.special.dur, IDLE[1]]],
+  },
+  {
+    combo: bow.combo.map((m) => shot(m.hits[0], m.free, m.dur)),
+    special: shot(bow.special.hits[0], bow.special.free, bow.special.dur),
+  },
+];
+
+export const TUCK = P(stand, {
+  ball: 1, hip: [0, -0.2, 0], chest: [0.75, 0, 0], head: [0.7, 0, 0], rf: [0.26, 0.42, 0.13], lf: [0.2, 0.46, -0.13],
+  R: [0.42, 0.72, 0.2], Rd: [0.7, -0.5, 0.4], Ru: [0, 1, 0], L: [0.42, 0.7, -0.2],
+});
+export const FLINCH = P(stand, { hip: [-0.12, -0.14, 0], hipR: [-0.22, 0.2, 0], chest: [-0.2, 0.2, 0.1], head: [-0.3, 0, 0.1], R: [0.1, 1.05, 0.55], L: [0.2, 1.1, -0.5], rf: [-0.28, 0.1, 0.18] });
+export const FALLEN = P(stand, {
+  ball: 1, hip: [-0.1, -0.5, 0], hipR: [-1.5, 0.15, 0], head: [-0.1, 0.3, 0], chest: [-0.05, 0, 0],
+  R: [0.05, 1.05, 0.6], Rd: [0.1, 0.2, 1], L: [0.04, 1.2, -0.6], rf: [0.04, 0.12, 0.2], lf: [0.12, 0.16, -0.17],
+});
+
+// --- Legionario muerto ---
+const guard = P(stand, {
+  hip: [0, -0.1, 0], hipR: [0.08, -0.3, 0], chest: [0.1, -0.12, 0], head: [0.08, 0, 0.06], rf: [-0.2, 0.1, 0.17], lf: [0.15, 0.1, -0.13],
+  L: [0.36, 0.98, -0.16], Ld: [1, 0, 0.05], Lu: [0.05, 1, 0], R: [-0.02, 0.98, 0.42], Rd: [0.7, 0.6, 0.15], Ru: [-0.6, 0.7, 0],
+});
+const legWind = P(guard, { hip: [-0.08, -0.12, 0], hipR: [-0.05, -0.5, 0], chest: [-0.1, -0.8, -0.1], R: [-0.28, 1.42, 0.42], Rd: [-0.6, 0.65, 0.45], Ru: [0.75, 0.2, 0.55], L: [0.4, 1.0, -0.2] });
+const legMid = P(midR, { L: [-0.05, 0.95, -0.44], Ld: [0.3, 0, -1], R: [0.52, 1.0, 0.1] });
+const legEnd = P(endL, { hip: [0.16, -0.22, 0], hipR: [0.3, 0.45, 0], chest: [0.25, 0.7, 0], R: [0.26, 0.78, -0.4], L: [-0.15, 0.95, -0.42], Ld: [0.2, 0, -1] });
+
+// --- Sátiro ---
+const goat = P(stand, { hip: [0, -0.1, 0], chest: [0.16, 0, 0], head: [0.1, 0, 0], R: [0.06, 0.98, 0.4], Rd: [1, 0.15, 0], Ru: [0, 1, 0], L: [0.26, 1.0, -0.34] });
+const goatWind = P(goat, { hip: [-0.12, -0.08, 0], hipR: [-0.12, -0.5, 0], chest: [-0.2, -0.7, 0], head: [0, 0, 0], rf: [-0.32, 0.1, 0.16], lf: [0.26, 0.16, -0.12], R: [-0.3, 1.45, 0.42], Rd: [1, 0.08, -0.05], L: [0.48, 1.35, -0.2] });
+const goatThrow = P(goat, { hip: [0.16, -0.18, 0], hipR: [0.35, 0.3, 0], chest: [0.35, 0.5, 0], R: [0.55, 0.95, -0.05], Rd: [0.6, -0.8, 0], L: [-0.2, 1.0, -0.45], rf: [-0.3, 0.12, 0.15], rp: 0.7, lf: [0.35, 0.1, -0.13] });
+
+export const ENEMY = {
+  legionario: { idle: guard, wind: legWind, mid: legMid, end: legEnd },
+  satiro: { idle: goat, wind: goatWind, mid: goatThrow, end: goatThrow },
+};

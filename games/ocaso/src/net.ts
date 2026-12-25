@@ -5,7 +5,7 @@ import {
   type Cmd, type Enemy, type Ev, type Kind, type Obstacle, type Player, type Shot, type World,
 } from './sim.ts';
 
-export const VERSION = 1; // súbelo al cambiar el protocolo o las reglas
+export const VERSION = 2; // súbelo al cambiar el protocolo o las reglas
 const SNAP_EVERY = 3; // pasos entre fotos: 20 por segundo
 const DELAY = 6; // pasos de retraso con los que el invitado ve a los demás, para interpolar
 const SILENCE = 8; // segundos sin noticias para dar por perdido a alguien
@@ -36,10 +36,10 @@ export const cleanName = (s: unknown) => String(s ?? '').replace(/\s+/g, ' ').tr
 
 /** Una orden que viene de la red no es de fiar: números finitos y dentro de rango, o nada. */
 export function readCmd(raw: unknown): Cmd | null {
-  if (!Array.isArray(raw) || raw.length !== 6 || !raw.every(Number.isFinite)) return null;
-  const [n, x, z, a, b, w] = raw as number[];
+  if (!Array.isArray(raw) || raw.length !== 7 || !raw.every(Number.isFinite)) return null;
+  const [n, x, z, a, b, w, l] = raw as number[];
   if (!Number.isInteger(n) || !Number.isInteger(b) || w < 0 || w > 2 || !Number.isInteger(w)) return null;
-  return { n, x: Math.max(-1, Math.min(1, x)), z: Math.max(-1, Math.min(1, z)), a, b: b & 7, w };
+  return { n, x: Math.max(-1, Math.min(1, x)), z: Math.max(-1, Math.min(1, z)), a, b: b & 7, w, l: Math.max(0, Math.min(1, l)) };
 }
 
 type Guest = { link: Link; id: number; queue: Cmd[]; ack: number; seen: number; quiet: number };
@@ -221,7 +221,7 @@ export class GuestSession implements Session {
       return;
     }
     // Lo que viaja redondeado se predice redondeado: los dos lados calculan lo mismo.
-    const cmd: Cmd = { ...input, n: ++this.n, x: r2(input.x), z: r2(input.z), a: r2(input.a) };
+    const cmd: Cmd = { ...input, n: ++this.n, x: r2(input.x), z: r2(input.z), a: r2(input.a), l: r2(input.l) };
     this.sent.push(cmd);
     if (this.sent.length > 60) this.sent.shift();
     if (this.me) {
@@ -230,7 +230,7 @@ export class GuestSession implements Session {
     }
     this.off.x *= 0.85;
     this.off.z *= 0.85;
-    if (this.n % 2 === 0) this.link.send({ t: 'c', c: this.sent.slice(-MAX_QUEUE).map((c) => [c.n, c.x, c.z, c.a, c.b, c.w]) });
+    if (this.n % 2 === 0) this.link.send({ t: 'c', c: this.sent.slice(-MAX_QUEUE).map((c) => [c.n, c.x, c.z, c.a, c.b, c.w, c.l]) });
 
     // El reloj persigue suavemente a la última foto.
     const last = this.snaps[this.snaps.length - 1];

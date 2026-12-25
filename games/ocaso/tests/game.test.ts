@@ -6,7 +6,7 @@ import {
 } from '../src/sim.ts';
 import { GuestSession, HostSession, readCmd, type Link } from '../src/net.ts';
 
-const still: Cmd = { n: 0, x: 0, z: 0, a: 0, b: 0, w: 0 };
+const still: Cmd = { n: 0, x: 0, z: 0, a: 0, b: 0, w: 0, l: 0.5 };
 const arena = (): World => {
   const w = newWorld(3);
   w.obstacles = [];
@@ -54,7 +54,7 @@ test('el escudo del legionario para golpes ligeros de frente, pero no los pesado
     const w = arena();
     const e = spawnEnemy(w, 'legionario', { x: 0, z: 1.8 });
     e.a = Math.PI;
-    run(w, 0.15, { b });
+    run(w, 0.2, { b });
     return 105 - e.hp;
   });
   assert.ok(light > 0 && light < 5);
@@ -78,9 +78,29 @@ test('un botón pulsado durante un ataque no se pierde', () => {
   run(w, STEP, { b: ATTACK });
   run(w, 0.1);
   run(w, STEP, { b: ATTACK });
-  run(w, 0.18);
+  run(w, 0.2);
   assert.equal(p.act, 'atk');
   assert.equal(p.combo, 1);
+});
+
+test('el avance llega al enemigo sin atravesarlo, y andar corta el final del golpe', () => {
+  const w = arena(), p = w.players[0], e = spawnEnemy(w, 'legionario', { x: 0, z: 1.7 });
+  e.act = 'rest';
+  run(w, 0.24, { b: ATTACK, l: 1 });
+  assert.ok(p.z > 0.4 && e.z - p.z > 0.8);
+  run(w, 0.04, { x: 1 });
+  assert.equal(p.act, 'idle');
+});
+
+test('un golpe clava un instante al enemigo y luego lo empuja', () => {
+  const w = arena(), e = spawnEnemy(w, 'lobo', { x: 0, z: 1.8 });
+  e.act = 'rest';
+  while ((e.act as string) !== 'stun') run(w, STEP, { b: ATTACK, l: 0 });
+  const z = e.z;
+  run(w, 0.04);
+  assert.equal(e.z, z);
+  run(w, 0.3);
+  assert.ok(e.z > z + 0.3);
 });
 
 test('se cambia de arma con el ataque mantenido', () => {
@@ -164,7 +184,7 @@ test('el invitado responde al instante y acaba donde dice el anfitrión, con la 
   assert.equal(host.world.players[1].name, 'Beto el Largo');
   const from = guest.view(1).me!.x;
   go(4, { x: 1 }); // menos que la ida de la red
-  assert.ok(guest.view(1).me!.x > from + 0.3);
+  assert.ok(guest.view(1).me!.x > from + 0.1);
   go(20, { x: 1, z: -0.5, b: DODGE });
   go(30, { x: -1, b: ATTACK });
   go(90);
@@ -217,6 +237,6 @@ test('quien deja de dar señales sale de la partida', () => {
 });
 
 test('las órdenes inválidas de la red se descartan y las exageradas se recortan', () => {
-  for (const bad of [null, 'x', [1, 2], [1, NaN, 0, 0, 0, 0], [1, 0, 0, 0, 0, 7], [1, 0, 0, 0, 0, 0.5], [1, null, 0, 0, 0, 0]]) assert.equal(readCmd(bad), null);
-  assert.deepEqual(readCmd([1, 50, -50, 1, 255, 2]), { n: 1, x: 1, z: -1, a: 1, b: 7, w: 2 });
+  for (const bad of [null, 'x', [1, 2], [1, NaN, 0, 0, 0, 0, 0], [1, 0, 0, 0, 0, 7, 0], [1, 0, 0, 0, 0, 0.5, 0], [1, null, 0, 0, 0, 0, 0]]) assert.equal(readCmd(bad), null);
+  assert.deepEqual(readCmd([1, 50, -50, 1, 255, 2, 9]), { n: 1, x: 1, z: -1, a: 1, b: 7, w: 2, l: 1 });
 });

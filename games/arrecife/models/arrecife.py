@@ -6,7 +6,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).parent))
 import numpy as np
-from _malla import TAU, Malla, curva, mezcla, rgb, ruido, suave, unit
+from malla import TAU, Malla, curva, mezcla, rgb, ruido, suave, unit
 
 azar = np.random.default_rng(7)
 CLARO, HONDO, PUNTA = rgb("#f4e6e0"), rgb("#a58a94"), rgb("#ffffff")

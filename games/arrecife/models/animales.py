@@ -5,7 +5,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).parent))
 import numpy as np
-from _malla import TAU, Malla, cuerpo, curva, mezcla, rgb, ruido, suave, unit
+from malla import TAU, Malla, cuerpo, curva, mezcla, rgb, ruido, suave, unit
 
 BLANCO, NEGRO = rgb("#fbf6ea"), rgb("#10121c")
 

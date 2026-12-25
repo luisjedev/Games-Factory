@@ -12,6 +12,8 @@ import bpy
 import numpy as np
 from mathutils import Vector
 
+sys.path.insert(0, str(Path(__file__).parent))  # malla.py, común a todos los juegos
+
 args = sys.argv[sys.argv.index("--") + 1:]
 script = Path(args[0]).resolve()
 game = script.parent.parent

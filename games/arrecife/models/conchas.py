@@ -5,7 +5,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).parent))
 import numpy as np
-from _malla import Malla, mezcla, rgb, suave
+from malla import Malla, mezcla, rgb, suave
 
 COSTILLAS = 11
 m = Malla()

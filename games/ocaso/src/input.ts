@@ -1,5 +1,5 @@
 // Teclado y ratón, o mando de Xbox. Devuelve órdenes ya giradas a los ejes del mundo.
-import { ATTACK, DODGE, SPECIAL, angleDiff, angleTo, type Cmd } from './sim.ts';
+import { ATTACK, DODGE, KINDS, PLAYER_R, SPECIAL, angleDiff, angleTo, type Cmd, type Enemy } from './sim.ts';
 import type { View } from './net.ts';
 
 const MOVE: Record<string, [number, number]> = {
@@ -8,7 +8,9 @@ const MOVE: Record<string, [number, number]> = {
 };
 const BUTTONS: Record<string, number> = { KeyJ: ATTACK, KeyK: SPECIAL, Space: DODGE, ShiftLeft: DODGE };
 const DEAD_ZONE = 0.2;
-const ASSIST = { range: 7, angle: 0.9 }; // sin ratón, el golpe busca al enemigo que queda más de frente
+// El golpe busca al enemigo que queda más de frente. Con ratón solo corrige un poco: manda quien apunta.
+const ASSIST = { keys: { range: 6, angle: 0.95 }, mouse: { range: 4.5, angle: 0.5 }, bow: { range: 14, angle: 0.13 } };
+const LUNGE = [1.1, 0.9, 0], IDEAL = [0.85, 1.7, 0]; // avance del golpe y distancia cómoda de cada arma
 
 /** Mandos con la disposición estándar, la de Xbox. */
 export function gamepads(): Gamepad[] {
@@ -103,24 +105,28 @@ export function createInput(canvas: HTMLCanvasElement): Input {
       }
       const dir = toWorld(x, y);
       if (Math.hypot(x, y) > DEAD_ZONE) facing = Math.atan2(dir.x, dir.z);
-      if (aim === null) {
-        if (mouse) aim = mouseAim(mouse.x, mouse.y);
-        else {
-          aim = facing;
-          if (view.me) {
-            let best = Infinity;
-            for (const e of view.enemies) {
-              const d = Math.hypot(e.x - view.me.x, e.z - view.me.z), a = angleTo(view.me, e), off = Math.abs(angleDiff(a, facing));
-              // De cerca vale cualquier dirección: el enemigo pegado siempre es el objetivo.
-              if (d > ASSIST.range * (weapon === 2 ? 2 : 1) || (off > ASSIST.angle && d > 2.6)) continue;
-              const score = d * (1 + off);
-              if (score < best) { best = score; aim = a; }
-            }
-            if (b & (ATTACK | SPECIAL)) facing = aim;
-          }
+      const exact = aim !== null || mouse !== null;
+      aim ??= mouse ? mouseAim(mouse.x, mouse.y) : facing;
+      let l = 0.55; // sin objetivo, un paso corto
+      const me = view.me;
+      if (me) {
+        const help = !exact ? ASSIST.keys : weapon === 2 ? ASSIST.bow : ASSIST.mouse, reach = !exact && weapon === 2 ? 14 : help.range;
+        let best = Infinity, target: Enemy | null = null;
+        for (const e of view.enemies) {
+          const d = Math.hypot(e.x - me.x, e.z - me.z), off = Math.abs(angleDiff(angleTo(me, e), aim));
+          // Sin ratón, de cerca vale cualquier dirección: el enemigo pegado siempre es el objetivo.
+          if (d > reach || (off > help.angle && (exact || d > 2.6))) continue;
+          const score = d * (1 + off * 1.5);
+          if (score < best) { best = score; target = e; }
         }
+        if (target) {
+          aim = angleTo(me, target);
+          const gap = Math.hypot(target.x - me.x, target.z - me.z) - KINDS[target.k].r - PLAYER_R - (IDEAL[weapon] - 0.45);
+          l = LUNGE[weapon] ? Math.max(0, Math.min(1, gap / LUNGE[weapon])) : 0;
+        }
+        if (!exact && b & (ATTACK | SPECIAL)) facing = aim;
       }
-      return { x: dir.x, z: dir.z, a: aim, b, w: weapon };
+      return { x: dir.x, z: dir.z, a: aim, b, w: weapon, l };
     },
   };
 }

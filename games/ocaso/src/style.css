@@ -3,7 +3,7 @@
 body { margin: 0; overflow: hidden; background: #1a2330; color: #f6ecd8; font: 16px/1.4 Georgia, 'Times New Roman', serif; user-select: none; }
 canvas { position: fixed; inset: 0; width: 100%; height: 100%; }
 #labels, #hud { position: fixed; inset: 0; pointer-events: none; overflow: hidden; text-shadow: 0 1px 3px #000c; }
-#labels span { position: absolute; font: 700 20px/1 system-ui, sans-serif; color: #fff; will-change: transform; }
+#labels span { position: absolute; font: 800 21px/1 system-ui, sans-serif; color: #fff; -webkit-text-stroke: 3px #1a1008; paint-order: stroke fill; will-change: transform; }
 #labels .big { font-size: 28px; color: #ffcf5a; }
 #labels .block { font-size: 15px; color: #a9b9cc; }
 #labels .mine { font-size: 24px; color: #ff6a55; }

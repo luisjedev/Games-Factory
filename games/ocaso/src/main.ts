@@ -1,12 +1,13 @@
 import * as THREE from 'three';
-import { arrowGeometry, COLORS, createEnemy, createPlayer, javelinGeometry, poseEnemy, posePlayer, type Actor } from './actors.ts';
+import { COLORS, createEnemy, createPlayer, geometry, loadModels, poseEnemy, posePlayer, type Actor } from './actors.ts';
 import { createFx } from './fx.ts';
 import { createInput, gamepads } from './input.ts';
 import { CODE_CHARS, CODE_LENGTH, cleanCode, joinRoom, openRoom, type Room } from './link.ts';
 import { GuestSession, HostSession, cleanName, type Session, type View } from './net.ts';
+import { lifeMaterial, wind } from './material.ts';
 import { createStage } from './scene.ts';
 import { mute, play, wake } from './sound.ts';
-import { ARENA, KINDS, MAX_HP, MAX_ST, STEP, WEAPONS, makeObstacles, spawnEnemy, type Cmd, type Ev, type Kind } from './sim.ts';
+import { ARENA, KINDS, MAX_HP, MAX_ST, STEP, WEAPONS, addPlayer, makeObstacles, newWorld, spawnEnemy, type Cmd, type Ev, type Kind } from './sim.ts';
 
 const $ = <T extends HTMLElement = HTMLElement>(s: string) => document.querySelector<T>(s)!;
 const canvas = $<HTMLCanvasElement>('canvas'), menu = $('#menu'), hud = $('#hud'), labels = $('#labels');
@@ -16,6 +17,13 @@ const joinForm = $<HTMLFormElement>('#join'), codeInput = $<HTMLInputElement>('#
 const query = new URLSearchParams(location.search);
 const testing = import.meta.env.DEV || query.has('test');
 
+try {
+  await loadModels((done) => { playButton.textContent = `Cargando… ${Math.round(done * 100)} %`; });
+} catch (e) {
+  playButton.textContent = 'Sin cargar';
+  $('#message').textContent = 'No se han podido cargar los modelos. Comprueba tu conexión y recarga la página.';
+  throw e;
+}
 const stage = createStage(canvas);
 const fx = createFx(stage, labels);
 const input = createInput(canvas);
@@ -105,6 +113,7 @@ function leave(message?: string) {
   room = null;
   view = EMPTY;
   hud.hidden = true;
+  snapCamera = true;
   setBusy(false);
   clearActors();
   home(message);
@@ -251,9 +260,9 @@ function menuPad() {
 // --- Dibujo del estado ---
 const actors = new Map<number, Actor>(), foes = new Map<number, Actor & { k: Kind }>();
 const names = new Map<number, HTMLElement>();
-const shotMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.6, emissive: '#ffb060', emissiveIntensity: 0.25 });
-const arrows = [arrowGeometry, javelinGeometry].map((g) => {
-  const m = new THREE.InstancedMesh(g, shotMat, 64);
+const shotMat = lifeMaterial('#ffffff', 0.9);
+const arrows = ['flecha', 'jabalina'].map((name) => {
+  const m = new THREE.InstancedMesh(geometry(name), shotMat, 64);
   m.frustumCulled = false;
   m.castShadow = true;
   m.count = 0;
@@ -261,7 +270,9 @@ const arrows = [arrowGeometry, javelinGeometry].map((g) => {
   return m;
 });
 const dummy = new THREE.Object3D();
-let snapCamera = true;
+const HERO = 99, hero = addPlayer(newWorld(1), 0, '');
+Object.assign(hero, { x: -11.5, z: -11.5, a: Math.PI / 4 + 0.35, inv: 0 });
+let snapCamera = true, far = 28;
 let lastAct = 'idle';
 
 function dropActor(a: Actor) {
@@ -271,6 +282,7 @@ function dropActor(a: Actor) {
 function clearActors() {
   for (const a of [...actors.values(), ...foes.values()]) dropActor(a);
   for (const el of names.values()) el.remove();
+  fx.clear();
   actors.clear();
   foes.clear();
   names.clear();
@@ -281,20 +293,25 @@ function react(e: Ev) {
   if (e.k === 'hit' || e.k === 'block') {
     let near: Actor | undefined, best = 1.5;
     for (const f of foes.values()) { const d = Math.hypot(f.x - e.x, f.z - e.z); if (d < best) { best = d; near = f; } }
+    const strong = e.n >= 20, by = view.players.find((p) => p.id === e.by), dir = by ? Math.atan2(e.x - by.x, e.z - by.z) : 0;
     if (near) near.flash = 1;
-    fx.number(e.x, e.z, String(e.n), e.k === 'block' ? 'block' : e.n >= 20 ? 'big' : '');
-    fx.burst(e.x, 1, e.z, e.k === 'block' ? 5 : e.n >= 20 ? 12 : 7, e.k === 'block' ? '#bcd0ff' : '#ffd27a', e.n >= 20 ? 9 : 6);
-    if (e.n >= 20) stage.shake(0.09);
-    play(e.k);
+    fx.number(e.x, e.z, String(e.n), e.k === 'block' ? 'block' : strong ? 'big' : '');
+    fx.impact(e.x, e.z, dir, strong, e.k === 'block' ? '#9dbcff' : '#ffb050');
+    // Cuerpo a cuerpo, el arma se queda clavada un instante en lo que golpea.
+    const hitter = actors.get(e.by);
+    if (hitter && by && by.w !== 2) hitter.hold = Math.max(hitter.hold, strong ? 0.085 : 0.05);
+    if (by && by.id === view.me?.id) { stage.kick(dir, strong ? 0.32 : 0.13); if (strong) stage.shake(0.07); }
+    play(strong && e.k === 'hit' ? 'heavy' : e.k);
   } else if (e.k === 'die') {
-    fx.burst(e.x, 0.8, e.z, 18, e.who === 'legionario' ? '#cfcdb4' : '#a3342a', 7, 1.4);
+    fx.burst(e.x, 0.8, e.z, 14, e.who === 'legionario' ? '#ffe2a0' : '#ff5a30', 7, 1.2, 2, e.n);
+    fx.dust(e.x, e.z, 5);
     play('die');
   } else if (e.k === 'hurt') {
     const mine = Number(e.who) === view.me?.id, a = actors.get(Number(e.who));
-    if (a) a.flash = 1;
-    fx.burst(e.x, 1.1, e.z, 9, '#ff5a45', 6);
+    if (a) a.flash = a.flinch = 1;
+    fx.burst(e.x, 1.1, e.z, 9, '#ff3a25', 6);
     if (mine) { fx.number(e.x, e.z, `-${e.n}`, 'mine'); stage.shake(0.3); play('hurt'); }
-  } else if (e.k === 'spawn') fx.burst(e.x, 0.3, e.z, 8, '#5d5148', 4, 1.6);
+  } else if (e.k === 'spawn') fx.dust(e.x, e.z, 6, 1.4);
   else if (e.k === 'wave' || e.k === 'clear') play(e.k);
 }
 
@@ -342,7 +359,7 @@ function drawHud() {
 
 function draw(dt: number) {
   const { me, players, enemies, shots } = view;
-  for (const [id, a] of actors) if (!players.some((p) => p.id === id)) {
+  for (const [id, a] of actors) if (!players.some((p) => p.id === id) && (id !== HERO || me)) {
     dropActor(a);
     actors.delete(id);
     names.get(id)?.remove();
@@ -358,7 +375,8 @@ function draw(dt: number) {
       actors.set(p.id, a);
     }
     if (posePlayer(a, p, dt)) {
-      fx.swing(p, a.root, p.act === 'esp' ? '#ffb95e' : '#ffe9c4');
+      fx.swing(p, a.root, p.act === 'esp' || p.combo === 2 ? '#ff9a3c' : '#ffd9a0');
+      if (p.w === 0 && p.act === 'atk' && p.combo === 2) fx.dust(p.x + Math.sin(p.a) * 1.6, p.z + Math.cos(p.a) * 1.6, 7, 1.2);
       play(p.w === 2 ? 'bow' : 'swing');
     }
     if (p.id !== me?.id) {
@@ -370,17 +388,18 @@ function draw(dt: number) {
         labels.append(el);
         names.set(p.id, el);
       }
-      fx.project(el, p.x, 2.5, p.z);
+      fx.project(el, p.x, 2.45, p.z);
     }
   }
   if (me) {
-    if (me.act === 'roll' && lastAct !== 'roll') { play('roll'); fx.burst(me.x, 0.1, me.z, 6, '#8a7355', 3, 1.3); }
+    if (me.act === 'roll' && lastAct !== 'roll') { play('roll'); fx.dust(me.x, me.z, 5); }
     lastAct = me.act;
   }
   // Lo que ha muerto cae donde estaba; si la partida se reinicia, simplemente se quita.
   for (const [id, a] of foes) if (!enemies.some((e) => e.id === id)) {
     a.warn!.visible = false;
-    if (view.wave) fx.fall(a.root, a.mat);
+    const end = view.events.find((e) => e.k === 'die' && Math.hypot(e.x - a.x, e.z - a.z) < 2);
+    if (end) fx.fall(a, end.n);
     else dropActor(a);
     foes.delete(id);
   }
@@ -397,8 +416,8 @@ function draw(dt: number) {
   for (const s of shots) {
     const m = arrows[s.own < 0 ? 1 : 0];
     if (m.count >= 64) continue;
-    dummy.position.set(s.x, 1.1, s.z);
-    dummy.rotation.y = s.a;
+    dummy.position.set(s.x, 1.15, s.z);
+    dummy.rotation.y = s.a - Math.PI / 2;
     dummy.scale.setScalar(s.heavy ? 1.35 : 1);
     dummy.updateMatrix();
     m.setMatrixAt(m.count++, dummy.matrix);
@@ -406,13 +425,19 @@ function draw(dt: number) {
   }
   for (const e of view.events) if (e.id > seenEvent) { seenEvent = e.id; react(e); }
   if (session) drawHud();
-  if (me) stage.follow(me.x, me.z, dt, snapCamera);
-  else stage.follow(-6, -6, dt, snapCamera);
+  wind.uPush.value.forEach((v, i) => { const p = players[i]; v.set(p?.x ?? 999, 0, p?.z ?? 0); });
+  if (me) stage.follow(me.x, me.z, dt, snapCamera, far);
+  else { // portada: el héroe junto al fuego
+    const a = actors.get(HERO) ?? createPlayer(0);
+    if (!actors.has(HERO)) { stage.scene.add(a.root); actors.set(HERO, a); }
+    posePlayer(a, hero, dt);
+    stage.follow(hero.x - 1.4, hero.z + 1.4, dt, snapCamera, 14);
+  }
   snapCamera = false;
 }
 
 // --- Bucle ---
-const neutral: Omit<Cmd, 'n'> = { x: 0, z: 0, a: 0, b: 0, w: 0 };
+const neutral: Omit<Cmd, 'n'> = { x: 0, z: 0, a: 0, b: 0, w: 0, l: 0 };
 const mouseAim = (x: number, y: number) => {
   const p = stage.pick(x, y);
   return p && view.me ? Math.atan2(p.x - view.me.x, p.z - view.me.z) : 0;
@@ -447,7 +472,8 @@ function tick(now: number, render: boolean) {
   if (!menu.hidden) showHelp();
   fx.update(frozen ? 0 : dt);
   stage.animate(now / 1000);
-  stage.renderer.render(stage.scene, stage.camera);
+  stage.watch(dt);
+  stage.render();
   frame++;
 }
 let frame = 0;
@@ -461,16 +487,17 @@ document.addEventListener('visibilitychange', () => { if (document.hidden && ses
 addEventListener('pagehide', () => { session?.close(); room?.close(); });
 
 stage.setMap(TITLE_SEED, makeObstacles(TITLE_SEED));
+setBusy(false); // antes de home(): un botón desactivado no recibe el foco
 home();
 // Compila de antemano los shaders de la pelea: si no, el primer enemigo da un tirón. No se liberan a propósito.
 {
-  const warm = [createPlayer(0).root, ...(['lobo', 'satiro', 'legionario'] as const).map((k) => {
+  const warm: THREE.Object3D[] = [createPlayer(0).root, ...(['lobo', 'satiro', 'legionario'] as const).map((k) => {
     const a = createEnemy(k);
     a.warn!.visible = true;
     return a.root;
   }), fx.keep];
   stage.scene.add(...warm);
-  stage.renderer.render(stage.scene, stage.camera);
+  stage.render();
   stage.scene.remove(...warm);
 }
 if (codeInput.value) {
@@ -495,7 +522,7 @@ if (testing) {
       Object.assign(w.players[0], { x: 0, z: 0, inv: 0, a: 0.5 });
       const at: [Kind, number, number][] = [['lobo', 2.2, 3], ['legionario', -1.6, 2.6], ['satiro', 6, -3], ['lobo', -5, -2], ['satiro', -4, 6], ['legionario', 5, 5]];
       for (const [k, x, z] of at) Object.assign(spawnEnemy(w, k, { x, z }), { a: Math.atan2(-x, -z), act: 'wind', t: KINDS[k].wind * 0.3 });
-      for (let i = 0; i < 8; i++) advance({ x: 0, z: 0, a: 0.5, b: 1, w: 0 });
+      for (let i = 0; i < 8; i++) advance({ x: 0, z: 0, a: 0.5, b: 1, w: 0, l: 0 });
     },
     'game-over': () => {
       const h = begin();
@@ -517,6 +544,17 @@ if (testing) {
       advance: (seconds: number, cmd: Partial<Cmd> = {}) => {
         for (let i = 0; i < Math.round(seconds / STEP); i++) advance({ ...neutral, ...cmd });
       },
+      /** Con la partida congelada, avanza y anima `frames` fotogramas: para revisar un golpe paso a paso. */
+      film: (frames: number, cmd: Partial<Cmd> = {}) => {
+        for (let i = 0; i < frames; i++) {
+          advance({ ...neutral, ...cmd });
+          view = session!.view(1);
+          draw(STEP);
+          fx.update(STEP);
+        }
+      },
+      place: (x: number, z: number) => { Object.assign(host().world.players[0], { x, z }); snapCamera = true; },
+      zoom: (distance = 28) => { far = distance; snapCamera = true; },
       /** Quita oleadas y enemigos, para probar controles sin sobresaltos. */
       calm: () => { Object.assign(host().world, { enemies: [], queue: [], rest: 1e9 }); },
       spawn: (k: Kind, x: number, z: number) => { spawnEnemy(host().world, k, { x, z }); },

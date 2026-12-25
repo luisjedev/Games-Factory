@@ -51,6 +51,8 @@ Fallos que no avisan:
 - **Modificadores ignorados:** `obj.data` es la malla original. La final está en `obj.evaluated_get(depsgraph).data`.
 - **`context is incorrect`:** los `bpy.ops` dependen del objeto activo y del modo. `bmesh` y `bpy.data` no.
 
+Utilidades compartidas: `scripts/malla.py` (tubos, esferas, cuerpos por secciones, ruido, oclusión) y `games/ocaso/models/_figura.py` (personajes con esqueleto y pesos, telas, mechones). En ambas el color va por vértice y el UV lleva datos: u = metal, v = teñido o viento.
+
 Los fallos que ya nos han pasado al modelar están en [errores](errores.md).
 
 Ante la duda, pregunta a Blender qué acepta: `[s.name for s in nodo.inputs]` o `obj.bl_rna.properties["x"].enum_items`.

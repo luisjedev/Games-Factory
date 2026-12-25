@@ -3,7 +3,7 @@
 Supervivencia isométrica 3D en línea, 1-4 jugadores. Referentes: Valheim (estructura), Tribes of Midgard (vista, noches), Cult of the Lamb (solo su combate directo y frenético).
 
 ## Decidido con el usuario
-- Ambientación: caída de Roma. Enemigos de mitología clásica. Aspecto estilizado con luz rica.
+- Ambientación: caída de Roma. Enemigos de mitología clásica. Aspecto estilizado con luz rica, modelado suave en Blender (nada de low poly).
 - Mundo persistente generado por semilla; biomas de dificultad creciente, un jefe en cada uno.
 - Sin clases. Cuentan el arma, las gemas engarzadas (efectos, tipo Path of Exile pero simple) y los talentos: nivel + árbol común de 25-30, reasignable.
 - Supervivencia ligera: la comida sube vida y energía, no se muere de hambre.

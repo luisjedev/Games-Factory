@@ -25,7 +25,7 @@ Lo que falló haciendo `arrecife` (25 de diciembre de 2026), para no repetirlo. 
 - **Por qué:** `bmesh.ops.recalc_face_normals` orientó mal varias mallas; lo atribuimos a sus puntas y cierres degenerados. La vista previa no lo delataba porque dibujaba las dos caras; el material del juego, solo la delantera. La oclusión horneada también sale mal, porque lanza sus rayos según las normales.
 - **Además:** el primer arreglo tenía el signo al revés e invirtió casi todo. Costó otra ronda de exportar los tres GLB.
 - **Ahora:** `pnpm model` lo avisa y lo pinta en magenta. Solo juzga piezas cerradas; en láminas abiertas, mira la imagen.
-- **Qué hacer:** orientar cada superficie al construirla, por el signo de su volumen, como `rejilla()` en `games/arrecife/models/_malla.py`. Probar el cambio con un solo modelo en el juego antes de reexportar el resto.
+- **Qué hacer:** orientar cada superficie al construirla, por el signo de su volumen, como `rejilla()` en `scripts/malla.py`. Probar el cambio con un solo modelo en el juego antes de reexportar el resto.
 
 ### Forma
 
@@ -74,7 +74,24 @@ Lo que falló haciendo `arrecife` (25 de diciembre de 2026), para no repetirlo. 
 
 - **Con el ataque mantenido no se podía cambiar de arma** (Ocaso): el ataque se atendía antes. Lo delató el bot, siempre con la misma arma en las capturas. Probar cada botón también con otro mantenido.
 
+- **Botones que no respondían mientras cargaban los modelos** (Ocaso): el código espera a los GLB antes de conectar el menú. Dejarlos `disabled` en el HTML y activarlos **antes** de darles el foco: un botón desactivado no lo recibe y el mando se queda sin nada seleccionado.
+
+## Aspecto de Ocaso
+
+| Qué se veía | Por qué | Qué hacer |
+|---|---|---|
+| Teñido y viento aplicados justo donde no tocaba | glTF guarda la V del UV al revés que Blender | Leer `1.0 - uv.y` en el shader |
+| Trama de puntos en el suelo | Ruido con `sin` en coordenadas grandes y octavas alineadas | `NOISE` de `material.ts` y girar cada octava |
+| Silueta de «tapado» en los pies y tras la propia arma | Se comparaba con la profundidad exacta | Adelantar la profundidad de la silueta 0,7 m |
+| Hojas negras por una cara | `DoubleSide` invierte la normal trasera | Usar en las dos la normal de la copa |
+| Línea de puntos en el borde de una estela | `pow` de un valor interpolado algo negativo, con MSAA | `clamp` antes de `pow` |
+| Losas como cojines idénticos | Un modelo repetido con color radial | Voronoi en una geometría y detalle por píxel |
+
+- **Las capturas sueltas no juzgan un golpe.** Sacar la secuencia con el hook `film` (congelar, avanzar N fotogramas, capturar) y verla en una hoja.
+
 ## Rendimiento
+
+- **8 millones de triángulos con 100 llamadas** (Ocaso): un `InstancedMesh` por especie se dibuja entero aunque se vea una esquina. Repartir en parcelas de 14 m: 3,8 millones.
 
 - **Tirón de 100 ms en plena pelea** (Ocaso): al parecer, shaders compilados al aparecer el primer enemigo; desapareció al compilarlos antes. Dibujar uno de cada al cargar y conservar ese material: al liberar el último, three.js borra el programa.
 

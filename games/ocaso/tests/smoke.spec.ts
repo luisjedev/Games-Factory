@@ -1,8 +1,10 @@
 import { expect, test, type Page } from '@playwright/test';
 
 const state = (page: Page) => page.evaluate(() => (window as any).__THREE_GAME_DIAGNOSTICS__);
-const hook = (page: Page, name: string, ...args: unknown[]) =>
-  page.evaluate(([n, a]) => (window as any).__THREE_GAME_TEST_HOOKS__[n as string](...(a as unknown[])), [name, args] as const);
+const hook = async (page: Page, name: string, ...args: unknown[]) => {
+  await expect(page.locator('#play')).toBeEnabled({ timeout: 20_000 }); // modelos cargados
+  return page.evaluate(([n, a]) => (window as any).__THREE_GAME_TEST_HOOKS__[n as string](...(a as unknown[])), [name, args] as const);
+};
 const frames = (page: Page) => page.evaluate(async () => {
   for (let i = 0; i < 5; i++) await new Promise(requestAnimationFrame);
 });
@@ -203,5 +205,6 @@ test('un código que no existe se explica', async ({ page }) => {
 
 test('sin ?test no se exponen las herramientas de prueba', async ({ page }) => {
   await page.goto('/');
+  await expect(page.locator('#play')).toBeEnabled({ timeout: 20_000 });
   expect(await page.evaluate(() => '__THREE_GAME_TEST_HOOKS__' in window)).toBe(false);
 });

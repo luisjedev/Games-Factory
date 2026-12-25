@@ -1,0 +1,103 @@
+"""Armas y proyectiles. La empuñadura está en el origen y el filo apunta a +X; el canto de la hoja, a Z."""
+import sys
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).parent))
+import numpy as np
+from _figura import Figura
+from malla import TAU, mezcla, rgb, suave
+
+ACERO, ACERO2, ORO, CUERO = rgb("#cfd6de"), rgb("#7f8995"), rgb("#f0b64a"), rgb("#5b3420")
+MADERA, OXIDO = rgb("#8a5c35"), rgb("#7a6a58")
+
+
+def hoja(m, x0, x1, perfil, grueso, claro, oscuro, brillo=1.0):
+    """Hoja de sección en rombo. perfil: medio ancho (t, valor)."""
+    t = np.linspace(0, 1, 30)
+    w = np.interp(t, *np.array(perfil).T)
+    a = np.arange(8) / 8 * TAU
+    g = grueso * np.interp(t, [0, 0.85, 1], [1, 0.8, 0.05])
+    # El rombo tiene arista central y filo claro.
+    y = np.cos(a)[None] * g[:, None] * np.array([1, 0.45, 0.02, 0.45, 1, 0.45, 0.02, 0.45])[None] ** 0.5
+    z = np.sin(a)[None] * w[:, None]
+    P = np.stack([np.broadcast_to((x0 + (x1 - x0) * t)[:, None], y.shape), y, z], -1)
+    filo = np.abs(np.sin(a))[None].repeat(30, 0)
+    C = mezcla(np.broadcast_to(oscuro, P.shape), np.broadcast_to(claro, P.shape), suave(0.3, 1, filo))
+    P = np.concatenate([P[:1].mean(1, keepdims=True).repeat(8, 1), P, P[-1:].mean(1, keepdims=True).repeat(8, 1)])
+    m.rejilla(P, np.concatenate([C[:1], C, C[-1:]]), brillo, 0.0, cerrar=True)
+
+
+def vara(m, x0, x1, r, col, seg=12, n=8, **k):
+    m.tubo([(x, 0, 0) for x in np.linspace(x0, x1, n)], r, col, seg=seg, **k)
+
+
+m = Figura()  # gladius, algo mayor que el real para que se lea desde la cámara
+vara(m, -0.07, 0.075, 0.021, CUERO)
+for x in (-0.045, -0.015, 0.015, 0.045):
+    m.tubo([(x + 0.004 * np.cos(q), 0.023 * np.cos(q), 0.023 * np.sin(q)) for q in np.linspace(0, TAU, 13)], 0.005, ORO, seg=6, brillo=1.0)
+m.esfera((-0.105, 0, 0), (0.045, 0.045, 0.045), ORO, n=14, m=20, brillo=1.0)
+m.bloque((0.092, 0, 0), (0.022, 0.034, 0.1), ORO, forma=0.6, brillo=1.0)
+hoja(m, 0.1, 0.92, [(0, 0.062), (0.35, 0.05), (0.68, 0.07), (0.8, 0.06), (1, 0.0)], 0.02, ACERO, ACERO2)
+m.objeto("gladius", ao=0.4, alcance=0.1, lejos=0)
+
+m = Figura()  # lanza
+vara(m, -0.95, 1.25, 0.023, MADERA, n=12)
+for x in (-0.14, 0.32):
+    vara(m, x - 0.09, x + 0.09, 0.03, CUERO, n=4)
+vara(m, 1.17, 1.33, [0.034, 0.042, 0.04, 0.03], ORO, n=4, brillo=1.0)
+hoja(m, 1.3, 1.86, [(0, 0.03), (0.28, 0.092), (0.5, 0.075), (1, 0.0)], 0.024, ACERO, ACERO2)
+m.esfera((-0.98, 0, 0), (0.06, 0.035, 0.035), ACERO2, n=10, m=14, brillo=1.0)
+for s in (-1, 1):  # cinta del color del jugador
+    u, v = np.meshgrid(np.linspace(0, 1, 12), np.linspace(-1, 1, 4), indexing="ij")
+    P = np.stack([1.2 - 0.33 * u, s * (0.03 + 0.05 * np.sin(u * 5)), -0.02 - 0.16 * u + v * 0.028 * (1 + u)], -1)
+    m.lamina(P, 0.004, rgb("#f4ece0"), peso=1.0, reves=0.8)
+m.objeto("lanza", ao=0.4, alcance=0.1, lejos=0)
+
+m = Figura()  # arco: se sujeta en el centro y dispara hacia +X
+a = np.linspace(-1, 1, 33)
+arco = np.stack([0.02 - 0.30 * np.abs(a) ** 1.9 + 0.11 * suave(0.82, 1.0, np.abs(a)), 0 * a, a * 0.68], 1)
+m.tubo(arco, 0.013 + 0.017 * (1 - np.abs(a)) ** 0.6, mezcla(np.broadcast_to(rgb("#9a5a2c"), (33, 3)), np.broadcast_to(rgb("#4d2a18"), (33, 3)), suave(0.5, 1, np.abs(a))), seg=12)
+m.tubo([(0.018, 0, z) for z in np.linspace(-0.09, 0.09, 5)], 0.036, CUERO, seg=14)
+for z in (-0.1, 0.1, -0.66, 0.66):
+    x = np.interp(z, a * 0.68, arco[:, 0])
+    m.esfera((x, 0, z), (0.032, 0.032, 0.022), ORO, n=8, m=12, brillo=1.0)
+m.objeto("arco", ao=0.4, alcance=0.1, lejos=0)
+
+
+def flecha(nombre, largo, r, punta, pluma, madera):
+    m = Figura()
+    vara(m, -largo / 2, largo / 2, r, madera, n=5, seg=8)
+    hoja(m, largo / 2 - 0.02, largo / 2 + punta, [(0, 0.02), (0.25, punta * 0.3), (1, 0)], 0.016, ACERO, ACERO2)
+    if pluma is not None:
+        for k in range(3):
+            q = k * TAU / 3
+            u, v = np.meshgrid(np.linspace(0, 1, 6), np.linspace(0, 1, 3), indexing="ij")
+            h = 0.085 * v * (0.4 + 0.6 * u)
+            m.lamina(np.stack([-largo / 2 + 0.24 - 0.26 * u - 0.05 * v, h * np.cos(q), h * np.sin(q)], -1), 0.004, pluma, reves=0.9)
+    m.objeto(nombre, ao=0.0, lejos=0)
+
+
+flecha("flecha", 0.85, 0.014, 0.17, rgb("#e8dcc4"), MADERA)
+flecha("jabalina", 1.35, 0.022, 0.3, None, rgb("#6b4a30"))
+
+m = Figura()  # espada de los legionarios muertos: mellada y oxidada
+vara(m, -0.09, 0.08, 0.024, rgb("#3a2a22"))
+m.esfera((-0.12, 0, 0), 0.042, OXIDO, n=10, m=14, brillo=0.6)
+m.bloque((0.1, 0, 0), (0.025, 0.035, 0.12), OXIDO, forma=0.6, brillo=0.6)
+t = np.linspace(0, 1, 12)
+mellas = [(x, w) for x, w in zip(t, 0.075 * (1 - 0.18 * (np.arange(12) % 3 == 1)) * np.interp(t, [0, 0.82, 1], [1, 0.95, 0]))]
+hoja(m, 0.11, 1.2, mellas, 0.022, rgb("#a89c8a"), OXIDO, brillo=0.6)
+m.objeto("espada", ao=0.4, alcance=0.1, lejos=0)
+
+m = Figura()  # escudo curvo; se agarra por detrás y mira a +X
+u, v = np.meshgrid(np.linspace(-1, 1, 26), np.linspace(-1, 1, 30), indexing="ij")
+r2 = np.sqrt((u / 1.0) ** 2 + (v / 1.0) ** 2)
+P = np.stack([0.13 - 0.15 * u ** 2, 0.37 * u, 0.55 * v], -1)
+rojo, oscuro, oro = rgb("#8c2f26"), rgb("#4d1a18"), rgb("#b98b3f")
+C = mezcla(np.broadcast_to(rojo, P.shape), np.broadcast_to(oscuro, P.shape), 0.5 + 0.5 * np.sin(u * 7 + v * 3) * np.cos(v * 9))
+borde = np.maximum(suave(0.86, 0.9, np.abs(u)), suave(0.9, 0.93, np.abs(v)))
+rayo = (1 - suave(0.035, 0.06, np.abs(u))) * suave(0.2, 0.25, np.abs(v)) + (1 - suave(0.03, 0.05, np.abs(v))) * suave(0.3, 0.35, np.abs(u))
+C = mezcla(C, np.broadcast_to(oro, P.shape), np.clip(np.maximum(borde, rayo), 0, 1))
+m.lamina(P, 0.018, C, brillo=0.25)
+m.esfera((0.14, 0, 0), (0.07, 0.12, 0.12), oro, n=14, m=24, brillo=1.0)
+m.objeto("escudo", ao=0.5, alcance=0.2, lejos=0)
