@@ -46,6 +46,6 @@ El bot va limitado a los hercios de la pantalla y en este equipo, que es rápido
 
 1. `pnpm --filter <juego> check` en verde **después del último cambio**, y capturas de `artifacts/` revisadas.
 2. Errores nuevos en `docs/errores.md`: qué pasó, por qué y qué hacer. Si un script puede detectarlo, mejor en el script que en el documento.
-3. Para que salga en la portada: `games/<juego>/cover.jpg` (1280x720, una captura del juego sin interfaz), `<title>` y `<meta name="description">` en su `index.html`. Comprueba con `pnpm site`. Se publica al subir a `main`, y eso solo si te lo piden.
+3. Para que salga en la portada: `games/<juego>/cover.jpg` (1280x720, una captura del juego sin interfaz), `<title>` y `<meta name="description">` en su `index.html`. Comprueba con `pnpm site`. Se publica al subir a `main`: hazlo al terminar, sin esperar a que te lo pidan.
 4. Cierra los servidores que hayas abierto tú.
 5. Respuesta breve: cómo se juega, qué hay y qué no se ha podido comprobar.
