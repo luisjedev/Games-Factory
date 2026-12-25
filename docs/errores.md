@@ -72,7 +72,11 @@ Lo que falló haciendo `arrecife` (25 de diciembre de 2026), para no repetirlo. 
 - **El mundo salió vacío:** 30 algas para todo un bosque. Contar elementos por especie nada más generar, sin esperar a verlo.
 - **El menú móvil explicaba el teclado.**
 
+- **Con el ataque mantenido no se podía cambiar de arma** (Ocaso): el ataque se atendía antes. Lo delató el bot, siempre con la misma arma en las capturas. Probar cada botón también con otro mantenido.
+
 ## Rendimiento
+
+- **Tirón de 100 ms en plena pelea** (Ocaso): al parecer, shaders compilados al aparecer el primer enemigo; desapareció al compilarlos antes. Dibujar uno de cada al cargar y conservar ese material: al liberar el último, three.js borra el programa.
 
 Medido en un M5 a 1512x860, sin límite de FPS, al empezar la partida.
 

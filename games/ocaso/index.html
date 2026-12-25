@@ -1,0 +1,46 @@
+<!doctype html>
+<html lang="es">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <link rel="icon" href="data:," />
+    <title>Ocaso</title>
+    <meta name="description" content="Resiste con tus amigos entre las ruinas de Roma. Combate isométrico para 1 a 4 jugadores en línea, en PC. En desarrollo." />
+    <link rel="stylesheet" href="/src/style.css" />
+  </head>
+  <body>
+    <canvas></canvas>
+    <div id="labels" aria-hidden="true"></div>
+    <div id="hud" hidden>
+      <div id="party"></div>
+      <div id="wave"><b></b><small></small></div>
+      <div id="room" hidden>Sala <b></b></div>
+      <div id="me">
+        <div id="weapons"></div>
+        <div class="bar hp"><i></i><span></span></div>
+        <div class="bar st"><i></i></div>
+      </div>
+      <div id="down" hidden>Has caído<small></small></div>
+      <div id="net" hidden></div>
+    </div>
+    <div id="menu">
+      <h1 id="title">Ocaso</h1>
+      <p id="message">Roma ha caído. Lo que queda entre sus ruinas tiene hambre.</p>
+      <label id="who">Tu nombre <input id="name" maxlength="14" autocomplete="off" spellcheck="false" /></label>
+      <div id="invite" hidden>
+        <span>Código de la sala</span><b></b>
+        <button id="copy" class="soft">Copiar enlace</button>
+      </div>
+      <button id="play">Jugar</button>
+      <button id="open" class="soft">Crear partida en línea</button>
+      <form id="join">
+        <input id="code" aria-label="Código de la sala" placeholder="CÓDIGO" maxlength="5" autocomplete="off" spellcheck="false" />
+        <button class="soft">Unirse</button>
+      </form>
+      <button id="mute" class="soft">Sonido: sí</button>
+      <button id="leave" class="soft" hidden>Salir de la partida</button>
+      <dl id="help"></dl>
+    </div>
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>

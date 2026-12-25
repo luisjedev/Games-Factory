@@ -1,0 +1,61 @@
+// Sonidos sintetizados, sin archivos. Provisionales hasta la fase 4.
+let ctx: AudioContext | null = null;
+let noise: AudioBuffer;
+let out: GainNode;
+let volume = 0.5;
+
+/** El navegador solo deja sonar después de un gesto: llámalo al pulsar un botón. */
+export function wake() {
+  if (!ctx) {
+    ctx = new AudioContext();
+    out = ctx.createGain();
+    out.gain.value = volume;
+    out.connect(ctx.createDynamicsCompressor()).connect(ctx.destination);
+    noise = ctx.createBuffer(1, ctx.sampleRate, ctx.sampleRate);
+    const data = noise.getChannelData(0);
+    for (let i = 0; i < data.length; i++) data[i] = Math.random() * 2 - 1;
+  }
+  void ctx.resume();
+}
+export function mute(on: boolean) {
+  volume = on ? 0 : 0.5;
+  if (ctx) out.gain.value = volume;
+}
+
+function hiss(from: number, to: number, dur: number, gain: number, q = 1) {
+  const s = ctx!.createBufferSource(), f = ctx!.createBiquadFilter(), g = ctx!.createGain(), t = ctx!.currentTime;
+  s.buffer = noise;
+  f.type = 'bandpass';
+  f.Q.value = q;
+  f.frequency.setValueAtTime(from, t);
+  f.frequency.exponentialRampToValueAtTime(to, t + dur);
+  g.gain.setValueAtTime(gain, t);
+  g.gain.exponentialRampToValueAtTime(0.001, t + dur);
+  s.connect(f).connect(g).connect(out);
+  s.start(t, Math.random() * 0.5, dur);
+}
+function tone(from: number, to: number, dur: number, gain: number, type: OscillatorType = 'sine', delay = 0) {
+  const o = ctx!.createOscillator(), g = ctx!.createGain(), t = ctx!.currentTime + delay;
+  o.type = type;
+  o.frequency.setValueAtTime(from, t);
+  o.frequency.exponentialRampToValueAtTime(to, t + dur);
+  g.gain.setValueAtTime(gain, t);
+  g.gain.exponentialRampToValueAtTime(0.001, t + dur);
+  o.connect(g).connect(out);
+  o.start(t);
+  o.stop(t + dur);
+}
+const bank = {
+  swing: () => hiss(900, 2600, 0.13, 0.35),
+  bow: () => { tone(320, 120, 0.09, 0.3, 'triangle'); hiss(3000, 1200, 0.1, 0.2); },
+  hit: () => { tone(190, 60, 0.12, 0.6); hiss(1500, 400, 0.09, 0.5); },
+  block: () => { tone(1250, 1100, 0.16, 0.16, 'square'); hiss(4200, 3000, 0.08, 0.3, 4); },
+  die: () => { tone(240, 45, 0.32, 0.45, 'sawtooth'); hiss(800, 150, 0.3, 0.5); },
+  hurt: () => { tone(150, 55, 0.22, 0.7, 'triangle'); hiss(600, 200, 0.16, 0.6); },
+  roll: () => hiss(500, 1100, 0.2, 0.25),
+  wave: () => { tone(110, 108, 1.3, 0.35, 'sawtooth'); tone(165, 163, 1.3, 0.25, 'sawtooth', 0.12); },
+  clear: () => [392, 494, 587].forEach((f, i) => tone(f, f, 0.45, 0.2, 'triangle', i * 0.11)),
+};
+export function play(name: keyof typeof bank) {
+  if (ctx?.state === 'running' && volume) bank[name]();
+}

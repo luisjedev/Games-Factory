@@ -18,3 +18,10 @@ Solo lo que no es obvio y volverá a hacer falta. Formato: qué pasa, por qué y
 
 - **Los juegos buenos no salen a la primera.** Slopwater llevó cuatro días de iteración con Opus 5.6 y Ruhrside, muchas horas de ajuste.
 - **Vigila el peso.** RallyBench carga unos 220 MB al empezar: es un freno para compartirlo.
+
+## En línea (Ocaso)
+
+- **PeerJS con `reliable: false` no pierde mensajes, solo los desordena.** Numera todo, repite las órdenes hasta que se confirmen y descarta las fotos viejas.
+- **Una pestaña oculta detiene `requestAnimationFrame`** y con él la partida de todos si es la del anfitrión. Los temporizadores de un Web Worker no se frenan: `ticker` en `games/ocaso/src/main.ts`.
+- **El invitado se predice con la misma función de paso que usa el anfitrión.** Lo que viaja redondeado hay que predecirlo ya redondeado, o cada foto corrige la posición.
+- **Prueba la red sin internet:** el enlace es una interfaz, con retraso y desorden simulados en Node y BroadcastChannel entre dos pestañas. La conexión real, con `RED=1 pnpm test:e2e`.
