@@ -1,0 +1,26 @@
+# Games Factory
+
+Monorepo de juegos de navegador. `template/` es el punto de partida, `games/` contiene cada juego y `docs/` lo aprendido.
+
+```bash
+pnpm new <juego>                                # crear
+pnpm --filter <juego> dev                       # http://localhost:5188
+pnpm --filter <juego> check                     # tests, build y prueba en Chrome
+pnpm model games/<juego>/models/<pieza>.py      # Blender -> src/assets/<pieza>.glb
+```
+
+# Reglas
+
+- Responde y documenta en español.
+- Crea los juegos con `pnpm new <nombre>`, nunca copiando a mano.
+- Stack por defecto: three.js con `WebGLRenderer`, interfaz en HTML sobre el canvas, sin React. Usa `WebGPURenderer` + TSL solo si el juego necesita compute shaders o sus efectos, y decídelo antes de escribir shaders.
+- Física: propia si es arcade; `@dimforge/rapier3d-compat` si hacen falta cuerpos rígidos.
+- Las reglas del juego van en módulos sin three.js ni DOM, con paso fijo y aleatoriedad con semilla, y llevan tests.
+- Antes de montar una escena o tocar cámara, sombras o transparencias, usa la skill `threejs-visual-bugs`. Para rendimiento, `threejs-performance`: primero medir, luego optimizar.
+- Mantén vivos los hooks de prueba de `src/main.ts` cuando cambie el juego.
+- Modelos 3D: sigue `docs/modelado.md`. Blender siempre en segundo plano con `pnpm model`, nunca abriendo la app.
+- Primero que sea divertido con geometría simple; después, los assets.
+- No crees un paquete compartido hasta que dos juegos repitan el mismo código.
+- Antes de dar un cambio por terminado: `pnpm --filter <juego> check` y mira las capturas de `artifacts/`.
+- Pregunta antes de usar servicios de pago. Ninguna clave de API puede llegar al código del navegador.
+- Cuando algo no obvio cueste tiempo, añádelo a `docs/aprendizajes.md`: qué pasaba, por qué y cómo se resuelve.

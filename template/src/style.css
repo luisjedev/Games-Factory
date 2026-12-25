@@ -1,0 +1,15 @@
+* { box-sizing: border-box; }
+body { margin: 0; overflow: hidden; background: #10141f; color: #fff; font: 18px/1.5 system-ui, sans-serif; }
+canvas { position: fixed; inset: 0; width: 100%; height: 100%; touch-action: none; }
+#score {
+  position: fixed; top: max(16px, env(safe-area-inset-top)); width: 100%;
+  text-align: center; font-size: 40px; font-weight: 700; pointer-events: none;
+}
+#menu {
+  position: fixed; inset: 0; display: grid; place-content: center; justify-items: center;
+  gap: 16px; padding: 24px; text-align: center; background: #10141fcc;
+}
+#menu[hidden] { display: none; }
+h1, p { margin: 0; }
+button { padding: 12px 32px; border: 0; border-radius: 8px; background: #ffd166; color: #10141f; font: inherit; font-weight: 700; cursor: pointer; }
+button:focus-visible { outline: 3px solid #fff; outline-offset: 3px; }

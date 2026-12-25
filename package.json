@@ -1,0 +1,11 @@
+{
+  "name": "games-factory",
+  "private": true,
+  "type": "module",
+  "packageManager": "pnpm@10.20.0",
+  "scripts": {
+    "new": "sh scripts/new-game.sh",
+    "model": "sh scripts/model.sh",
+    "check": "pnpm -r run check"
+  }
+}
