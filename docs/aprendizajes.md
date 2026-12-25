@@ -1,6 +1,6 @@
 # Aprendizajes
 
-Solo lo que no es obvio y volverá a hacer falta. Formato: qué pasa, por qué y qué hacer.
+Solo lo que no es obvio y volverá a hacer falta. Formato: qué pasa, por qué y qué hacer. Los fallos concretos de cada juego están en [errores](errores.md).
 
 ## Render
 

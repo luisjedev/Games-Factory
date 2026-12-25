@@ -6,7 +6,9 @@ Cada modelo es un script de Python en `games/<juego>/models/`. Blender lo ejecut
 pnpm model games/mi-juego/models/coche.py
 ```
 
-Genera `src/assets/coche.glb` (el modelo que carga el juego) y `artifacts/coche.png` (cuatro vistas para revisarlo), e indica triángulos, peso y medidas.
+Genera `src/assets/coche.glb` (el modelo que carga el juego) y `artifacts/coche.png` (cuatro vistas para revisarlo), e indica triángulos, peso y medidas. Avisa si una pieza cerrada tiene las caras del revés; en la vista previa, toda cara trasera sale en magenta.
+
+Para ver piezas de cerca, de frente y por detrás: `pnpm model <script> rueda,puerta` (o `todas`), en `artifacts/coche-piezas.png`.
 
 ## Proceso
 
@@ -48,5 +50,7 @@ Fallos que no avisan:
 - **Animación congelada:** `scene.frame_current = n` no actualiza la escena; `scene.frame_set(n)` sí.
 - **Modificadores ignorados:** `obj.data` es la malla original. La final está en `obj.evaluated_get(depsgraph).data`.
 - **`context is incorrect`:** los `bpy.ops` dependen del objeto activo y del modo. `bmesh` y `bpy.data` no.
+
+Los fallos que ya nos han pasado al modelar están en [errores](errores.md).
 
 Ante la duda, pregunta a Blender qué acepta: `[s.name for s in nodo.inputs]` o `obj.bl_rna.properties["x"].enum_items`.

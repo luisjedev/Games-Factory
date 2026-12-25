@@ -1,0 +1,36 @@
+<!doctype html>
+<html lang="es">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🐠</text></svg>" />
+    <meta name="description" content="Nada a tu aire con un pez payaso por un arrecife lleno de vida." />
+    <title>Arrecife</title>
+    <link rel="stylesheet" href="/src/style.css" />
+  </head>
+  <body>
+    <canvas aria-label="Arrecife de coral en 3D"></canvas>
+    <div id="pedals" hidden>
+      <button data-throttle="-1" aria-label="Frenar y marcha atrás">Frenar</button>
+      <button data-throttle="1" aria-label="Acelerar">Nadar</button>
+    </div>
+    <main id="menu">
+      <h1>Arrecife</h1>
+      <p id="tagline">Eres un pez payaso. El océano entero es tuyo.</p>
+      <button id="play" disabled>Llenando el mar…</button>
+      <dl class="touch">
+        <div><dt>Arrastra</dt><dd>Dirige al pez</dd></div>
+        <div><dt>Botones</dt><dd>Nadar, frenar y marcha atrás</dd></div>
+      </dl>
+      <dl class="keys">
+        <div><dt><kbd>W</kbd> <kbd>S</kbd></dt><dd>Acelerar, frenar y marcha atrás</dd></div>
+        <div><dt><kbd>A</kbd> <kbd>D</kbd></dt><dd>Girar</dd></div>
+        <div><dt><kbd>↑</kbd> <kbd>↓</kbd></dt><dd>Subir y bajar</dd></div>
+        <div><dt>Ratón</dt><dd>Arrastra para dirigir</dd></div>
+        <div><dt>Mando</dt><dd>Stick, RT acelera, LT frena</dd></div>
+        <div><dt><kbd>Esc</kbd></dt><dd>Pausa</dd></div>
+      </dl>
+    </main>
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>

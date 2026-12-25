@@ -7,10 +7,16 @@ pnpm new <juego>                                # crear
 pnpm --filter <juego> dev                       # http://localhost:5188
 pnpm --filter <juego> check                     # tests, build y prueba en Chrome
 pnpm model games/<juego>/models/<pieza>.py      # Blender -> src/assets/<pieza>.glb
+pnpm bot <juego> 60 KeyW KeyA,KeyD              # juega solo y deja artifacts/bot.png
+pnpm site                                       # portada y juegos -> dist/, lo que publica Vercel
 ```
 
 # Reglas
 
+- **Para crear un juego o ampliarlo de forma notable, usa siempre la skill `crear-juego` antes de empezar** y sigue todos sus pasos, ronda de pulido incluida. Prima que quede bien (aspecto, manejo y rendimiento) sobre entregar rápido.
+- Antes de modelar o montar una escena, lee `docs/errores.md`. Si cometes un error nuevo, añádelo allí; si un script puede detectarlo, mejor en el script.
+- La documentación y las skills son para ti, no para que las lea una persona: escríbelas breves y accionables, y no pidas a quien usa el proyecto que las consulte.
+- La web se publica en Vercel con cada push a `main`: portada en `/` y cada juego en `/<juego>/`. Un juego aparece cuando tiene `cover.jpg`; sin ella es un borrador.
 - Responde y documenta en español.
 - Crea los juegos con `pnpm new <nombre>`, nunca copiando a mano.
 - Stack por defecto: three.js con `WebGLRenderer`, interfaz en HTML sobre el canvas, sin React. Usa `WebGPURenderer` + TSL solo si el juego necesita compute shaders o sus efectos, y decídelo antes de escribir shaders.

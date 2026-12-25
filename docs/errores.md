@@ -1,0 +1,89 @@
+# Errores ya cometidos
+
+Lo que falló haciendo `arrecife` (25 de diciembre de 2026), para no repetirlo. Lee la lista antes de modelar o montar una escena; el detalle está debajo.
+
+## Lista rápida
+
+**Antes de dar por bueno un modelo**
+- [ ] `pnpm model` no da ningún `AVISO` y se ha visto **dentro del juego**, por delante y por detrás.
+- [ ] Ninguna pieza flota: aletas, ojos y patas nacen de la superficie del cuerpo.
+- [ ] La expresión de la cara es la buena, de frente y de lado.
+- [ ] Hay vértices suficientes donde cambia el color.
+- [ ] Tiene copia simple para lejos si se repite mucho.
+
+**Antes de dar por bueno el juego**
+- [ ] `tsc` pasa antes de abrir el navegador.
+- [ ] `pnpm bot` ha jugado un minuto y se ha mirado `artifacts/bot.png`.
+- [ ] La luz se ha revisado de cerca, sobre la superficie más clara.
+- [ ] El menú móvil explica los controles táctiles, no el teclado.
+- [ ] Las capturas de `artifacts/` son de la última ejecución.
+
+## Blender
+
+### Caras invertidas: el error más caro
+- **Qué pasó:** en el juego se veía la boca del pez a través de su nuca. En Blender todo parecía correcto.
+- **Por qué:** `bmesh.ops.recalc_face_normals` orientó mal varias mallas; lo atribuimos a sus puntas y cierres degenerados. La vista previa no lo delataba porque dibujaba las dos caras; el material del juego, solo la delantera. La oclusión horneada también sale mal, porque lanza sus rayos según las normales.
+- **Además:** el primer arreglo tenía el signo al revés e invirtió casi todo. Costó otra ronda de exportar los tres GLB.
+- **Ahora:** `pnpm model` lo avisa y lo pinta en magenta. Solo juzga piezas cerradas; en láminas abiertas, mira la imagen.
+- **Qué hacer:** orientar cada superficie al construirla, por el signo de su volumen, como `rejilla()` en `games/arrecife/models/_malla.py`. Probar el cambio con un solo modelo en el juego antes de reexportar el resto.
+
+### Forma
+
+| Qué pasó | Por qué | Qué hacer |
+|---|---|---|
+| Un agujero en la boca del pez loro | El perfil empezaba con altura y anchura mayores que cero | El primer punto del perfil se cierra: arriba = abajo y ancho 0 |
+| Aletas pequeñas del tiburón flotando | Su base se puso a ojo, con coordenadas fijas | Calcular la base sobre la piel, con `sup(t, ang)`, y hundirla un poco |
+| El pie del coral mesa asomaba por arriba | Era más alto que el disco que sostiene | Terminar los soportes por debajo de la superficie visible |
+| Borde de las aletas en dientes de sierra | Demasiada ondulación para tan pocos vértices | Bajar la amplitud o añadir vértices |
+
+### Expresión
+- **Qué pasó:** los peces parecían aburridos o enfadados, y las mantas también.
+- **Por qué:** el párpado tapaba demasiado ojo y caía hacia el morro.
+- **Qué hacer:** párpado corto e inclinado hacia atrás, o sin párpado. Revisar la cara de frente, no solo de perfil.
+
+### Color por vértice
+- **Manchas y rayas a bloques** (cirujano, manta, brillo del ojo): el dibujo no puede ser más fino que la malla. Añadir anillos ahí o suavizar la transición.
+- **Al recortar triángulos del protagonista se estropeó el brillo del ojo.** Los ojos llevan su propia resolución: no se recortan con el cuerpo.
+- **Rocas con manchas chillonas:** ruido demasiado fino y colores muy saturados. Mejor manchas grandes y tonos apagados; el detalle fino lo pone el shader.
+
+### Peso y revisión
+- **Protagonista de 80.000 triángulos:** se quedó en 53.000 sin que se notara.
+- **Copias para lejos:** un modificador Decimate en el mismo script conserva color y UV. Si el cambio salta demasiado cerca, se ven polígonos: pasó con las algas.
+- **Con muchos objetos por GLB, la vista general los saca diminutos.** Usa `pnpm model <script> pieza,pieza`.
+
+## Imagen en three.js
+
+| Qué pasó | Por qué | Qué hacer |
+|---|---|---|
+| Arena quemada y todo lavado; costó tres rondas | Luces fuertes, arena muy clara y bloom que saltaba con cualquier zona iluminada | Ajustar primero la luz sin bloom; después, umbral por encima de 1 |
+| Arena estirada en las paredes del cañón | La textura se proyectaba solo desde arriba | Proyección por los tres ejes en las pendientes |
+| Relieve pixelado en bloques de 2x2 | `dFdx(valor)` es constante en cada bloque | Leer la textura en `p`, `p + dFdx(p)` y `p + dFdy(p)` y restar |
+| Relieve facetado en los corales | La normal salía de `dFdx`, que es plana por triángulo | Pasar la normal suave desde el vértice |
+| Motas blancas y negras en las siluetas | El MSAA extrapola los varyings: color negativo y reflejos enormes en HDR | `max(color, 0.0)` y un tope con `min` a la luz final |
+| Superficie del agua borrosa de cerca y con rayas de lejos | Un solo tamaño de ola para todas las distancias | Rizado fino cerca y oleaje aplanado lejos |
+| Burbujas gigantes delante del pez | El rastro pasa junto a la cámara | Desvanecer las partículas cercanas a la cámara |
+
+## Juego
+
+- **El pez se quedaba encajado entre corales.** Se amontonaban y el choque lo devolvía siempre al mismo sitio. Desviarlo al chocar no bastó: hubo que separar los corales macizos y dejar que se escurra si empuja medio segundo sin avanzar.
+- **Un coral tapaba al jugador.** La cámara evitaba meterse en los obstáculos, pero no miraba si había algo en medio. Ahora se acerca.
+- **En el límite del mapa el pez daba vueltas por el borde.** El giro de vuelta era casi nulo justo en el límite. Necesita un mínimo.
+- **Se atravesaban los animales grandes** y los peces de un grupo nadaban encimados. Hay que pensar en cuerpos sólidos y separación desde el principio.
+- **El mundo salió vacío:** 30 algas para todo un bosque. Contar elementos por especie nada más generar, sin esperar a verlo.
+- **El menú móvil explicaba el teclado.**
+
+## Rendimiento
+
+Medido en un M5 a 1512x860, sin límite de FPS, al empezar la partida.
+
+- **Densidad de píxeles 2:** 13,7 ms por fotograma; con 1,5, 9,9 ms. Tope de 1,5 si hay MSAA.
+- **La resolución automática bajaba por un tirón suelto** y no volvía a subir. Limitar cuánto pesa cada fotograma en la media.
+- **Los corales menudos** dispararon los triángulos (8,4 millones en la vista inicial). No proyectan sombra y dejan de dibujarse antes que los grandes.
+
+## Forma de trabajar
+
+- **Abrir el navegador con errores de `tsc`.** El fallo ya estaba avisado, y se repitió en cada fotograma hasta llenar 143 kB de consola. Encadenar con `&&` y mostrar cada mensaje una sola vez.
+- **`@types/three` 0.188 no acepta `defines` en el constructor** de `MeshStandardMaterial`. Asignarlo después: `material.defines!.X = ''`.
+- **Mirar capturas viejas.** Si fallan los tests, `check` no llega al navegador y `artifacts/` conserva las anteriores.
+- **Las capturas sueltas no enseñan atascos ni cámara tapada.** Los encontró un bot que nadó un minuto con el acelerador pulsado y giros al azar: es `pnpm bot`.
+- **Servidor de desarrollo olvidado.** `pkill` por nombre no lo encontró. Localizarlo con `lsof -ti :5188` y comprobar de quién es antes de cerrarlo.

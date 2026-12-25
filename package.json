@@ -6,6 +6,8 @@
   "scripts": {
     "new": "sh scripts/new-game.sh",
     "model": "sh scripts/model.sh",
+    "bot": "node scripts/bot.mjs",
+    "site": "node scripts/site.mjs",
     "check": "pnpm -r run check"
   }
 }

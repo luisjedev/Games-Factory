@@ -52,6 +52,8 @@ pnpm --filter mi-juego dev     # con --host lo abres también desde el móvil
 | `pnpm --filter <juego> build` | Genera en `dist/` una web estática que funciona en cualquier hosting |
 | `pnpm --filter <juego> check` | Prueba las reglas, compila y juega una partida en Chrome, en escritorio y móvil simulado |
 | `pnpm model games/<juego>/models/<pieza>.py` | Modela en Blender, exporta el GLB y saca cuatro vistas |
+| `pnpm bot <juego> [segundos] [mantenidas] [al azar]` | Juega solo, mide los fotogramas y guarda capturas de la partida |
+| `pnpm site` | Genera en `dist/` la web que publica Vercel: la portada y cada juego en su ruta |
 | `pnpm check` | Comprueba la plantilla y todos los juegos |
 
 ## Cómo se hace un juego
@@ -69,15 +71,15 @@ flowchart LR
 ## Qué hay dentro
 
 ```
-games/             los juegos (el primero está por llegar)
+games/             los juegos
 template/          el punto de partida de cada juego
-scripts/           crear juegos y modelar con Blender
+scripts/           crear, modelar, probar y publicar
 docs/              lo aprendido
 .claude/skills/    conocimiento técnico para Claude Code
 CLAUDE.md          las reglas de la casa
 ```
 
-Para leer: [aprendizajes](docs/aprendizajes.md), [modelado 3D con Blender](docs/modelado.md) y [herramientas y referencias](docs/herramientas.md).
+Para leer: [aprendizajes](docs/aprendizajes.md), [errores ya cometidos](docs/errores.md), [modelado 3D con Blender](docs/modelado.md) y [herramientas y referencias](docs/herramientas.md).
 
 ## Skills
 
