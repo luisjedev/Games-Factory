@@ -91,3 +91,7 @@ Pocas y técnicas: aportan datos, no dictan cómo debe ser un juego.
 | `threejs-qa-release` | Probar y publicar |
 
 `threejs-visual-bugs` es propia. Las demás son adaptaciones de proyectos con licencia MIT, que se incluye en cada carpeta; su origen está en [herramientas](docs/herramientas.md).
+
+## Licencia
+
+[MIT](LICENSE). Las skills adaptadas conservan la de sus autores en su carpeta.
