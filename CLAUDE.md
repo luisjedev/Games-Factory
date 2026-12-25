@@ -17,6 +17,7 @@ pnpm model games/<juego>/models/<pieza>.py      # Blender -> src/assets/<pieza>.
 - Física: propia si es arcade; `@dimforge/rapier3d-compat` si hacen falta cuerpos rígidos.
 - Las reglas del juego van en módulos sin three.js ni DOM, con paso fijo y aleatoriedad con semilla, y llevan tests.
 - Antes de montar una escena o tocar cámara, sombras o transparencias, usa la skill `threejs-visual-bugs`. Para rendimiento, `threejs-performance`: primero medir, luego optimizar.
+- Todo juego se maneja también con mando de Xbox, menús incluidos: si cambias los controles en `src/input.ts`, adapta el mando y su prueba.
 - Mantén vivos los hooks de prueba de `src/main.ts` cuando cambie el juego.
 - Modelos 3D: sigue `docs/modelado.md`. Blender siempre en segundo plano con `pnpm model`, nunca abriendo la app.
 - Primero que sea divertido con geometría simple; después, los assets.

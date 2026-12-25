@@ -20,7 +20,7 @@ De una idea a algo que se comparte con un enlace, sin instalar nada.
 
 La IA ya hace juegos sorprendentes, pero suelen tropezar en lo mismo: modelos hechos con cubos, texturas que parpadean y partidas que nadie ha probado. Este monorepo reúne lo necesario para evitarlo y lo que vamos aprendiendo por el camino.
 
-- 🕹️ **Cada juego es independiente** y nace de una plantilla que ya funciona, con teclado, ratón y pantalla táctil.
+- 🕹️ **Cada juego es independiente** y nace de una plantilla que ya funciona, con teclado, ratón, pantalla táctil y mando de Xbox.
 - 🤖 **La IA puede jugar.** Las reglas están separadas del dibujado, así que se simulan partidas enteras y se comprueban solas.
 - 🧊 **Modelos hechos con código.** Un script describe la pieza y Blender la construye sin abrir ni una ventana.
 - 🧠 **Memoria propia.** Lo que cuesta descubrir se apunta para no tropezar dos veces.

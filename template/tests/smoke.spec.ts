@@ -36,6 +36,53 @@ test('se juega, se pierde y se puede repetir', async ({ page }, info) => {
   expect(errors).toEqual([]);
 });
 
+test('se juega con un mando de Xbox', async ({ page }) => {
+  await page.addInitScript(() => {
+    const pad = {
+      mapping: 'standard',
+      axes: [0, 0, 0, 0],
+      buttons: Array.from({ length: 17 }, () => ({ pressed: false })),
+    };
+    Object.assign(window, { pad });
+    navigator.getGamepads = () => [null, pad] as any;
+  });
+  const player = () => page.evaluate(() => (window as any).__THREE_GAME_DIAGNOSTICS__.player);
+  const axes = (x: number, z: number) => page.evaluate((a) => { (window as any).pad.axes = a; }, [x, z, 0, 0]);
+  const button = (i: number, pressed: boolean) =>
+    page.evaluate(([n, p]) => { (window as any).pad.buttons[n as number].pressed = p; }, [i, pressed] as const);
+  const hook = (name: string, arg: unknown) =>
+    page.evaluate(([n, a]) => (window as any).__THREE_GAME_TEST_HOOKS__[n as string](a), [name, arg]);
+  const frames = () => page.evaluate(async () => {
+    for (let i = 0; i < 5; i++) await new Promise(requestAnimationFrame);
+  });
+  const menu = page.locator('#menu');
+
+  await page.goto('/?test');
+  await hook('seed', 42);
+  await button(0, true);
+  await expect(menu).toBeHidden();
+
+  await axes(0.1, 0); // holgura del stick en reposo
+  await frames();
+  expect((await player()).x).toBe(0);
+  await axes(1, 0);
+  await expect.poll(async () => (await player()).x).toBeGreaterThan(0.5);
+  await axes(0, 0);
+  const { z } = await player();
+  await button(12, true);
+  await expect.poll(async () => (await player()).z).toBeLessThan(z - 0.3);
+  await button(12, false);
+
+  // A sigue pulsado al perder: hay que soltarlo para repetir.
+  await hook('setState', 'game-over');
+  await frames();
+  await expect(menu).toBeVisible();
+  await button(0, false);
+  await frames();
+  await button(0, true);
+  await expect(menu).toBeHidden();
+});
+
 test('sin ?test no se exponen las herramientas de prueba', async ({ page }) => {
   await page.goto('/');
   expect(await page.evaluate(() => '__THREE_GAME_TEST_HOOKS__' in window)).toBe(false);

@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { ARENA, STEP, newGame, step } from './game.ts';
-import { createInput } from './input.ts';
+import { confirmHeld, createInput } from './input.ts';
 
 const canvas = document.querySelector('canvas')!;
 const scoreEl = document.querySelector<HTMLElement>('#score')!;
@@ -98,10 +98,15 @@ function draw() {
 let last = 0;
 let pending = 0;
 let frame = 0;
+let confirmBefore = false;
 renderer.setAnimationLoop((now) => {
   // Tope de 0,1 s: al volver de otra pestaña el juego no da un salto.
   pending += Math.min((now - last) / 1000, 0.1);
   last = now;
+  // Solo cuenta al pulsar: mantener A al perder no salta el resultado.
+  const confirm = confirmHeld();
+  if (confirm && !confirmBefore && !playing) start();
+  confirmBefore = confirm;
   for (; pending >= STEP; pending -= STEP) if (!frozen) advance();
   draw();
   frame++;
