@@ -4,15 +4,17 @@ import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { SPECIES, type Animal, type Fauna } from './fauna.ts';
 import { GRID, RADIUS, SIZE, height, reefness, smooth, noise, type Decor, type World } from './world.ts';
 import { CAUSTICS, shared } from './water.ts';
+import type { Shell } from './game.ts';
 import peces from './assets/peces.glb?url';
 import animales from './assets/animales.glb?url';
 import arrecife from './assets/arrecife.glb?url';
+import conchas from './assets/conchas.glb?url';
 
 export type Models = Map<string, THREE.BufferGeometry>;
 
 export async function loadModels(): Promise<Models> {
   const loader = new GLTFLoader();
-  const files = await Promise.all([peces, animales, arrecife].map((url) => loader.loadAsync(url)));
+  const files = await Promise.all([peces, animales, arrecife, conchas].map((url) => loader.loadAsync(url)));
   const models: Models = new Map();
   for (const { scene } of files) scene.traverse((o) => {
     if (o instanceof THREE.Mesh) models.set(o.name, o.geometry);
@@ -151,7 +153,7 @@ export function lifeMaterial(name: string, geometry: THREE.BufferGeometry, anima
       .replace('#include <roughnessmap_fragment>', 'float roughnessFactor = mix(0.92, 0.04, clamp(vGloss, 0.0, 1.0));')
       .replace('#include <opaque_fragment>', `
         float rim = pow(1.0 - clamp(dot(normal, normalize(vViewPosition)), 0.0, 1.0), 3.0);
-        outgoingLight += diffuseColor.rgb * (rim * ${jelly ? '1.6' : '0.55'} * vec3(0.6, 0.95, 1.0) + ${jelly ? '0.45' : '0.0'}); // contorno de luz azul, como en animación
+        outgoingLight += diffuseColor.rgb * (rim * ${jelly ? '1.6' : '0.55'} * vec3(0.6, 0.95, 1.0) + ${jelly ? '0.45' : name === 'concha' ? '0.6' : '0.0'}); // contorno de luz azul, como en animación
         outgoingLight = min(outgoingLight, vec3(2.5)); // sin tope, los reflejos de la silueta dejan motas blancas
         #include <opaque_fragment>`);
   };
@@ -245,6 +247,27 @@ export function createShoals(models: Models, fauna: Fauna) {
     }
   }
   return { group, update };
+}
+
+// --- Conchas ---
+export function createShells(models: Models, count: number) {
+  const geometry = models.get('concha')!;
+  const mesh = instanced('concha', geometry, lifeMaterial('concha', geometry, false), count);
+  mesh.frustumCulled = false;
+  const matrix = new THREE.Matrix4(), rotation = new THREE.Quaternion(), euler = new THREE.Euler();
+  const position = new THREE.Vector3(), size = new THREE.Vector3();
+  /** Giran y se mecen; al recogerlas dan un brinco de tamaño y desaparecen. */
+  function update(shells: Shell[], time: number) {
+    shells.forEach((s, i) => {
+      const t = s.taken === null ? 0 : Math.min(1, (time - s.taken) / 0.3);
+      position.set(s.x, s.y + Math.sin(time * 1.3 + i) * 0.12, s.z);
+      euler.set(Math.sin(time * 0.9 + i) * 0.18, time * 1.1 + i, 0);
+      matrix.compose(position, rotation.setFromEuler(euler), size.setScalar((1 + 1.6 * t) * (1 - t)));
+      mesh.setMatrixAt(i, matrix);
+    });
+    mesh.instanceMatrix.needsUpdate = true;
+  }
+  return { mesh, update };
 }
 
 // --- Corales, plantas y rocas ---

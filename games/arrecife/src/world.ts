@@ -15,6 +15,8 @@ export type World = {
   obstacles: Obstacle[];
   cells: Map<number, Obstacle[]>;
   home: { x: number; z: number };
+  /** Conchas para recoger, flotando a media agua. */
+  shells: Vec3[];
 };
 
 export const RADIUS = 190; // radio nadable
@@ -22,6 +24,8 @@ export const SIZE = 588; // lado del terreno: sobra para que la bruma tape el bo
 export const GRID = 420; // celdas por lado
 const HALF = SIZE / 2;
 const CELL = 8; // rejilla de colisiones
+
+const SHELLS = 24;
 
 export const KELP = { x: -105, z: -35, r: 48 };
 export const BASIN = { x: 100, z: 95, r: 62 };
@@ -140,7 +144,7 @@ export function createWorld(seed: number): World {
   for (let j = 0; j <= GRID; j++)
     for (let i = 0; i <= GRID; i++) heights[j * (GRID + 1) + i] = elevation((i / GRID) * SIZE - HALF, (j / GRID) * SIZE - HALF);
 
-  const world: World = { heights, decor: [], obstacles: [], cells: new Map(), home: { x: 0, z: 0 } };
+  const world: World = { heights, decor: [], obstacles: [], cells: new Map(), home: { x: 0, z: 0 }, shells: [] };
   const { decor, obstacles } = world;
 
   function solid(d: Decor, lx: number, ly: number, lz: number, r: number) {
@@ -275,6 +279,15 @@ export function createWorld(seed: number): World {
         if (list) list.push(o);
         else world.cells.set(key, [o]);
       }
+  }
+
+  // Conchas: la primera, delante de la salida para que se descubran solas; el resto, bien separadas por todo el mapa.
+  world.shells.push({ x: 12.3, y: height(world, 0, 0) + 3.2, z: -6.7 });
+  while (world.shells.length < SHELLS) {
+    const r = (RADIUS - 12) * Math.sqrt(random()), a = random() * Math.PI * 2, x = r * Math.cos(a), z = r * Math.sin(a);
+    const shell = { x, y: Math.min(-2, height(world, x, z) + between(2.5, 7)), z };
+    if (world.shells.some((s) => Math.hypot(s.x - x, s.z - z) < 28) || pushOut(world, { ...shell }, 1.2)) continue;
+    world.shells.push(shell);
   }
   return world;
 }

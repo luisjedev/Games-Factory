@@ -255,3 +255,53 @@ export function createBubbles(vents: { x: number; y: number; z: number }[], perV
   }
   return { points, emit };
 }
+
+/** Brillo de las conchas: un halo y destellos que titilan alrededor; al recogerlas, estallan hacia fuera. */
+export function createSparkles(count: number, perShell = 14) {
+  const total = count * perShell;
+  const geometry = new THREE.BufferGeometry();
+  const center = new THREE.BufferAttribute(new Float32Array(total * 3), 3);
+  const taken = new THREE.BufferAttribute(new Float32Array(total), 1);
+  const seed = new Float32Array(total * 4).map(() => Math.random());
+  for (let n = 0; n < total; n += perShell) seed[n * 4 + 3] = -1; // el primero de cada concha es el halo
+  geometry.setAttribute('position', center);
+  geometry.setAttribute('aTaken', taken);
+  geometry.setAttribute('aSeed', new THREE.BufferAttribute(seed, 4));
+  const points = new THREE.Points(geometry, new THREE.ShaderMaterial({
+    uniforms: { uTime: shared.uTime, uScale: { value: 1 } },
+    transparent: true, depthWrite: false, blending: THREE.AdditiveBlending,
+    vertexShader: `attribute float aTaken; attribute vec4 aSeed; uniform float uTime, uScale; varying float vPower, vHalo; ${WATER_COLOR}
+      void main() {
+        vHalo = step(aSeed.w, -0.5);
+        float burst = aTaken < 0.0 ? 0.0 : clamp((uTime - aTaken) / 0.9, 0.0, 1.0);
+        float turn = aSeed.x * 6.283 + uTime * (0.3 + aSeed.z * 0.4), h = aSeed.y * 2.0 - 1.0;
+        vec3 dir = vec3(cos(turn) * sqrt(1.0 - h * h), h, sin(turn) * sqrt(1.0 - h * h));
+        float radius = 0.5 + 0.35 * aSeed.z + 1.7 * (1.0 - pow(1.0 - burst, 3.0));
+        vec4 mv = viewMatrix * vec4(position + dir * radius * (1.0 - vHalo), 1.0);
+        gl_Position = projectionMatrix * mv;
+        float blink = pow(0.5 + 0.5 * sin(uTime * (2.0 + aSeed.z * 2.5) + aSeed.x * 40.0), 2.5);
+        float twinkle = mix(max(blink, smoothstep(0.0, 0.1, burst)), 0.38, vHalo);
+        gl_PointSize = mix(0.24 + 0.26 * aSeed.z, 3.0 + burst * 2.0, vHalo) * uScale / -mv.z;
+        vPower = twinkle * (1.0 - burst) * (1.0 - fogAmount(length(mv.xyz) * 0.7)) * smoothstep(0.6, 2.0, -mv.z);
+        if (vPower <= 0.001) gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
+      }`,
+    fragmentShader: `varying float vPower, vHalo;
+      void main() {
+        vec2 q = abs(gl_PointCoord * 2.0 - 1.0); float r = length(q);
+        float star = (0.035 / (q.x * q.y * 12.0 + 0.035) + 1.5 * smoothstep(0.3, 0.0, r)) * smoothstep(1.0, 0.1, r);
+        float glow = pow(max(1.0 - r, 0.0), 2.0);
+        gl_FragColor = vec4(vec3(1.6, 1.3, 0.75) * mix(star, glow, vHalo) * vPower, 1.0);
+      }`,
+  }));
+  points.frustumCulled = false;
+  points.renderOrder = 8;
+  function update(shells: { x: number; y: number; z: number; taken: number | null }[]) {
+    for (let n = 0; n < total; n++) {
+      const s = shells[Math.floor(n / perShell)];
+      center.setXYZ(n, s.x, s.y, s.z);
+      taken.setX(n, s.taken ?? -1);
+    }
+    center.needsUpdate = taken.needsUpdate = true;
+  }
+  return { points, update };
+}

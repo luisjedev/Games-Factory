@@ -94,6 +94,22 @@ test('los animales grandes no se atraviesan', () => {
   assert.ok(Math.hypot(x - whale.x, y - whale.y, z - whale.z) > 3.5);
 });
 
+test('las conchas están repartidas, al alcance y se recogen una sola vez', () => {
+  const g = game();
+  assert.equal(g.shells.length, 24);
+  g.shells.forEach((s, i) => {
+    assert.ok(s.y > height(world, s.x, s.z) + 1 && s.y <= -2 && Math.hypot(s.x, s.z) < RADIUS);
+    for (const o of g.shells.slice(i + 1)) assert.ok(Math.hypot(s.x - o.x, s.z - o.z) >= 28);
+  });
+  swim(g, 3, { throttle: 1 }); // la primera queda justo delante de la salida
+  const { taken } = g.shells[0];
+  assert.ok(taken !== null);
+  Object.assign(g.player, { x: g.shells[0].x, y: g.shells[0].y, z: g.shells[0].z, speed: 0 });
+  step(g, still);
+  assert.equal(g.shells[0].taken, taken);
+  assert.equal(game().shells[0].taken, null, 'cada partida empieza de cero');
+});
+
 test('se empieza en un claro libre', () => {
   assert.equal(pushOut(world, { ...game().player }, 0.6), null);
 });

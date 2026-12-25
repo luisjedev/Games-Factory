@@ -42,6 +42,20 @@ test('se nada, se frena, se va marcha atrás y se pausa', async ({ page }, info)
   await expect.poll(async () => (await state(page)).player.yaw).toBeGreaterThan(before + 0.3);
   await page.mouse.up();
 
+  // Conchas: se ve una de cerca, y al pasar por ella sube el contador.
+  await hook(page, 'setState', 'active-play');
+  await expect(page.locator('#shells')).toHaveText('0 / 24');
+  const [, shell] = await hook(page, 'shells') as { x: number; y: number; z: number }[];
+  await hook(page, 'teleport', shell.x - 3, shell.y, shell.z);
+  await hook(page, 'setPausedForScreenshot', true);
+  await page.waitForTimeout(1200); // la cámara tarda en colocarse
+  await page.screenshot({ path: `artifacts/${info.project.name}-concha.png` });
+  await hook(page, 'advance', 0.9, { throttle: 1 });
+  await frames(page);
+  await page.screenshot({ path: `artifacts/${info.project.name}-concha-recogida.png` });
+  await hook(page, 'setPausedForScreenshot', false);
+  await expect(page.locator('#shells')).toHaveText('1 / 24');
+
   // Pedales táctiles.
   if (info.project.name === 'mobile') {
     await hook(page, 'setState', 'active-play');

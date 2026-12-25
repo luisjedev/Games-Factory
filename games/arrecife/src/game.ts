@@ -1,6 +1,6 @@
 // Reglas del nado, sin three.js ni DOM: se pueden probar en Node y simular a cualquier velocidad.
 import { bumpInto, stepFauna, type Fauna } from './fauna.ts';
-import { RADIUS, height, pushOut, type World } from './world.ts';
+import { RADIUS, height, pushOut, type Vec3, type World } from './world.ts';
 
 /** Cada eje va de -1 a 1. turn: derecha; pitch: arriba; throttle: acelerar, o frenar y marcha atrás. */
 export type Input = { turn: number; pitch: number; throttle: number };
@@ -15,12 +15,15 @@ export type Player = {
   anchor: { x: number; y: number; z: number; age: number; hit: boolean };
   slip: number;
 };
-export type Game = { world: World; fauna: Fauna; player: Player; time: number };
+/** `taken`: instante en que se recogió, o null si sigue flotando. */
+export type Shell = Vec3 & { taken: number | null };
+export type Game = { world: World; fauna: Fauna; player: Player; shells: Shell[]; time: number };
 
 export const STEP = 1 / 120;
 export const MAX_SPEED = 12;
 export const MAX_REVERSE = 3.5;
 const BODY = 0.5; // radio de colisión
+const REACH = 1.5; // a esta distancia se recoge una concha
 const MAX_PITCH = 1.25;
 const DRAG = 0.75;
 
@@ -29,7 +32,7 @@ const clamp = (v: number, min: number, max: number) => Math.max(min, Math.min(ma
 export function newGame(world: World, fauna: Fauna): Game {
   const { x, z } = world.home, y = height(world, x, z) + 3.2;
   return {
-    world, fauna, time: 0,
+    world, fauna, time: 0, shells: world.shells.map((s) => ({ ...s, taken: null })),
     player: {
       x, y, z, yaw: 0.5, pitch: 0, speed: 0, yawRate: 0, pitchRate: 0, phase: 0,
       anchor: { x, y, z, age: 0, hit: false }, slip: 0,
@@ -101,6 +104,9 @@ export function step(game: Game, input: Input) {
     p.y = -0.9;
     if (p.pitch > 0) p.pitch *= 1 - 4 * STEP;
   }
+
+  for (const s of game.shells)
+    if (s.taken === null && Math.hypot(p.x - s.x, p.y - s.y, p.z - s.z) < REACH) s.taken = game.time;
 
   p.phase += (5 + Math.abs(p.speed) * 1.5 + Math.abs(throttle) * 4) * STEP;
   stepFauna(game.fauna, world, p, game.time, STEP);

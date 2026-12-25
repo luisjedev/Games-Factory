@@ -6,14 +6,16 @@ import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js'
 import { createFauna } from './fauna.ts';
 import { MAX_SPEED, STEP, forward, newGame, step, type Game, type Input } from './game.ts';
 import { confirmHeld, createInput, menuHeld } from './input.ts';
-import { createDecor, createHero, createSeabed, createShoals, findVents, loadModels, setAnim } from './life.ts';
-import { SUN, createBubbles, createDome, createPlankton, createSunShafts, createSurface, shared } from './water.ts';
+import { createDecor, createHero, createSeabed, createShells, createShoals, findVents, loadModels, setAnim } from './life.ts';
+import { SUN, createBubbles, createDome, createPlankton, createSparkles, createSunShafts, createSurface, shared } from './water.ts';
 import { createWorld, height, pushOut } from './world.ts';
 
 const canvas = document.querySelector('canvas')!;
 const menu = document.querySelector<HTMLElement>('#menu')!;
 const playButton = document.querySelector<HTMLButtonElement>('#play')!;
 const pedals = document.querySelector<HTMLElement>('#pedals')!;
+const counter = document.querySelector<HTMLElement>('#shells')!;
+const collected = counter.querySelector('b')!;
 const touch = matchMedia('(pointer: coarse)').matches;
 
 // --- Escena ---
@@ -80,7 +82,8 @@ const hero = createHero(models);
 const shoals = createShoals(models, game.fauna);
 const decor = createDecor(models, world.decor);
 const bubbles = createBubbles(findVents(world, 16));
-scene.add(createSeabed(world), decor.group, shoals.group, hero, bubbles.points);
+const shells = createShells(models, world.shells.length), sparkles = createSparkles(world.shells.length);
+scene.add(createSeabed(world), decor.group, shoals.group, hero, bubbles.points, shells.mesh, sparkles.points);
 
 // --- Cámara ---
 const view = { yaw: 0, pitch: 0, distance: 4, roll: 0, intro: 1, clear: 1 };
@@ -175,8 +178,15 @@ function draw(dt: number, ahead: number) {
 
   shoals.update(game.fauna.animals, camera, ahead);
   decor.update(camera);
+  shells.update(game.shells, shared.uTime.value);
+  sparkles.update(game.shells);
+  const total = `${game.shells.filter((s) => s.taken !== null).length} / ${game.shells.length}`;
+  if (collected.textContent !== total) {
+    if (playing) counter.animate({ scale: [1, 1.25, 1] }, { duration: 350, easing: 'ease-out' });
+    collected.textContent = total;
+  }
   const scale = renderer.getDrawingBufferSize(size).y / (2 * Math.tan(THREE.MathUtils.degToRad(camera.fov / 2)));
-  for (const { material } of [plankton, bubbles.points]) material.uniforms.uScale.value = scale;
+  for (const { material } of [plankton, bubbles.points, sparkles.points]) material.uniforms.uScale.value = scale;
   renderer.info.reset();
   composer.render(dt);
 }
@@ -192,6 +202,7 @@ function play() {
   playing = true;
   menu.hidden = true;
   pedals.hidden = !touch;
+  counter.hidden = false;
   playButton.blur();
 }
 function pause() {
@@ -199,6 +210,7 @@ function pause() {
   playButton.textContent = 'Seguir nadando';
   menu.hidden = false;
   pedals.hidden = true;
+  counter.hidden = true;
   playButton.focus();
 }
 playButton.addEventListener('click', play);
@@ -276,6 +288,7 @@ if (import.meta.env.DEV || new URLSearchParams(location.search).has('test')) {
           camera.lookAt(...to);
         }
       },
+      shells: () => game.shells,
       animals: (species: number) => game.fauna.animals.filter((a) => a.species === species),
     },
   });
@@ -285,6 +298,7 @@ if (import.meta.env.DEV || new URLSearchParams(location.search).has('test')) {
       player: { ...game.player },
       camera: camera.position.toArray(),
       animals: game.fauna.animals.length,
+      collected: game.shells.filter((s) => s.taken !== null).length,
       renderer: { ...renderer.info.render, ...renderer.info.memory },
     }),
   });
