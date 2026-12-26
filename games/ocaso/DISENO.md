@@ -55,5 +55,5 @@ El usuario duerme: no preguntar, decidir. Mirar el límite de sesión cada 5-10 
    - Armadura en 3 familias: lino (energía), cuero (daño), hierro (defensa). Joyas: 2 collares y 2 abalorios. Se hacen y se mejoran en el taller; las arcas y legionarios sueltan piezas.
    - Héroe partido en mallas por ranura, con el aspecto de la familia por uniforme. Pestaña «Equipo» con retrato, ranuras a los lados y lo suelto debajo.
 4. [x] Fase 3: noches y asedios con aviso, piezas que se rompen y reparan; gemas; nivel y talentos (hechos: 8 niveles, 12 talentos en `src/talentos.ts`); arpías (vuelan sobre los muros; las para un techo) y Minotauro (vive en `land.lair`, la ruina más alejada; tres ataques, se aturde al chocar, se enfurece a media vida y al caer endurece los asedios).
-5. [ ] Fase 4: animaciones (hay armas en las que el brazo va al revés), sonido, modelos.
-6. [ ] Pulido general sin fin: rendimiento, modelos, recetas y piezas nuevas.
+5. [x] Fase 4: animaciones revisadas una a una con `artifacts/poses.mjs`; sonido en `src/sound.ts` (todo sintetizado: `play(nombre, x, z)` lo sitúa; `ambience()` lleva viento, mar, fuego, pájaros, grillos, lira y tambores con peligro).
+6. [ ] Pulido general. Piezas nuevas: `sillar` (muro de piedra), `escorpion` (dispara solo; `quarry` decide a quién), `huerto` (`Build.at`, cambio `['g', clave, segundo]`), `estandarte` (+10 % de daño a 9 m).

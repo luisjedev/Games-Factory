@@ -449,6 +449,46 @@ test('las seis armas hieren con el ataque normal y con el especial', () => {
   }
 });
 
+test('escorpión, huerto y estandarte hacen lo suyo', () => {
+  const w = arena(), p = w.players[0];
+  p.bag = { ...rich };
+  Object.assign(p, { x: 1, z: 1 });
+  assert.equal(act(w, p, ['poner', 'escorpion', 'm|2|2', 0]), null);
+  const e = spawnEnemy(w, 'legionario', { x: 5, z: 14 });
+  Object.assign(p, { x: -20, z: -20 });
+  run(w, 2);
+  assert.equal(e.hp, e.top, 'a quien no molesta no le dispara');
+  e.raid = true;
+  e.mad = true;
+  run(w, 3);
+  assert.ok(e.hp < e.top, 'dispara solo');
+  w.enemies = [];
+  Object.assign(p, { x: -0.5, z: 1 });
+  assert.equal(act(w, p, ['poner', 'huerto', 'm|-2|0', 0]), null);
+  assert.equal(act(w, p, ['usar', 'm|-2|0']), 'Aún no ha crecido');
+  assert.notEqual(reachable(w.land, { x: -2, z: 1 }, w.time), 'm|-2|0');
+  w.time += 301;
+  assert.equal(reachable(new Land(w.seed, JSON.parse(JSON.stringify(w.land.save()))), { x: -2, z: 1 }, w.time), 'm|-2|0', 'se guarda cuándo madura');
+  assert.equal(act(w, p, ['usar', 'm|-2|0']), null);
+  assert.ok(w.drops.some((d) => d.k === 'higo'));
+  assert.equal(act(w, p, ['usar', 'm|-2|0']), 'Aún no ha crecido');
+  const blow = () => { // el primer golpe de un combo
+    spawnEnemy(w, 'minotauro', { x: 1, z: 3.2 });
+    Object.assign(p, { x: 1, z: 1, a: 0, act: 'idle', combo: 0 });
+    w.events = [];
+    run(w, 0.4, { b: 1 });
+    w.enemies = [];
+    const { n } = w.events.find((e) => e.k === 'hit')!;
+    run(w, 1);
+    return n;
+  };
+  w.land.apply(['x', 'm|2|2']); // que no dispare durante la medida
+  const plain = blow();
+  assert.equal(act(w, p, ['poner', 'estandarte', 'm|0|-2', 0]), null);
+  const helped = blow();
+  assert.ok(plain > 0 && helped > plain, `el estandarte anima: ${plain} y ${helped}`);
+});
+
 test('la arpía vuela sobre los muros, pero no entra bajo techo', () => {
   const hurt = (roof: boolean) => {
     const w = arena(), p = w.players[0];

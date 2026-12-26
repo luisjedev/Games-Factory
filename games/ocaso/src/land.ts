@@ -58,15 +58,16 @@ export type Prop = Vec & { name: string; a: number; r: number };
 export type Site = Vec & { name: string; r: number; ring: number; arca: Vec };
 export type Solid = Vec & { r: number; hx?: number; hz?: number; node?: number; build?: string; soft?: boolean; door?: boolean; low?: boolean };
 /** `hp`: lo que le queda a una pieza golpeada; sin él, está entera. */
-export type Build = { piece: Piece; rot: number; bag?: Bag; hp?: number };
+export type Build = { piece: Piece; rot: number; bag?: Bag; hp?: number; /** Segundo en que el huerto está a punto. */ at?: number };
 
 export type Change =
   | ['t', number] | ['r', number] // recurso agotado, recurso de vuelta
   | ['b', string, Piece, number] | ['x', string] | ['c', string, Bag] // pieza puesta, quitada, contenido de un cofre
   | ['l', number] | ['e', number] // arca vaciada, casilla explorada
+  | ['g', string, number] // cuándo da fruto un huerto
   | ['h', string, number] // aguante que le queda a una pieza
   | ['m']; // el Minotauro ha caído
-export type LandState = { g: [number, number][]; b: [string, Piece, number, Bag?, number?][]; l: number[]; e: number[]; /** Veces que ha caído el Minotauro. */ m?: number };
+export type LandState = { g: [number, number][]; b: [string, Piece, number, Bag?, number?, number?][]; l: number[]; e: number[]; /** Veces que ha caído el Minotauro. */ m?: number };
 
 const NAMES = ['Foro hundido', 'Templo de Vesta', 'Termas viejas', 'Villa de Druso', 'Mausoleo sin nombre', 'Puesto de la Séptima', 'Santuario de Pan'];
 
@@ -348,6 +349,7 @@ export class Land {
       }
       case 'c': { const b = this.builds.get(c[1]); if (b) b.bag = c[2]; break; }
       case 'h': { const b = this.builds.get(c[1]); if (b) b.hp = c[2] < (pieceInfo(b.piece).hp ?? 0) ? c[2] : undefined; break; }
+      case 'g': { const b = this.builds.get(c[1]); if (b) b.at = c[2]; break; }
       case 'l': this.looted.add(c[1]); break;
       case 'e': this.seen.add(c[1]); break;
       case 'm': this.beaten++; break;
@@ -358,12 +360,12 @@ export class Land {
     this.builds.set(key, b);
     this.rev++;
     if (info.slot === 'borde') this.add({ x: c.x, z: c.z, r: 0, hx: c.hx, hz: c.hz, build: key, door: b.piece === 'puerta', low: b.piece === 'estacas' });
-    else if (info.slot === 'mueble') this.add({ x: c.x, z: c.z, r: info.r!, build: key });
+    else if (info.slot === 'mueble') this.add({ x: c.x, z: c.z, r: info.r!, build: key, low: b.piece === 'huerto' });
   }
   save(): LandState {
     return {
       g: [...this.gone], l: [...this.looted], e: [...this.seen], m: this.beaten,
-      b: [...this.builds].map(([k, b]) => (b.hp ? [k, b.piece, b.rot, b.bag ?? {}, b.hp] : b.bag ? [k, b.piece, b.rot, b.bag] : [k, b.piece, b.rot])),
+      b: [...this.builds].map(([k, b]) => (b.at !== undefined ? [k, b.piece, b.rot, {}, b.hp ?? 0, Math.round(b.at)] : b.hp ? [k, b.piece, b.rot, b.bag ?? {}, b.hp] : b.bag ? [k, b.piece, b.rot, b.bag] : [k, b.piece, b.rot])),
     };
   }
   /** Admite datos de un archivo o de la red: lo que no encaja se ignora. */
@@ -372,6 +374,7 @@ export class Land {
     for (const g of list(s.g)) if (this.nodes[g?.[0]]) this.gone.set(g[0], Number.isFinite(g[1]) ? g[1] : Infinity);
     for (const b of list(s.b)) if (isPiece(b?.[1]) && fits(b[1], b[0]) && !this.builds.has(b[0])) {
       this.place(b[0], { piece: b[1], rot: Math.abs(Math.trunc(Number(b[2]) || 0)) % 4, bag: b[1] === 'cofre' ? cleanBag(b[3]) : undefined });
+      if (b[1] === 'huerto') this.apply(['g', b[0], Number.isFinite(b[5]) ? b[5] : 0]);
       if (Number(b[4]) > 0) this.apply(['h', b[0], Number(b[4])]);
     }
     for (const i of list(s.l)) if (this.sites[i]) this.looted.add(i);

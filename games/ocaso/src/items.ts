@@ -42,6 +42,10 @@ export const PIECES = {
   hoguera: { name: 'Hoguera', slot: 'mueble', hp: 100, cost: { piedra: 5, madera: 3 }, r: 0.6, use: 'Cocinar', note: 'Para cocinar.' },
   cofre: { name: 'Cofre', slot: 'mueble', hp: 160, cost: { madera: 8 }, r: 0.55, use: 'Abrir el cofre', note: 'Lo guardado no se pierde al caer.' },
   cama: { name: 'Cama', slot: 'mueble', hp: 70, cost: { madera: 6, fibra: 6 }, r: 0.75, use: 'Usar la cama', note: 'Vuelves aquí al caer. De noche, duermes.' },
+  sillar: { name: 'Muro de piedra', slot: 'borde', hp: 380, cost: { piedra: 7 }, note: 'Aguanta casi el triple que el de madera.' },
+  escorpion: { name: 'Escorpión', slot: 'mueble', hp: 130, cost: { madera: 12, hierro: 4, cuero: 2 }, r: 0.6, note: 'Dispara solo a los enemigos que ve. Los muros altos lo tapan; las estacas, no.' },
+  huerto: { name: 'Huerto', slot: 'mueble', hp: 60, cost: { madera: 6, fibra: 6 }, r: 0.9, use: 'Recoger la cosecha', note: 'Da higos y fibra cada medio día.' },
+  estandarte: { name: 'Estandarte', slot: 'mueble', hp: 60, cost: { fibra: 8, madera: 3, hierro: 1 }, r: 0.18, note: 'Cerca de él pegáis un 10 % más fuerte.' },
 } satisfies Record<string, PieceInfo>;
 export type Piece = keyof typeof PIECES;
 export const PIECE_LIST = Object.keys(PIECES) as Piece[];

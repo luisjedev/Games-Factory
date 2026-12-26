@@ -65,6 +65,9 @@ export function lifeMaterial(tint = '#ffffff', rim = 0.42, kind: 'vida' | 'piedr
         float pores(vec3 p){ return noise(p * 8.0) * 0.6 + smoothstep(0.75, 0.45, noise(p * 17.0 + 7.0)) * 0.45; }
       #endif`)
       .replace('#include <normal_fragment_maps>', `
+        // Un mechón o una pluma más pequeños que un píxel chispean: ahí la normal se alisa hacia la cámara.
+        float busy = smoothstep(0.35, 1.3, length(fwidth(normal)));
+        normal = normalize(mix(normal, normalize(vViewPosition), busy * 0.6));
         #ifdef STONE
           ${bump('pores', 'vStone', '0.02')}
         #endif`)
@@ -83,7 +86,7 @@ export function lifeMaterial(tint = '#ffffff', rim = 0.42, kind: 'vida' | 'piedr
       .replace('#include <roughnessmap_fragment>', 'float roughnessFactor = mix(0.82, 0.3, clamp(vData.x, 0.0, 1.0));')
       .replace('#include <metalnessmap_fragment>', 'float metalnessFactor = clamp(vData.x, 0.0, 1.0) * 0.8;')
       .replace('#include <emissivemap_fragment>', `
-        float rim = pow(1.0 - clamp(dot(normal, normalize(vViewPosition)), 0.0, 1.0), 3.0) * (gl_FrontFacing ? 1.0 : 0.25); // el revés de la capa, sin contorno
+        float rim = pow(1.0 - clamp(dot(normal, normalize(vViewPosition)), 0.0, 1.0), 3.0) * (gl_FrontFacing ? 1.0 : 0.25) * (1.0 - busy * 0.8); // el revés de la capa, sin contorno
         totalEmissiveRadiance += uRim * rim * uRimPower + vec3(1.0, 0.5, 0.22) * uFlash * (0.14 + rim) + vec3(0.2, 0.5, 0.8) * rim * uCold;`);
   };
   if (kind !== 'vida') m.defines = { ...m.defines, STATIC: '' };

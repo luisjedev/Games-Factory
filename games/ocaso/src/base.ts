@@ -1,9 +1,11 @@
 // Lo construido por los jugadores: instancias de cada pieza, puertas que se abren, tejados y la pieza por poner.
 import * as THREE from 'three';
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { geometry } from './actors.ts';
 import { pieceInfo, type Piece } from './items.ts';
 import { CELL, spot, type Land, type Vec } from './land.ts';
 import { lifeMaterial } from './material.ts';
+import { quarry, type Enemy } from './sim.ts';
 import type { Stage } from './scene.ts';
 import type { Terrain } from './terrain.ts';
 
@@ -85,7 +87,19 @@ function regions(land: Land) {
 
 export function createBase(stage: Stage, terrain: Terrain) {
   const { scene } = stage;
-  const wood = lifeMaterial('#ffffff', 0.12, 'madera');
+  const wood = lifeMaterial('#ffffff', 0.12, 'madera'), rock = lifeMaterial('#ffffff', 0.12, 'piedra');
+  const HEAD = 1.02; // altura del eje del escorpión
+  /** La pieza entera, con sus partes móviles, para el icono y para enseñar dónde irá. */
+  const whole = new Map<Piece, THREE.BufferGeometry>();
+  const shape = (p: Piece) => {
+    const extra = p === 'escorpion' ? 'escorpion_alto' : p === 'huerto' ? 'cosecha' : '';
+    if (p === 'tejado') return roofOne;
+    if (!extra) return geometry(p);
+    if (!whole.has(p)) whole.set(p, mergeGeometries([geometry(p), geometry(extra).clone().translate(0, p === 'escorpion' ? HEAD : 0, 0)]));
+    return whole.get(p)!;
+  };
+  type Gun = { m: THREE.Mesh; key: string; kick: number };
+  let guns: Gun[] = [], crops: { m: THREE.Mesh; key: string; k: number }[] = [];
   let group = new THREE.Group(), land: Land | null = null, rev = -1;
   scene.add(group);
   type Door = { m: THREE.Mesh; x: number; z: number; turn: number; open: number; side: number };
@@ -126,17 +140,32 @@ export function createBase(stage: Stage, terrain: Terrain) {
     group = new THREE.Group();
     scene.add(group);
     const before = new Map(doors.map((d) => [`${d.x}|${d.z}`, d]));
+    const aimed = new Map(guns.map((g) => [g.key, g]));
     doors = [];
     roofs = [];
+    guns = [];
+    crops = [];
     parts.clear();
     worn.clear();
-    const lists = new Map<string, { x: number; z: number; r: number; key?: string }[]>(), posts = new Set<string>(), fires: Parameters<Stage['setFires']>[1] = [];
+    const lists = new Map<string, { x: number; z: number; r: number; key?: string }[]>(), posts = new Set<string>(), pillars = new Set<string>(), fires: Parameters<Stage['setFires']>[1] = [];
     const put = (name: string, x: number, z: number, r: number, key?: string) => { if (lists.has(name)) lists.get(name)!.push({ x, z, r, key }); else lists.set(name, [{ x, z, r, key }]); };
     for (const [key, b] of land!.builds) {
       const c = spot(key), turn = c.layer === 'v' ? Math.PI / 2 : 0;
       if (b.piece === 'tejado') continue;
       put(b.piece, c.x, c.z, c.layer === 'h' || c.layer === 'v' ? turn : (b.rot * Math.PI) / 2, key);
-      if (b.piece === 'muro' || b.piece === 'puerta') { posts.add(`${c.i}|${c.j}`); posts.add(c.layer === 'v' ? `${c.i}|${c.j + 1}` : `${c.i + 1}|${c.j}`); }
+      if (b.piece === 'muro' || b.piece === 'puerta' || b.piece === 'sillar') {
+        const ends = b.piece === 'sillar' ? pillars : posts;
+        ends.add(`${c.i}|${c.j}`);
+        ends.add(c.layer === 'v' ? `${c.i}|${c.j + 1}` : `${c.i + 1}|${c.j}`);
+      }
+      if (b.piece === 'escorpion' || b.piece === 'huerto') {
+        const gun = b.piece === 'escorpion', m = new THREE.Mesh(geometry(gun ? 'escorpion_alto' : 'cosecha'), wood);
+        m.position.set(c.x, gun ? HEAD : 0, c.z);
+        m.rotation.y = gun ? aimed.get(key)?.m.rotation.y ?? (b.rot * Math.PI) / 2 : (b.rot * Math.PI) / 2;
+        m.castShadow = m.receiveShadow = true;
+        group.add(m);
+        if (gun) guns.push({ m, key, kick: 0 }); else crops.push({ m, key, k: -1 });
+      }
       if (b.piece === 'puerta') {
         const m = new THREE.Mesh(geometry('hoja'), wood), old = before.get(`${c.x}|${c.z}`);
         m.position.set(c.x - Math.cos(turn) * 0.61, 0, c.z + Math.sin(turn) * 0.61);
@@ -147,9 +176,10 @@ export function createBase(stage: Stage, terrain: Terrain) {
       if (b.piece === 'antorcha') fires.push({ x: c.x, y: 1.88, z: c.z, size: 0.5 });
       if (b.piece === 'hoguera') fires.push({ x: c.x, y: 0.62, z: c.z, size: 0.72 });
     }
+    for (const k of pillars) { const [i, j] = k.split('|').map(Number); put('pilar', i * CELL, j * CELL, 0); posts.delete(k); }
     for (const k of posts) { const [i, j] = k.split('|').map(Number); put('poste', i * CELL, j * CELL, 0); }
     for (const [name, list] of lists) {
-      const m = new THREE.InstancedMesh(geometry(name), wood, list.length);
+      const m = new THREE.InstancedMesh(geometry(name), name === 'sillar' || name === 'pilar' ? rock : wood, list.length);
       list.forEach((o, i) => {
         dummy.position.set(o.x, 0, o.z);
         dummy.rotation.y = o.r;
@@ -174,12 +204,31 @@ export function createBase(stage: Stage, terrain: Terrain) {
 
   return {
     setLand(next: Land) { land = next; rev = -1; doors = []; },
-    update(me: Vec | undefined, players: Vec[], dt: number) {
+    /** Retroceso del escorpión que acaba de disparar. */
+    fire(key: string) { const g = guns.find((o) => o.key === key); if (g) g.kick = 1; },
+    update(me: Vec | undefined, players: Vec[], enemies: Enemy[], time: number, dt: number) {
       if (!land) return;
       if (land.rev !== rev) { rev = land.rev; rebuild(); }
       for (const [key, b] of land.builds) {
         const k = b.hp === undefined ? 1 : b.hp / pieceInfo(b.piece).hp!;
         if ((worn.get(key) ?? 1) !== k) { worn.set(key, k); wear(key, k); }
+      }
+      for (const g of guns) {
+        const c = spot(g.key), e = quarry(land, enemies, g.key);
+        if (e) {
+          const by = Math.atan2(-(e.z - c.z), e.x - c.x) - g.m.rotation.y;
+          g.m.rotation.y += Math.atan2(Math.sin(by), Math.cos(by)) * (1 - Math.exp(-dt * 9));
+        }
+        g.kick = Math.max(0, g.kick - dt * 4);
+        g.m.position.set(c.x - Math.cos(g.m.rotation.y) * 0.16 * g.kick, HEAD, c.z + Math.sin(g.m.rotation.y) * 0.16 * g.kick);
+      }
+      for (const o of crops) {
+        const k = Math.round(Math.max(0, Math.min(1, 1 - ((land.builds.get(o.key)?.at ?? 0) - time) / 300)) * 40) / 40;
+        if (k === o.k) continue;
+        o.k = k;
+        o.m.visible = k > 0;
+        o.m.scale.set(0.55 + k * 0.45, 0.15 + k * 0.85, 0.55 + k * 0.45);
+        o.m.position.y = 0.26 * (1 - o.m.scale.y); // brota de la tierra, no del suelo
       }
       for (const d of doors) {
         const near = players.find((p) => Math.hypot(p.x - d.x, p.z - d.z) < 1.9);
@@ -201,13 +250,13 @@ export function createBase(stage: Stage, terrain: Terrain) {
       ghost.visible = plate.visible = key !== null;
       if (!key) return;
       const c = spot(key), edge = c.layer === 'v' || c.layer === 'h';
-      ghost.geometry = piece === 'tejado' ? roofOne : geometry(piece);
+      ghost.geometry = shape(piece);
       ghost.position.set(c.x, 0.02, c.z);
       ghost.rotation.y = edge ? (c.layer === 'v' ? Math.PI / 2 : 0) : piece === 'tejado' ? 0 : (rot * Math.PI) / 2;
       plate.position.set(c.x, 0.09, c.z);
       plate.scale.set(c.hx * 2, 1, c.hz * 2);
       ghostMat.color.set(ok ? '#7dff9a' : '#ff5a44');
     },
-    icon: (piece: Piece) => stage.icon(piece, piece === 'tejado' ? roofOne : undefined),
+    icon: (piece: Piece) => stage.icon(piece, shape(piece)),
   };
 }

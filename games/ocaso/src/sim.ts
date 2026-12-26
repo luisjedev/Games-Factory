@@ -128,7 +128,7 @@ export type Shot = Vec & { id: number; a: number; v: number; own: number; dmg: n
 export type Ev = {
   id: number; tick: number;
   k: 'hit' | 'block' | 'die' | 'hurt' | 'down' | 'spawn' | 'alert' | 'chip' | 'fell' | 'got' | 'build' | 'unbuild' | 'craft' | 'eat' | 'loot' | 'bed' | 'clear'
-    | 'warn' | 'wave' | 'held' | 'dawn' | 'sleep' | 'crack' | 'break' | 'repair' | 'burn' | 'zap' | 'wave2' | 'socket' | 'guard' | 'parry' | 'open' | 'blast' | 'quake' | 'equip' | 'level' | 'breath' | 'crit' | 'roar' | 'stagger' | 'won';
+    | 'warn' | 'wave' | 'held' | 'dawn' | 'sleep' | 'crack' | 'break' | 'repair' | 'bolt' | 'harvest' | 'burn' | 'zap' | 'wave2' | 'socket' | 'guard' | 'parry' | 'open' | 'blast' | 'quake' | 'equip' | 'level' | 'breath' | 'crit' | 'roar' | 'stagger' | 'won';
   x: number; z: number; n: number; who: string; by: number;
 };
 /** Asedio en marcha: centro de la base, de dónde vienen, oleada (0: aún no ha empezado) y segundos hasta la siguiente. */
@@ -142,6 +142,7 @@ export type World = {
   land: Land; changes: Change[];
   clear: Map<number, number>; // ruina despejada -> segundo en que vuelven sus guardianes
   guards: Set<number>; // ruinas con los guardianes fuera
+  loaded: Map<string, number>; // cuándo puede volver a disparar cada escorpión
   raid: Raid | null; nights: number; // asedio en marcha, y último día en que empezó uno
   wild: number; // segundos hasta que puede aparecer otra manada
 };
@@ -170,7 +171,7 @@ export const angleDiff = (a: number, b: number) => Math.atan2(Math.sin(a - b), M
 export function newWorld(seed: number, land?: LandState): World {
   return {
     seed, rng: seed, tick: 0, time: 0, nextId: 1, nextEv: 1, players: [], enemies: [], shots: [], events: [], drops: [],
-    land: new Land(seed, land), changes: [], raid: null, nights: 0, clear: new Map(), guards: new Set(), wild: 5,
+    land: new Land(seed, land), changes: [], loaded: new Map(), raid: null, nights: 0, clear: new Map(), guards: new Set(), wild: 5,
   };
 }
 /** Todo cambio de la isla pasa por aquí: se aplica y queda apuntado para los invitados. */
@@ -550,8 +551,31 @@ function blow(w: World, p: Player, e: Enemy, hit: { dmg: number; push: number; h
   if (set.includes('sangre')) p.hp = Math.min(maxHp(p), p.hp + dealt * 0.07);
 }
 
+const bannered = (land: Land, p: Vec) => [...land.builds].some(([k, b]) => b.piece === 'estandarte' && dist(spot(k), p) < 9);
+
+/** Escorpión: a quién apunta, si ve a alguien. También lo usa el dibujo para girarlo. */
+export const BOLT = { range: 15, dmg: 24, every: 1.7, own: 99 };
+export function quarry(land: Land, enemies: Enemy[], key: string): Enemy | null {
+  const c = spot(key);
+  let best = BOLT.range, found: Enemy | null = null;
+  for (const e of enemies) if (e.hp > 0 && e.mad && dist(e, c) < best && !land.walled(c, e)) { best = dist(e, c); found = e; }
+  return found;
+}
+function defend(w: World) {
+  for (const [key, b] of w.land.builds) {
+    if (b.piece !== 'escorpion' || (w.loaded.get(key) ?? 0) > w.time) continue;
+    const e = quarry(w.land, w.enemies, key), c = spot(key);
+    if (!e) { w.loaded.set(key, w.time + 0.3); continue; }
+    w.loaded.set(key, w.time + BOLT.every);
+    // Apunta a donde estará cuando llegue el dardo.
+    const v = 26, t = dist(e, c) / v, a = Math.atan2(e.x + e.vx * t - c.x, e.z + e.vz * t - c.z);
+    w.shots.push({ id: w.nextId++, x: c.x + Math.sin(a), z: c.z + Math.cos(a), a, v, own: BOLT.own, dmg: BOLT.dmg, push: 2.5, heavy: true, life: 0.75 });
+    emit(w, 'bolt', c, a, key);
+  }
+}
+
 function strike(w: World, p: Player, move: Move) {
-  const arm = weaponOf(p), m = { ...move, dmg: Math.round(move.dmg * POWER[arm.n] * (1 + statsFor(p).dmg)) };
+  const arm = weaponOf(p), m = { ...move, dmg: Math.round(move.dmg * POWER[arm.n] * (1 + statsFor(p).dmg) * (bannered(w.land, p) ? 1.1 : 1)) };
   if (m.quake) emit(w, 'quake', p, m.range, '', p.id);
   if (m.arrows) {
     for (let i = 0; i < m.arrows; i++) {
@@ -809,6 +833,7 @@ function siege(w: World) {
 
 const NOTICE = 10, LOSE = 22; // metros a los que te ven y a los que te pierden
 const FORGET = 46; // más lejos de todos, un enemigo deja de existir
+const GROW = 300; // lo que tarda un huerto
 const BACK = 900; // segundos que una ruina sigue despejada
 
 function guardsOf(ring: number, players: number): Kind[] {
@@ -894,12 +919,12 @@ function repairCost(b: Build): Bag {
 }
 
 /** Lo que tiene a mano para usar: su clave de construcción, o `arca|n` en una ruina sin saquear. */
-export function reachable(land: Land, p: Vec): string | null {
+export function reachable(land: Land, p: Vec, time = Infinity): string | null {
   let best = 2.3, found: string | null = null;
   for (const [i, site] of land.sites.entries()) if (!land.looted.has(i) && dist(site.arca, p) < best) { best = dist(site.arca, p); found = `arca|${i}`; }
   for (const o of land.near(p.x, p.z)) {
     const b = o.build && land.builds.get(o.build);
-    if (b && pieceInfo(b.piece).use && dist(o, p) < best) { best = dist(o, p); found = o.build!; }
+    if (b && pieceInfo(b.piece).use && !(b.at! > time) && dist(o, p) < best) { best = dist(o, p); found = o.build!; }
   }
   return found;
 }
@@ -925,6 +950,7 @@ export function act(w: Pick<World, 'land'> & Partial<World>, p: Player, a: Act, 
       if (NODES[n.k].soft && Math.abs(n.x - c.x) < c.hx + 0.3 && Math.abs(n.z - c.z) < c.hz + 0.3) exhaust(real, i);
     }
     change(real, ['b', y, x, Math.abs(Math.trunc(Number(z) || 0)) % 4]);
+    if (x === 'huerto') change(real, ['g', y, real.time + GROW]);
     emit(real, 'build', c, 0, x, p.id);
   } else if (kind === 'quitar') {
     const b = typeof x === 'string' ? land.builds.get(x) : undefined;
@@ -995,6 +1021,13 @@ export function act(w: Pick<World, 'land'> & Partial<World>, p: Player, a: Act, 
       for (const _ of real.players) dropGear(real, site.arca, null, site.ring);
       gain(real, real.players, 40 * site.ring);
       emit(real, 'loot', site.arca, i, site.name, p.id);
+    } else if (land.builds.get(x)?.piece === 'huerto') {
+      if (!isNear(x, p)) return 'Acércate más';
+      if (land.builds.get(x)!.at! > (w.time ?? Infinity)) return dry ? null : 'Aún no ha crecido';
+      if (dry) return null;
+      change(real, ['g', x, real.time + GROW]);
+      for (const [k, n] of [['higo', 2], ['higo', 2], ['fibra', 3]] as [Item, number][]) drop(real, spot(x), k, n);
+      emit(real, 'harvest', spot(x), 0, '', p.id);
     } else {
       if (land.builds.get(x)?.piece !== 'cama' || !isNear(x, p)) return 'Acércate más';
       if (dry) return null;
@@ -1132,6 +1165,7 @@ export function step(w: World, cmds: Map<number, Cmd[]>) {
     if (e.hp <= 0) slain(w, e, e.a + Math.PI, w.players.find((p) => p.id === e.by));
   }
 
+  defend(w);
   for (const s of w.shots) {
     s.x += Math.sin(s.a) * s.v * STEP;
     s.z += Math.cos(s.a) * s.v * STEP;
@@ -1150,6 +1184,7 @@ export function step(w: World, cmds: Map<number, Cmd[]>) {
         const p = w.players.find((o) => o.id === s.own);
         if (s.orb) burst(w, s);
         else if (p) blow(w, p, e, s, s.a, s.set ?? []);
+        else hurtEnemy(w, e, { dmg: s.dmg, push: s.push }, s.a);
         s.life = 0;
       }
     }

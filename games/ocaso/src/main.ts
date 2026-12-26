@@ -534,6 +534,8 @@ function react(e: Ev) {
     if (e.k === 'break' && !near) ui.say('Están rompiendo tu base', 3);
     return;
   }
+  if (e.k === 'bolt') { base.fire(e.who); play('bow'); return; }
+  if (e.k === 'harvest') { fx.burst(e.x, 0.6, e.z, 16, '#7fa84a', 4, 1.1, 1.4); play('chop'); return; }
   if (e.k === 'repair') { fx.burst(e.x, 1, e.z, 10, '#ffe2a0', 3, 0.8, 1.5); play('build'); return; }
   if (e.k === 'warn') { ui.title('Se acerca un asedio', `Vendrán ${heading8(e.n)}. Prepara tu base`); play('horn'); return; }
   if (e.k === 'wave') { ui.say(e.n === 1 ? '¡Ya están aquí!' : `Oleada ${e.n}`, 3); play('horn'); return; }
@@ -654,7 +656,7 @@ function put() {
 function handy(): [key: string, text: string, cost?: string, no?: boolean] | null {
   const me = view.me;
   if (!me || me.act === 'down' || input.mode === 'obra' || !session) return null;
-  const key = reachable(land, me), worn = damaged(land, me);
+  const key = reachable(land, me, view.time), worn = damaged(land, me);
   // Lo roto se repara antes de usarse, pero no en plena pelea: ahí ese botón del mando es para rodar.
   if (worn && (!key || key === worn.key) && !view.enemies.some((e) => Math.hypot(e.x - me.x, e.z - me.z) < 8)) {
     const [[k, n]] = Object.entries(worn.cost) as [Item, number][];
@@ -801,7 +803,7 @@ function draw(dt: number) {
     ambience(me.x, me.z, dark(view.time), !!view.raid?.wave || enemies.some((e) => e.k === 'minotauro' && e.mad), Math.max(0, 1 - Math.max(0, land.shore(me.x, me.z)) / 26), Math.max(0, 1 - fire / 9));
   }
   terrain.update(me?.x ?? hero.x, me?.z ?? hero.z, dt, snapCamera);
-  base.update(me, players, dt);
+  base.update(me, players, enemies, view.time, dt);
   veil.uVeil.value = me ? 1 : 0;
   wind.uPush.value.forEach((v, i) => { const p = players[i]; v.set(p?.x ?? 999, 0, p?.z ?? 0); });
   if (me) stage.follow(me.x, me.z, dt, snapCamera, far);
@@ -929,6 +931,7 @@ if (testing) {
       for (let j = 5; j < 7; j++) { go('muro', `v|5|${j}`); go('muro', `v|8|${j}`); }
       for (let i = 5; i < 8; i++) for (let j = 5; j < 7; j++) go('tejado', `t|${i}|${j}`);
       go('cama', 'm|5|5', 1); go('cofre', 'm|7|5', 3); go('hoguera', 'm|4|8'); go('taller', 'm|8|8', 3);
+      go('escorpion', 'm|9|6'); go('huerto', 'm|3|6'); go('estandarte', 'm|6|8'); for (let i = 5; i < 8; i++) go('sillar', `h|${i}|3`);
       go('antorcha', 'm|5|7'); go('antorcha', 'm|7|7');
       for (let i = 3; i < 9; i++) go('estacas', `h|${i}|10`);
       for (let j = 7; j < 10; j++) go('estacas', `v|3|${j}`);

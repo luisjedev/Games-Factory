@@ -174,7 +174,7 @@ export function createUi(icon: (name: string, custom?: THREE.BufferGeometry) => 
   // --- Construcción ---
   const pieces = PIECE_LIST.map((k, i) => {
     const e = el('span');
-    e.append(img(k), el('small', '', String((i + 1) % 10)));
+    e.append(img(k), el('small', '', i < 10 ? String((i + 1) % 10) : ''));
     $('#pieces').append(e);
     return e;
   });

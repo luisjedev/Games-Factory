@@ -228,3 +228,142 @@ C = mezcla(mezcla(lleno(rgb("#8a2a20"), P), lleno(rgb("#b5402c"), P), suave(-0.3
 m.lamina(P, 0.022, C)
 m.bloque((-0.62, 0, 0.52), (0.2, 0.36, 0.09), rgb("#efe6d0"), forma=0.6, n=16, m=26)
 m.objeto("cama", ao=0.7, alcance=0.3, lejos=0)
+
+PIEDRA, PIEDRA2 = rgb("#c4b49a"), rgb("#7a6d5e")
+MORTERO = rgb("#4c433a")
+
+
+def sillares(m, x0, x1, z0, z1, g, alto, sem, ancho=(0.42, 0.62)):
+    """Hiladas de sillares almohadillados, a matajunta, sobre un alma de mortero."""
+    m.bloque(((x0 + x1) / 2, 0, (z0 + z1) / 2), ((x1 - x0) / 2 - 0.01, g * 0.8, (z1 - z0) / 2 - 0.01), MORTERO, forma=0.12)
+    filas = round((z1 - z0) / alto)
+    h = (z1 - z0) / filas
+    for f in range(filas):
+        x = x0
+        primero = rng.uniform(*ancho) * (0.55 if f % 2 else 1.0)
+        while x < x1 - 0.02:
+            w = primero or rng.uniform(*ancho)
+            primero = 0
+            if x1 - x - w < 0.2:
+                w = x1 - x
+            tono = rng.uniform(0, 1)
+            m.bloque((x + w / 2, rng.uniform(-0.008, 0.008), z0 + (f + 0.5) * h), (w / 2 - 0.007, g, h / 2 - 0.007),
+                     (PIEDRA * (0.78 + 0.3 * tono)) * [1, 0.985 + 0.02 * tono, 0.96 + 0.05 * tono], forma=0.24, n=12, m=22)
+            x += w
+
+
+m = Figura()  # muro de piedra
+sillares(m, -0.97, 0.97, 0.0, 2.24, 0.17, 0.32, 1)
+for x in (-0.66, 0.0, 0.66):  # albardilla
+    m.bloque((x, 0, 2.31), (0.325, 0.215, 0.075), PIEDRA * (0.92 + 0.1 * abs(x)), forma=0.2, n=12, m=22)
+for k in range(5):  # hiedra seca al pie
+    canto(m, (-0.8 + k * 0.4, 0.17 * (-1) ** k, 0.03), (0.09, 0.07, 0.06), sem=200.0 + k, n=10, seg=14)
+m.objeto("sillar", ao=0.8, alcance=0.3, lejos=0)
+
+m = Figura()  # pilar de esquina
+for k in range(7):
+    w = 0.2 if k % 2 else 0.215
+    m.bloque((0, 0, 0.18 + k * 0.335), (w, w, 0.16), PIEDRA * rng.uniform(0.85, 1.08), forma=0.2, n=12, m=22)
+m.bloque((0, 0, 2.47), (0.26, 0.26, 0.09), PIEDRA * 1.05, forma=0.2, n=12, m=22)
+m.bloque((0, 0, 2.6), (0.15, 0.15, 0.06), PIEDRA, forma=0.35, n=12, m=22)
+m.objeto("pilar", ao=0.6, alcance=0.25, lejos=0)
+
+m = Figura()  # escorpión: trípode
+viga(m, (0, 0, 0.1), (0, 0, 0.98), 0.17, 0.17, sem=210.0, arriba=(1, 0, 0))
+for k in range(4):
+    a = k * TAU / 4 + TAU / 8
+    d = np.array([np.cos(a), np.sin(a), 0])
+    viga(m, d * 0.05 + [0, 0, 0.1], d * 0.62 + [0, 0, 0.06], 0.13, 0.12, sem=211.0 + k)
+    viga(m, d * 0.5 + [0, 0, 0.1], d * 0.07 + [0, 0, 0.66], 0.08, 0.08, sem=215.0 + k)
+    m.esfera(d * 0.62 + [0, 0, 0.07], (0.075, 0.075, 0.075), HIERRO, n=8, m=12, brillo=0.7)
+m.aro((0, 0, 0.93), 0.1, 0.1, 0.022, HIERRO, brillo=0.8)
+m.aro((0, 0, 0.7), 0.1, 0.1, 0.016, HIERRO, brillo=0.8)
+m.objeto("escorpion", ao=0.7, alcance=0.3, lejos=0)
+
+m = Figura()  # escorpión: cabeza giratoria, apunta a +X con el eje en el origen
+viga(m, (-0.72, 0, 0.1), (0.62, 0, 0.1), 0.15, 0.12, sem=220.0)
+m.bloque((0, 0, 0.02), (0.11, 0.11, 0.05), HIERRO, forma=0.3, brillo=0.8)
+for z in (-0.1, 0.36):
+    viga(m, (0.42, -0.4, z), (0.42, 0.4, z), 0.16, 0.055, sem=222.0 + z)
+    for s in (-1, 1):
+        m.torno([(z - 0.045, 0.078, 0.078), (z, 0.092, 0.092), (z + 0.045, 0.078, 0.078)], lambda t, a, P: lleno(ORO, P), centro=(0.42, s * 0.28), seg=18, anillos=6, brillo=1.0)
+for s in (-1, 1):
+    for y in (0.17, 0.38):
+        viga(m, (0.42, s * y, -0.1), (0.42, s * y, 0.36), 0.05, 0.13, sem=224.0 + s + y, arriba=(1, 0, 0))
+    for k in range(6):  # haz de tendón retorcido
+        a = k * TAU / 6
+        m.tubo([(0.42 + 0.038 * np.cos(a + t * 2.2), s * 0.28 + 0.038 * np.sin(a + t * 2.2), -0.08 + 0.42 * t) for t in np.linspace(0, 1, 8)], 0.02, CUERDA * (0.8 + 0.25 * (k % 2)), seg=8)
+    brazo = [(0.42, s * 0.28, 0.13), (0.4, s * 0.5, 0.13), (0.3, s * 0.72, 0.13), (0.16, s * 0.86, 0.13)]
+    m.tubo(brazo, [0.045, 0.042, 0.034, 0.022], VIEJA, seg=12)
+    m.tubo([(0.16, s * 0.85, 0.13), (-0.36, 0, 0.19)], 0.009, rgb("#eadcb8"), seg=6)
+    m.aro((0.32, s * 0.68, 0.13), 0.045, 0.045, 0.012, CUERDA, seg=12)
+m.tubo([(-0.4, 0, 0.19), (0.72, 0, 0.19)], 0.017, rgb("#d9b483"), seg=8)  # el dardo
+m.tubo([(0.7, 0, 0.19), (0.76, 0, 0.19), (0.92, 0, 0.19)], [0.02, 0.042, 0.003], HIERRO * 1.8, seg=10, brillo=1.0)
+for a in (0.5, 2.6, 4.7):
+    m.lamina(np.array([[[-0.36, 0.02 * np.cos(a), 0.19 + 0.02 * np.sin(a)], [-0.2, 0.02 * np.cos(a), 0.19 + 0.02 * np.sin(a)]], [[-0.4, 0.075 * np.cos(a), 0.19 + 0.075 * np.sin(a)], [-0.26, 0.075 * np.cos(a), 0.19 + 0.075 * np.sin(a)]]]), 0.006, rgb("#b5402c"))
+m.tubo([(-0.62, -0.24, 0.1), (-0.62, 0.24, 0.1)], 0.025, HIERRO, seg=10, brillo=0.7)  # torno
+for s in (-1, 1):
+    for q in range(4):
+        a = q * TAU / 4
+        m.tubo([(-0.62, s * 0.22, 0.1), (-0.62 + 0.15 * np.cos(a), s * 0.22, 0.1 + 0.15 * np.sin(a))], 0.013, VIEJA, seg=8)
+m.objeto("escorpion_alto", ao=0.6, alcance=0.25, lejos=0)
+
+m = Figura()  # huerto: bancal con surcos
+for s in (-1, 1):
+    for z in (0.09, 0.24):
+        viga(m, (-0.9, s * 0.86, z), (0.9, s * 0.86, z), 0.08, 0.15, sem=230.0 + s + z)
+        viga(m, (s * 0.86, -0.9, z), (s * 0.86, 0.9, z), 0.08, 0.15, sem=234.0 + s + z)
+    for t in (-1, 1):
+        viga(m, (s * 0.86, t * 0.86, 0), (s * 0.86, t * 0.86, 0.4), 0.13, 0.13, sem=238.0 + s + 2 * t, arriba=(1, 0, 0))
+u, v = np.meshgrid(np.linspace(-0.83, 0.83, 44), np.linspace(-0.83, 0.83, 44), indexing="ij")
+Q = np.stack([u, v, 0 * u], -1)
+z = 0.24 + 0.045 * np.cos(v * TAU / 0.55) + 0.025 * ruido(Q, 9, 3)
+m.rejilla(np.stack([u, v, z], -1), mezcla(lleno(rgb("#2e1d13"), Q), lleno(rgb("#6b4629"), Q), suave(0.18, 0.31, z)), 0.0, 0.0)
+m.objeto("huerto", ao=0.6, alcance=0.2, lejos=0)
+
+m = Figura()  # lo que crece en él: coles en los lados e higuera enana en medio
+for y in (-0.55, 0.55):
+    for i, x in enumerate((-0.55, 0.0, 0.55)):
+        for vuelta, (cuantas, largo, alza) in enumerate(((7, 0.27, 0.35), (6, 0.2, 0.8), (4, 0.12, 1.6))):
+            for k in range(cuantas):
+                a = k * TAU / cuantas + vuelta * 0.5 + i
+                d = np.array([np.cos(a), np.sin(a), alza])
+                c = rgb("#4f8a3a") * (0.75 + 0.35 * vuelta) * rng.uniform(0.9, 1.1)
+                m.mechon((x + 0.03 * np.cos(a), y + 0.03 * np.sin(a), 0.27), d / np.linalg.norm(d), largo, 0.1, c, punta=c * 1.35, cae=0.35, plano=0.2)
+for x in (-0.3, 0.32):
+    m.tubo([(x, 0, 0.24), (x + 0.03, 0.02, 0.5), (x, -0.02, 0.74)], [0.03, 0.024, 0.012], VIEJA, seg=8)
+    for k in range(22):
+        a, h = k * 2.4, 0.4 + 0.42 * (k / 22)
+        d = np.array([np.cos(a), np.sin(a), 0.25 + 0.9 * (k / 22)])
+        c = rgb("#5f8f34") * rng.uniform(0.75, 1.2)
+        m.mechon((x, 0, h), d / np.linalg.norm(d), 0.24, 0.12, c, punta=c * 1.3, cae=0.4, plano=0.2)
+    for k in range(6):
+        a = k * TAU / 6 + 0.4
+        m.esfera((x + 0.19 * np.cos(a), 0.19 * np.sin(a), 0.5 + 0.07 * (k % 3)), (0.045, 0.045, 0.055), rgb("#6a2f58") * 1.3, n=8, m=12, brillo=0.2)
+m.objeto("cosecha", ao=0.5, alcance=0.2, lejos=0)
+
+m = Figura()  # estandarte de la legión
+for k in range(5):
+    a = k * TAU / 5
+    canto(m, (0.13 * np.cos(a), 0.13 * np.sin(a), 0.04), (0.09, 0.08, 0.08), sem=250.0 + k, n=10, seg=14)
+m.tubo([(0, 0, 0), (0, 0, 2.5)], 0.032, VIEJA, seg=12)
+m.tubo([(0.03, -0.42, 2.2), (0.03, 0.42, 2.2)], 0.024, ORO, seg=10, brillo=1.0)
+for s in (-1, 1):
+    m.esfera((0.03, s * 0.44, 2.2), 0.04, ORO, n=10, m=14, brillo=1.0)
+u, v = np.meshgrid(np.linspace(-0.36, 0.36, 34), np.linspace(0, 1, 40), indexing="ij")
+P = np.stack([0.06 + 0.035 * np.sin(u * 13) * (0.3 + v) + 0.05 * v * v, u * (1 - 0.05 * v), 2.18 - 1.05 * v * (1 - 0.05 * np.cos(u * 26))], -1)
+borde = suave(0.05, 0.035, 0.36 - np.abs(u)) + suave(0.93, 0.95, v)
+r = np.hypot(u, (v - 0.42) * 1.05)
+laurel = suave(0.035, 0.02, np.abs(r - 0.2)) * (0.55 + 0.45 * np.sign(np.sin(np.arctan2(u, v - 0.42) * 14))) * (np.abs(np.arctan2(u, -(v - 0.42))) > 0.4)
+barras = suave(0.022, 0.014, np.abs(np.abs(u) - 0.05)) * (np.abs(v - 0.42) < 0.09) + suave(0.022, 0.014, np.abs(np.abs(v - 0.42) - 0.09)) * (np.abs(u) < 0.1)
+C = mezcla(mezcla(lleno(rgb("#7a1a14"), P), lleno(rgb("#b3281c"), P), suave(-1, 1, np.sin(u * 13))), lleno(rgb("#e3b04c"), P), np.clip(borde + laurel + barras, 0, 1))
+m.lamina(P, 0.014, C)
+m.bloque((0, 0, 2.5), (0.05, 0.13, 0.035), ORO, forma=0.3, brillo=1.0)  # peana y águila
+m.esfera((0, 0, 2.64), (0.05, 0.055, 0.1), ORO, n=12, m=16, brillo=1.0)
+m.esfera((0.03, 0, 2.77), (0.042, 0.034, 0.04), ORO, n=10, m=14, brillo=1.0)
+m.tubo([(0.06, 0, 2.775), (0.1, 0, 2.765), (0.115, 0, 2.74)], [0.016, 0.011, 0.002], ORO, seg=8, brillo=1.0)
+for s in (-1, 1):
+    for k in range(5):
+        d = np.array([-0.1, s * (0.95 - 0.13 * k), 0.75 - 0.32 * k])
+        m.mechon((0, s * 0.03, 2.68 - 0.02 * k), d / np.linalg.norm(d), 0.3 - 0.03 * k, 0.05, ORO * (0.85 + 0.08 * k), cae=0.1, plano=0.35)
+m.objeto("estandarte", ao=0.6, alcance=0.2, lejos=0)
