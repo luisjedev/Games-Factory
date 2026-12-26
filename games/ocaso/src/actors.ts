@@ -244,6 +244,7 @@ export function gearShape(k: string, slot: string): THREE.BufferGeometry {
 /** Mueve la raíz y mide la velocidad en los ejes del propio cuerpo. */
 function track(a: Actor, x: number, z: number, angle: number, turn: number, dt: number) {
   if (Number.isNaN(a.yaw)) { a.yaw = angle; a.x = x; a.z = z; }
+  if (Math.hypot(x - a.x, z - a.z) > 4) { a.x = x; a.z = z; a.vx = a.vz = 0; } // reaparece en otro sitio: no es una carrera
   if (dt > 0) {
     const k = Math.min(1, dt * 16);
     a.vx += ((x - a.x) / dt - a.vx) * k;
@@ -251,7 +252,9 @@ function track(a: Actor, x: number, z: number, angle: number, turn: number, dt: 
   }
   a.x = x;
   a.z = z;
-  a.speed = Math.min(9, Math.hypot(a.vx, a.vz));
+  const v = Math.hypot(a.vx, a.vz);
+  if (v > 20) { a.vx *= 20 / v; a.vz *= 20 / v; } // un tirón de la red no dobla el cuerpo
+  a.speed = Math.min(9, v);
   a.yaw += angleDiff(angle, a.yaw) * (1 - Math.exp(-dt * turn));
   a.root.position.set(x, 0, z);
   a.root.rotation.y = a.yaw - Math.PI / 2;
@@ -354,7 +357,7 @@ export function posePlayer(a: Actor, p: Player, dt: number, tool = 2): boolean {
     applyPose(a.rig, a.now, a.right, a.left);
     hold(a);
   } else {
-    if (Math.abs(at(a.now, 'hipR')) > Math.PI) add(a.now, 'hipR', -Math.PI * 2);
+    if (Math.abs(at(a.now, 'hipR')) > Math.PI) add(a.now, 'hipR', -Math.sign(at(a.now, 'hipR')) * Math.PI * 2); // tras la voltereta
     if (p.act === 'down') {
       a.goal.set(FALLEN);
       rate = 13;

@@ -76,6 +76,12 @@ test('se juega con teclado y ratón, y al caer se vuelve', async ({ page }) => {
   expect((await state(page)).drops.filter((d: any) => d.k === 'saco')).toHaveLength(1);
   await expect(page.locator('#down')).toBeHidden({ timeout: 12_000 });
   expect((await state(page)).player.act).not.toBe('down');
+  // Aparecer de golpe lejos, hacia cualquier lado, no lo deja cabeza abajo.
+  for (const [x, z] of [[40, 0], [-40, 0], [0, 40], [0, -40]]) {
+    await hook(page, 'place', x, z);
+    await page.waitForTimeout(250);
+    expect(await hook(page, 'head')).toBeGreaterThan(0.9);
+  }
   expect(errors).toEqual([]);
 });
 

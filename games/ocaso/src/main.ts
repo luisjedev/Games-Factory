@@ -1012,6 +1012,8 @@ if (testing) {
       },
       place: (x: number, z: number) => { Object.assign(host().world.players[0], { x, z }); snapCamera = true; },
       fall: (id = 0) => { const w = host().world, p = w.players.find((o) => o.id === id)!; p.inv = 0; hurtPlayer(w, p, 999, 0); },
+      /** Altura de la cabeza del jugador: si baja de los hombros, la pose está rota. */
+      head: () => actors.get(view.me!.id)!.rig.get('head').pos.y,
       lair: () => { const { x, z } = land.sites[land.lair]; return { x, z }; },
       zoom: (distance = 28) => { far = distance; snapCamera = true; },
       /** Quita los enemigos y no deja que vengan más, para probar sin sobresaltos. */

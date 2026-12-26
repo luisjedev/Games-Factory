@@ -116,3 +116,4 @@ Medido en un M5 a 1512x860, sin límite de FPS, al empezar la partida.
 - **Servidor de desarrollo olvidado.** `pkill` por nombre no lo encontró. Localizarlo con `lsof -ti :5188` y comprobar de quién es antes de cerrarlo.
 
 - **Interfaz diminuta en monitores reales.** Todas las capturas se hacían a 1280x720, y a 1080p o 1440p la letra en píxeles fijos quedaba ilegible. Mira la interfaz también a 1920x1080 y 2560x1440. En `ocaso`, `--ui` crece con la ventana y `zoom: var(--ui)` escala cada bloque; las medidas en `vh`/`vw` y las posiciones que pone el código se dividen entre `--ui`.
+- **Personaje cabeza abajo al reaparecer** (Ocaso): la velocidad del dibujo salía de la posición anterior, así que un salto de 40 m contaba como una carrera a miles de m/s y la inclinación daba vueltas. Tras un salto, velocidad a cero, y tope siempre. Las capturas tras `place` lo enseñaban desde hacía horas: mira al personaje, no solo lo que estás probando.
