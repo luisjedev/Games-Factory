@@ -136,6 +136,16 @@ test('se tala, se construye, se fabrica y al volver sigue todo ahí', async ({ p
   await page.keyboard.press('KeyB');
   await expect(page.locator('#build')).toBeHidden();
 
+  // Con comida ya hecha, la tecla abre la hoguera igual.
+  await hook(page, 'place', 9.6, 18.4);
+  await hook(page, 'give', { carne: 3 });
+  await hook(page, 'act', ['cocer', 'm|4|8', 'asado', 2]);
+  await hook(page, 'advance', 5.2);
+  await expect(page.locator('#prompt')).toContainText('1 por recoger');
+  await page.keyboard.press('KeyE');
+  await page.getByRole('button', { name: 'Recoger 1' }).click();
+  await expect(page.locator('#panel')).toContainText('0 de 1');
+  await page.keyboard.press('Escape');
   // Fabricar en el taller.
   await hook(page, 'place', 17, 15.4);
   await expect(page.locator('#prompt')).toBeVisible();

@@ -774,7 +774,7 @@ function press(k: Press) {
   if (use[0] === 'pesca') { doAct(['pescar']); return; }
   const kind = land.builds.get(use[0])?.piece;
   if (use[0] === 'puesto') return ui.show('puesto');
-  if (use[2]) doAct(['reparar', use[0]]);
+  if (use[1].startsWith('Reparar')) doAct(['reparar', use[0]]);
   else if (kind === 'taller' || kind === 'hoguera' || kind === 'horno' || kind === 'cofre') ui.show(use[0]);
   else doAct(['usar', use[0]]);
 }
