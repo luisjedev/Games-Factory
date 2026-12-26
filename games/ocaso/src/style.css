@@ -106,6 +106,7 @@ kbd { display: inline-block; min-width: 27px; margin-right: 9px; padding: 1px 7p
 #level { left: -58px; --aro: var(--oro); }
 #craft { right: -58px; --aro: #a9c25a; }
 .lv b { font: 700 18px/1 Cinzel, serif; color: var(--oro); }
+.lv img { position: absolute; top: -15px; width: 24px; height: 24px; border-radius: 50%; box-shadow: 0 0 0 1px #2a140a, 0 0 0 2px var(--bronce), 0 0 0 3px #2a140a; }
 #craft b { color: #cfe08a; }
 .lv.new { animation: calls 1.4s ease-in-out infinite alternate; }
 @keyframes calls { to { filter: brightness(1.35); box-shadow: 0 0 0 1px #2a140a, 0 0 0 3px var(--oro), 0 0 0 4px #2a140a, 0 0 16px #f2c868; } }
@@ -171,6 +172,8 @@ button:focus-visible, input:focus-visible, button.pick { outline: 3px solid var(
 #tip b { display: block; font: 700 17px/1.25 Cinzel, serif; color: var(--oro); }
 #tip span { display: block; line-height: 1.3; }
 #tip em { display: block; margin-top: 5px; font-size: 15px; font-style: normal; color: #cfe08a; }
+#tip em.vs { color: #e3cfa4; }
+#tip em + em { margin-top: 1px; }
 #tip em.bad { color: #ffab93; }
 .chart { flex: 1; display: grid; justify-items: center; gap: 8px; }
 #panel .chart canvas { width: min(520px, 62vh / var(--ui)); border: 1px solid #7a5426; border-radius: 3px; }

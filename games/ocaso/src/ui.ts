@@ -1,6 +1,6 @@
 // Interfaz durante la partida: barras, bolsa, mapa, avisos, construcción y paneles de taller, cocina y cofre.
 import { COLORS, gearShape } from './actors.ts';
-import { ARMS, FAMILIES, GEAR, PACK, ROMAN, SLOTS, SLOT_NAMES, fitsSlot, gearName, gearNote, homeOf, isGear, make, statsOf, tellStats, upgradeCost, type Family, type Gear, type Slot } from './equipo.ts';
+import { ARMS, FAMILIES, GEAR, PACK, ROMAN, SLOTS, SLOT_NAMES, compare, fitsSlot, gearName, gearNote, homeOf, isGear, make, statsOf, tellStats, upgradeCost, type Family, type Gear, type Slot } from './equipo.ts';
 import { FOOD, GEMS, GEM_LIST, ITEMS, MAX_LEVEL, POWER, PIECE_LIST, ROD, TOOLS, foodNote, nameOf, pieceInfo, recipes, type Bag, type Gem, type Item, type Piece, type Station } from './items.ts';
 import { SEEN, seenAt, spot, type Land } from './land.ts';
 import { REFILL, WAVES, ruined, stock, maxHp, maxSt, priceFor, specialCost, statsFor, RESPAWN, type Act, type Player } from './sim.ts';
@@ -56,6 +56,7 @@ export function createUi(icon: (name: string, custom?: THREE.BufferGeometry) => 
     $('#tools').append(e);
     return e;
   });
+  for (const [id, k] of [['#level', 'espada'], ['#craft', 'hacha']]) $(id).querySelector('img')!.src = icons.get(k)!;
   const hpBar = $('#me .hp'), stBar = $('#me .st'), party = new Map<number, HTMLElement>();
   let foodSign = '';
 
@@ -238,10 +239,10 @@ export function createUi(icon: (name: string, custom?: THREE.BufferGeometry) => 
   addEventListener('pointermove', () => { mouse = true; });
   addEventListener('keydown', (e) => { if (e.key.startsWith('Arrow')) mouse = false; }, true); // abrir un panel con su tecla no saca el cartel
   const hush = () => { tip.hidden = true; };
-  function explain(b: HTMLElement, name: string, note: string, extra = '', bad = false) {
+  function explain(b: HTMLElement, name: string, note: string, extra = '', bad = false, change: [string, boolean][] = []) {
     const tell = () => {
       const foot = el('em', bad ? 'bad' : '', extra);
-      tip.replaceChildren(el('b', '', name), el('span', '', note), ...(extra ? [foot] : []));
+      tip.replaceChildren(el('b', '', name), el('span', '', note), ...(extra ? [foot] : []), ...(change.length ? [el('em', 'vs', 'Al ponértela:')] : []), ...change.map(([t, good]) => el('em', good ? '' : 'bad', t)));
       tip.hidden = false;
       const r = b.getBoundingClientRect(), t = tip.getBoundingClientRect(), x = Math.max(8, Math.min(innerWidth - t.width - 8, r.left + r.width / 2 - t.width / 2)), over = r.top - t.height - 10;
       tip.style.translate = `calc(${x}px / var(--ui)) calc(${over > 8 ? over : r.bottom + 10}px / var(--ui))`;
@@ -251,13 +252,13 @@ export function createUi(icon: (name: string, custom?: THREE.BufferGeometry) => 
     b.addEventListener('blur', hush);
     b.addEventListener('pointerenter', tell);
     b.addEventListener('pointerleave', hush);
-    b.setAttribute('aria-label', [name, note, extra].filter(Boolean).join('. '));
+    b.setAttribute('aria-label', [name, note, extra, ...change.map(([t]) => t)].filter(Boolean).join('. '));
     return b;
   }
-  const slot = (icon: string, name: string, note: string, mark: string | HTMLElement, click = () => {}) => {
+  const slot = (icon: string, name: string, note: string, mark: string | HTMLElement, click = () => {}, change: [string, boolean][] = []) => {
     const b = button('slot', '', click);
     b.append(img(icon), typeof mark === 'string' ? el('b', '', mark) : mark);
-    return explain(b, name, note);
+    return explain(b, name, note, '', false, change);
   };
   /** Ranura vacía, con la silueta de lo que va en ella. */
   const empty = (s: Slot, click = () => {}) => { const b = button('slot bare', '', click); b.append(img({ collar: 'sol', abalorio: 'fortuna', arma1: 'espada', arma2: 'espada' }[s as string] ?? `${s}_hierro`)); return explain(b, `${SLOT_NAMES[s]}: nada`, 'Pulsa para ver lo que puedes ponerte aquí'); };
@@ -335,7 +336,7 @@ export function createUi(icon: (name: string, custom?: THREE.BufferGeometry) => 
       const bonus = tellStats({ ...statsFor(me), hp: 0, st: 0 }), sum = el('p', 'sum', `Vida ${maxHp(me)} · Energía ${maxSt(me)}${bonus ? ` · ${bonus}` : ''}`);
       const fits = me.pack.map((g, i) => ({ g, i })).filter(({ g }) => !pick || fitsSlot(g.k, pick)), bag = el('div', 'grid');
       bag.append(...fits.map(({ g, i }) => {
-        const to = pick ?? homeOf(me, g.k), s = slot(g.k, gearName(g), scrapping ? `Pulsa para deshacerla y recuperar ${me.tal.includes('tasador') ? 'tres cuartos' : 'la mitad'} de los materiales` : `${gearNote(g)}. Pulsa para ponértela: ${SLOT_NAMES[to].toLowerCase()}`, el('i', '', ROMAN[g.n]), () => act(scrapping ? ['deshacer', i] : ['equipar', i, to]));
+        const to = pick ?? homeOf(me, g.k), s = slot(g.k, gearName(g), scrapping ? `Pulsa para deshacerla y recuperar ${me.tal.includes('tasador') ? 'tres cuartos' : 'la mitad'} de los materiales` : `${gearNote(g)}. Pulsa para llevarla en: ${SLOT_NAMES[to].toLowerCase()}`, el('i', '', ROMAN[g.n]), () => act(scrapping ? ['deshacer', i] : ['equipar', i, to]), scrapping || GEAR[g.k].slot === 'arma' ? [] : compare(statsFor(me), statsFor({ ...me, eq: { ...me.eq, [to]: g } })));
         s.classList.toggle('scrap', scrapping);
         return s;
       }));

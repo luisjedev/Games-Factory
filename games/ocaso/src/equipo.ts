@@ -71,6 +71,14 @@ const WORDS: Record<keyof Stats, (v: number) => string> = {
   regen: (v) => `la energía vuelve un ${pct(v)} más rápido`, speed: (v) => `corres un ${pct(v)} más`, luck: (v) => `encuentras un ${pct(v)} más de gemas`,
 };
 export const tellStats = (s: Partial<Stats>) => Object.entries(s).filter(([, v]) => v).map(([k, v]) => WORDS[k as keyof Stats](v)).join(', ');
+const SHORT: Record<keyof Stats, string> = { armor: 'protección', dmg: 'daño', hp: 'vida', st: 'energía', regen: 'vuelta de la energía', speed: 'velocidad', luck: 'gemas' };
+/** Lo que cambia al pasar de unas cualidades a otras: texto y si es para mejor. */
+export function compare(from: Stats, to: Stats): [string, boolean][] {
+  return (Object.keys(SHORT) as (keyof Stats)[]).flatMap((k) => {
+    const flat = k === 'hp' || k === 'st', d = Math.round((to[k] - from[k]) * (flat ? 1 : 100));
+    return d ? [[`${d > 0 ? '+' : '−'}${Math.abs(d)}${flat ? '' : ' %'} de ${SHORT[k]}`, d > 0] as [string, boolean]] : [];
+  });
+}
 export const ROMAN = ['', 'I', 'II', 'III'];
 export const gearName = (g: Gear) => `${GEAR[g.k].name} ${ROMAN[g.n]}`;
 export const gearNote = (g: Gear) => { const s = tellStats(statsOf(g)); return GEAR[g.k].note || s[0].toUpperCase() + s.slice(1); };

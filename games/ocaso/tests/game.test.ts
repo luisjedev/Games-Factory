@@ -5,7 +5,7 @@ import {
   AID, ATTACK, DODGE, GATHER, GUARD, KINDS, MAX_HP, WEAPONS, maxSt, statsFor, RESPAWN, SPECIAL, STEP, act, addPlayer, angleTo, gatherTime, hurtEnemy, hurtPlayer, canSleep, damaged, maxHp, biting, newWorld, priceFor, promote, reachable, ruined, waveOf, spawnEnemy, step,
   type Cmd, type World,
 } from '../src/sim.ts';
-import { GEAR, SLOTS, bare as naked, make, times, wield } from '../src/equipo.ts';
+import { GEAR, SLOTS, bare as naked, compare, make, times, wield } from '../src/equipo.ts';
 import { GEM_LIST, PIECES, PIECE_LIST } from '../src/items.ts';
 import { Land, NODES, dist, keyAt, spot } from '../src/land.ts';
 import { DAWN, DAY, DUSK, NIGHT, dark, raidOn } from '../src/noche.ts';
@@ -719,6 +719,13 @@ test('niveles y talentos: orden, puntos, efectos y reparto de nuevo', () => {
   assert.equal(act(w, p, ['olvidar', 'xp']), null);
   assert.deepEqual(p.tal, ['manos'], 'cada árbol se reparte aparte');
   assert.deepEqual(cleanTalents({ xp: 60, oficio: 0 }, ['egida', 'brazo', 'piel', 'manos', 'x']), ['brazo'], 'lo guardado se comprueba');
+});
+
+test('comparar piezas dice lo que se gana y lo que se pierde', () => {
+  const p = arena().players[0], now = statsFor(p), dressed = statsFor({ ...p, eq: { ...p.eq, pecho: make('pecho_hierro') } });
+  assert.deepEqual(compare(now, now), []);
+  assert.ok(compare(now, dressed).some(([t, good]) => good && /protección/.test(t)));
+  assert.ok(compare(dressed, now).every(([t, good]) => !good && t.startsWith('−')));
 });
 
 test('los talentos no dan para todo y cada uno se puede alcanzar', () => {

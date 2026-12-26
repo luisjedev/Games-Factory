@@ -1047,7 +1047,7 @@ if (testing) {
       /** `eq`: piezas puestas, como `{ arma2: ['lanza', 2] }`; `pack`: sueltas. Lo que no se nombra queda vacío. */
       gear: (eq: Record<string, [string, number?, (Gem | null)[]?]>, pack: [string, number?][] = [], tools = [1, 1, 1]) => {
         const p = host().world.players[0], one = ([k, n = 1, g]: [string, number?, (Gem | null)[]?]) => ({ ...make(k, n), ...(g && { g }) });
-        Object.assign(p, { act: 'idle', combo: 0, eq: { ...bare(), ...Object.fromEntries(Object.entries(eq).map(([s, o]) => [s, one(o)])) }, pack: pack.map((o) => one(o)), tools });
+        Object.assign(p, { act: 'idle', combo: 0, eq: { ...bare(), ...Object.fromEntries(Object.entries(eq).map(([s, o]) => [s, one(o)])) }, pack: pack.map((o) => one(o)), tools: [0, 1, 2].map((i) => tools[i] ?? 0) });
         wield(p, p.hand);
       },
       xp: (xp: number, tal: string[] = [], oficio = 0) => { Object.assign(host().world.players[0], { xp, tal, oficio }); },
