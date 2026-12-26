@@ -13,7 +13,7 @@ import { lifeMaterial, veil, wind } from './material.ts';
 import { readSave, type Save } from './save.ts';
 import { QUALITY, createStage, type Quality } from './scene.ts';
 import { ambience, play as sound, setSound, wake, type Sound } from './sound.ts';
-import { KINDS, STEP, addPlayer, canSleep, damaged, gatherTime, hurtPlayer, maxHp, moveOf, newWorld, nodeAt, reachable, spawnEnemy, type Act, type Cmd, type Ev, type Kind } from './sim.ts';
+import { KINDS, STEP, addPlayer, canSleep, damaged, gatherTime, hurtPlayer, maxHp, moveOf, newWorld, nodeAt, reachable, spawnEnemy, type Act, type Cmd, type Enemy, type Ev, type Kind } from './sim.ts';
 import { createTerrain } from './terrain.ts';
 import { createUi, heading8, type Prompt } from './ui.ts';
 import { DAY, dark, dayOf, raidOn } from './noche.ts';
@@ -458,13 +458,29 @@ Object.assign(hero, { x: -2.3, z: -2.3, a: Math.PI / 4 + 0.35, inv: 0 });
 let snapCamera = true, far = 28;
 let lastAct = 'idle';
 
+/** Barra de vida sobre un enemigo herido. El jefe tiene la suya arriba. */
+const lives = new Map<number, HTMLElement>(), TALL: Record<Kind, number> = { lobo: 1.75, satiro: 2.3, legionario: 2.6, arpia: 2.4, minotauro: 0 };
+function life(e: Enemy, dt: number) {
+  let el = lives.get(e.id);
+  if (e.hp >= e.top || e.hp <= 0 || e.k === 'minotauro' || dt <= 0) { if (dt > 0 && el) { el.remove(); lives.delete(e.id); } return; }
+  if (!el) {
+    el = document.createElement('span');
+    el.className = 'life';
+    el.append(document.createElement('i'));
+    labels.append(el);
+    lives.set(e.id, el);
+  }
+  (el.firstChild as HTMLElement).style.transform = `scaleX(${(e.hp / e.top).toFixed(3)})`;
+  fx.project(el, e.x, TALL[e.k], e.z);
+}
 function dropActor(a: Actor) {
   stage.scene.remove(a.root);
   a.mat.dispose();
 }
 function clearActors() {
   for (const a of [...actors.values(), ...foes.values()]) dropActor(a);
-  for (const el of names.values()) el.remove();
+  for (const el of [...names.values(), ...lives.values()]) el.remove();
+  lives.clear();
   fx.clear();
   actors.clear();
   foes.clear();
@@ -767,6 +783,8 @@ function draw(dt: number) {
     if (end) fx.fall(a, end.n);
     else dropActor(a);
     foes.delete(id);
+    lives.get(id)?.remove();
+    lives.delete(id);
   }
   for (const e of enemies) {
     let a = foes.get(e.id);
@@ -778,6 +796,7 @@ function draw(dt: number) {
     if (e.act === 'wind' && a.act !== 'wind') { if (e.k === 'arpia') sound('screech', e.x, e.z); else if (e.k === 'lobo') sound('growl', e.x, e.z); }
     a.act = e.act;
     poseEnemy(a, e, dt);
+    life(e, dt);
     if (e.k !== 'arpia') walk(a, e.x, e.z, e.act === 'move' || (e.k === 'minotauro' && e.act === 'atk'), e.k === 'minotauro' ? 'stomp' : 'step');
     a.mat.u.uCold.value += ((e.cold > 0 ? 1 : 0) - a.mat.u.uCold.value) * (1 - Math.exp(-dt * 10));
     if ((e.burn > 0 || e.cold > 0) && Math.random() < dt * 14) fx.ail(e.x, e.z, e.burn > 0, e.cold > 0);
@@ -886,8 +905,17 @@ home();
     return a.root;
   }), fx.keep];
   stage.scene.add(...warm);
+  // Destellos, chispas, polvo y proyectiles, junto al héroe para que entren en cámara y se dibujen de verdad.
+  fx.impact(hero.x, hero.z, 0, true);
+  fx.dust(hero.x, hero.z, 2);
+  fx.update(0.001);
+  dummy.position.set(hero.x, 1, hero.z);
+  dummy.updateMatrix();
+  for (const m of arrows) { m.count = 1; m.setMatrixAt(0, dummy.matrix); m.instanceMatrix.needsUpdate = true; }
   stage.render();
   stage.scene.remove(...warm);
+  for (const m of arrows) m.count = 0;
+  fx.update(9); // que se apaguen antes de que se vean
 }
 if (codeInput.value) {
   $('#message').textContent = 'Te han invitado a una partida. Escribe tu nombre y pulsa Unirse.';

@@ -25,6 +25,8 @@ canvas { position: fixed; inset: 0; width: 100%; height: 100%; }
 #labels .crit { color: #ff9040; }
 #labels .block { font-size: 15px; color: #c3cedb; }
 #labels .mine { font-size: 24px; color: #ff6a55; }
+#labels .life { width: 46px; height: 6px; border: 1px solid #1b0d06; border-radius: 3px; background: #2a140ad0; overflow: hidden; }
+#labels .life i { display: block; height: 100%; background: linear-gradient(#f0644a, #b32a18); transform-origin: left; transition: transform 0.12s; }
 #labels .name { font-size: 13px; font-weight: 600; }
 #labels .burn { font-size: 15px; color: #ff9a4a; }
 #labels .alert { font-size: 34px; color: #ffcf5a; }
