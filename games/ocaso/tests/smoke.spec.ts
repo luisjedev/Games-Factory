@@ -111,6 +111,9 @@ test('se tala, se construye, se fabrica y al volver sigue todo ahí', async ({ p
   await page.keyboard.press('KeyB');
   await expect(page.locator('#build')).toBeVisible();
   const before = (await state(page)).builds.length;
+  await page.locator('#pieces span[title=Cofre]').click(); // también se elige con clic, y no construye debajo
+  await expect(page.locator('#piece b').first()).toHaveText('Cofre');
+  expect((await state(page)).builds.length).toBe(before);
   await page.keyboard.press('Digit6');
   await aim(15, 19);
   await page.mouse.down(); await frames(page); await page.mouse.up();
@@ -370,6 +373,9 @@ async function playTogether(host: Page, guest: Page) {
   await hook(host, 'give', { madera: 20 }, from.id);
   await expect.poll(async () => (await state(guest)).player.bag.madera).toBe(20);
   await guest.keyboard.press('KeyB');
+  await expect(guest.locator('#build')).toBeVisible();
+  await guest.keyboard.press('Digit1');
+  await guest.waitForTimeout(700); // la cámara se recoloca
   await guest.mouse.move(...(await hook(guest, 'pixel', 1, 1)) as [number, number]); // centro de la plaza: siempre libre
   await frames(guest);
   await guest.mouse.down(); await frames(guest); await guest.mouse.up();

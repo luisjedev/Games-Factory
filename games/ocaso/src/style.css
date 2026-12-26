@@ -88,7 +88,7 @@ kbd { display: inline-block; min-width: 27px; margin-right: 9px; padding: 1px 7p
 #tools span { width: 40px; height: 40px; }
 #tools .none { filter: grayscale(1) brightness(.6); opacity: .55; }
 #pieces .on, #weapons .on { filter: brightness(1.25); box-shadow: 0 0 0 2px var(--oro), 0 0 0 3px #2a140a, 0 0 12px #f2c86890; }
-#me { position: relative; }
+#me { position: relative; width: 360px; }
 #food { display: flex; gap: 9px; margin-left: auto; margin-right: 16px; text-align: center; }
 #food img { display: block; width: 32px; border: 2px solid var(--bronce); border-radius: 50%; }
 #food small { font: 700 12px/1.2 Alegreya, sans-serif; }
@@ -103,13 +103,15 @@ kbd { display: inline-block; min-width: 27px; margin-right: 9px; padding: 1px 7p
 #level b { font: 700 18px/1 Cinzel, serif; color: var(--oro); }
 #level.new { animation: calls 1.4s ease-in-out infinite alternate; }
 @keyframes calls { to { filter: brightness(1.35); box-shadow: 0 0 0 1px #2a140a, 0 0 0 3px var(--oro), 0 0 0 4px #2a140a, 0 0 16px #f2c868; } }
-#build { position: relative; display: grid; justify-items: center; gap: 9px; padding: 8px 16px 10px; border-radius: 3px; }
+#build:not([hidden]) + #me #gear { display: none; }
+#build { pointer-events: auto; position: relative; display: grid; justify-items: center; gap: 6px; padding: 5px 16px 6px; border-radius: 3px; }
 #piece { display: flex; flex-wrap: wrap; justify-content: center; align-items: center; gap: 4px 14px; }
 #piece > b { font: 700 19px Cinzel, serif; color: var(--teja2); }
 #piece > span { font-size: 15px; }
 #piece .item { width: 38px; height: 38px; }
 #pieces { display: flex; gap: 10px; }
-#pieces span { width: 46px; height: 46px; }
+#pieces span { width: 46px; height: 46px; cursor: pointer; }
+#pieces span:hover { filter: brightness(1.2); }
 #why { position: absolute; bottom: 100%; margin-bottom: 10px; padding: 4px 14px; border-radius: 3px; background: var(--teja2); color: #fff3da; white-space: nowrap; }
 #why:empty { display: none; }
 #keys { font-size: 15px; color: var(--tinta2); }

@@ -6,14 +6,14 @@ import { createInput, gamepads, type Press } from './input.ts';
 import { bare, make, wield } from './equipo.ts';
 import { type Gem, GEMS, ITEMS, PIECE_LIST, isGem, FOOD, pieceInfo, type Item } from './items.ts';
 import { moveFocus, type Way } from './focus.ts';
-import { Land, NODES, keyAt, spot, type NodeKind } from './land.ts';
+import { Land, NODES, dist, keyAt, spot, type NodeKind } from './land.ts';
 import { CODE_CHARS, CODE_LENGTH, cleanCode, joinRoom, openRoom, type Room } from './link.ts';
 import { EMPTY, GuestSession, HostSession, cleanName, type Session } from './net.ts';
 import { lifeMaterial, veil, wind } from './material.ts';
 import { readSave, type Save } from './save.ts';
 import { QUALITY, createStage, type Quality } from './scene.ts';
 import { ambience, play as sound, setSound, wake, type Sound } from './sound.ts';
-import { KINDS, STEP, addPlayer, canSleep, damaged, gatherTime, hurtPlayer, maxHp, moveOf, newWorld, nodeAt, reachable, spawnEnemy, type Act, type Cmd, type Enemy, type Ev, type Kind } from './sim.ts';
+import { angleDiff, angleTo, type Vec, KINDS, STEP, addPlayer, canSleep, damaged, gatherTime, hurtPlayer, maxHp, moveOf, newWorld, nodeAt, reachable, spawnEnemy, type Act, type Cmd, type Enemy, type Ev, type Kind } from './sim.ts';
 import { createTerrain } from './terrain.ts';
 import { createUi, heading8, type Prompt } from './ui.ts';
 import { DAY, dark, dayOf, raidOn } from './noche.ts';
@@ -628,11 +628,20 @@ function drawLoot(dt: number) {
 
 // --- Construir ---
 let piece = 0, rot = 0, target: string | null = null, placed = '';
+/** Piezas que ya se han ofrecido al ponerse a construir: una vez cada una, para no pisar lo que elija el jugador. */
+const offered = new Set<string>();
 function setBuilding(on: boolean) {
+  const built = new Set([...land.builds.values()].map((b) => b.piece)), next = (['taller', 'hoguera', 'cama'] as const).find((k) => !built.has(k));
+  if (on && next && !offered.has(next)) { offered.add(next); piece = PIECE_LIST.indexOf(next); }
   input.mode = on ? 'obra' : 'lucha';
   if (!on) base.preview(PIECE_LIST[piece], null, 0, false);
   input.clear();
 }
+$('#pieces').addEventListener('pointerdown', (e) => {
+  const i = [...$('#pieces').children].findIndex((o) => o.contains(e.target as Node));
+  if (i >= 0) press(i);
+});
+$('#build').addEventListener('wheel', (e) => press(e.deltaY > 0 ? 'sig' : 'ant'), { passive: true });
 /** Pide una acción y dice por qué no se puede. */
 function doAct(a: Act) {
   const why = session?.act(a) ?? null;
@@ -668,7 +677,13 @@ function put() {
 function handy(): [key: string, text: string, cost?: string, no?: boolean] | null {
   const me = view.me;
   if (!me || me.act === 'down' || input.mode === 'obra' || !session) return null;
-  const key = reachable(land, me, view.time), worn = damaged(land, me);
+  if (me.act === 'rec') return null;
+  // Entre un árbol y un taller, la tecla es para lo que esté más cerca y de frente.
+  const off = (o: Vec, r: number) => dist(o, me) - r - 0.7 * Math.cos(angleDiff(angleTo(me, o), me.a));
+  const node = land.nodes[nodeAt(land, me, me.tools)], gap = node ? off(node, NODES[node.k].r) : Infinity;
+  const beside = (key: string) => (key.startsWith('arca|') || off(spot(key), pieceInfo(land.builds.get(key)!.piece).r ?? 0.3) <= gap ? key : null);
+  const found = reachable(land, me, view.time), broken = damaged(land, me);
+  const key = found && beside(found), worn = broken && beside(broken.key) ? broken : null;
   // Lo roto se repara antes de usarse, pero no en plena pelea: ahí ese botón del mando es para rodar.
   if (worn && (!key || key === worn.key) && !view.enemies.some((e) => e.k !== 'ciervo' && Math.hypot(e.x - me.x, e.z - me.z) < 8)) {
     const [[k, n]] = Object.entries(worn.cost) as [Item, number][];
@@ -821,7 +836,8 @@ function draw(dt: number) {
   base.update(me, players, enemies, view.time, dt);
   veil.uVeil.value = me ? 1 : 0;
   wind.uPush.value.forEach((v, i) => { const p = players[i]; v.set(p?.x ?? 999, 0, p?.z ?? 0); });
-  if (me) stage.follow(me.x, me.z, dt, snapCamera, far);
+  const down = input.mode === 'obra' ? 2.6 : 0; // al construir, el panel tapa la parte de abajo: se encuadra más al sur
+  if (me) stage.follow(me.x + down, me.z + down, dt, snapCamera, far);
   else { // portada: el héroe junto al fuego
     const a = actors.get(HERO) ?? createPlayer(0);
     if (!actors.has(HERO)) { stage.scene.add(a.root); actors.set(HERO, a); }
