@@ -406,6 +406,7 @@ export function createUi(icon: (name: string, custom?: THREE.BufferGeometry) => 
       return madera >= need.m && piedra >= need.p ? `Abre la bolsa (${KEY.bolsa[d]}) y haz ${need.what}` : `Recoge ramas y piedras sueltas para hacer ${need.what}: madera ${Math.min(need.m, madera)}/${need.m}, piedra ${Math.min(need.p, piedra)}/${need.p}`;
     }
     if (pointsLeft(me.xp, me.tal) > 0) return `Has subido de nivel: elige un talento (${KEY.talentos[d]})`;
+    if (GEM_LIST.some((g) => me.gems[g]) && ARMS.some((s) => { const g = me.eq[s]; return g && (g.g ?? []).filter(Boolean).length < g.n; })) return `Tienes una gema suelta: engárzala en un arma (${KEY.bolsa[d]}, pestaña Gemas)`;
     if (!built.has('taller')) return madera >= 10 && piedra >= 4 ? `Construye un taller: pulsa ${key}` : `Tala árboles y pica rocas: madera ${Math.min(10, madera)}/10, piedra ${Math.min(4, piedra)}/4`;
     if (!built.has('hoguera')) return `Construye una hoguera (${key}) para cocinar: comer sube tu vida`;
     if (!built.has('cama')) return `Construye una cama (${key}) y úsala: volverás ahí al caer`;
