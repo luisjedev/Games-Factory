@@ -359,7 +359,7 @@ for f, bota, pantalon in (("lino", 0.225, 0.29), ("cuero", 0.245, 0.245), ("hier
     pieza(f"guantes_{f}", n, guante & ((abs(c[:, 1]) > mun) | ~piel))
     pieza(f"botas_{f}", n, (c[:, 2] < bota) & ~piel)
 # Hombreras: las que traen puestas los cuerpos de Tripo, algo separadas del hombro.
-RIGIDA = {"armUL": lambda P: 0.4 * (P[:, 1] > 0), "armUR": lambda P: 0.4 * (P[:, 1] <= 0), "chest": 0.6}
+RIGIDA = {"armUL": lambda P: 0.15 * (P[:, 1] > 0), "armUR": lambda P: 0.15 * (P[:, 1] <= 0), "chest": 0.85}
 
 
 def separa(k, sube=0.0):

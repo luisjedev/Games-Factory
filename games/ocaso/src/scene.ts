@@ -285,6 +285,13 @@ export function createStage(canvas: HTMLCanvasElement) {
       const long = box.max.x - box.min.x > 2.2 * (box.max.y - box.min.y); // armas y piezas tumbadas, en diagonal
       eye.position.copy(ball.center).add(new THREE.Vector3(long ? 0.2 : 1, long ? 0.5 : 0.75, 1).setLength(ball.radius * (long ? 5 : 5.4)));
       if (box.max.x - box.min.x > 2.4 || name === 'baston') { ball.center.x += ball.radius * 0.62; eye.position.set(ball.center.x + 0.2, ball.center.y + 1, ball.center.z + 2.2); } // la lanza entera sería un hilo y al bastón se le perdería la piedra: solo la punta
+      if (name === 'arco') { // de frente y con su cuerda, que en la mano se dibuja aparte
+        const cord = new THREE.Mesh(new THREE.BoxGeometry(0.02, 1.32, 0.02), new THREE.MeshBasicMaterial({ color: '#efe4cc' }));
+        cord.position.x = -0.28;
+        set.add(cord);
+        eye.position.copy(ball.center).add(new THREE.Vector3(0.15, 0.1, 1).setLength(ball.radius * 5.4));
+        eye.up.set(-0.6, 1, 0);
+      }
       if (long) eye.up.set(-0.6, 1, 0);
       eye.lookAt(ball.center);
       renderer.setPixelRatio(1);
