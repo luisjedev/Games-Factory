@@ -805,8 +805,8 @@ export function waveOf(day: number, wave: number, players: number): Kind[] {
   let force = 1.5 + Math.min(9, day * 0.7) + (players - 1) * 1.7 + wave;
   const out: Kind[] = [];
   while (force > 0 && out.length < 14) {
-    const i = out.length, k: Kind = day > 2 && i % 5 === 4 ? 'arpia' : day > 2 && i % 4 === 2 && wave > 1 ? 'legionario' : day > 2 && i % 3 === 1 ? 'satiro' : 'lobo';
-    force -= k === 'legionario' ? 2 : k === 'satiro' ? 1.3 : 1;
+    const i = out.length, k: Kind = day > 2 && i % 5 === 4 ? 'arpia' : day > 3 && i % 6 === 3 ? 'jabali' : day > 2 && i % 4 === 2 && wave > 1 ? 'legionario' : day > 2 && i % 3 === 1 ? 'satiro' : 'lobo';
+    force -= k === 'legionario' ? 2 : k === 'jabali' ? 1.7 : k === 'satiro' ? 1.3 : 1;
     out.push(k);
   }
   return out;
