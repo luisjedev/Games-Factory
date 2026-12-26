@@ -3,7 +3,8 @@ import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { clone } from 'three/addons/utils/SkeletonUtils.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import { SLOTS, type Outfit } from './equipo.ts';
+import { ARMS, SLOTS, type Gear, type Outfit } from './equipo.ts';
+import { GEMS } from './items.ts';
 import { lifeMaterial, type LifeUniforms } from './material.ts';
 import { ATTACKS, ENEMY, FALLEN, FLINCH, GATHERING, GUARD, IDLE, TUCK, BULL, BULL_ROAR, BULL_RUN, DAZED, HARPY } from './poses.ts';
 import { Rig, add, applyPose, at, grip, mixPose, sample, set, type Grip, type Pose } from './rig.ts';
@@ -78,6 +79,8 @@ export type Actor = {
   root: THREE.Group; rig: Rig; mat: THREE.Material & { u: LifeUniforms };
   now: Pose; goal: Pose; right: Grip; left: Grip;
   held: { right?: THREE.Object3D; left?: THREE.Object3D }; weapon: number; ghost?: THREE.Material;
+  /** Material del arma de un jugador: cambia con su nivel y sus gemas. */
+  steel?: ReturnType<typeof lifeMaterial>; glow: number;
   arrow?: THREE.Object3D; string?: THREE.Line;
   /** Marcas en el suelo, una por ataque, y la que toca ahora. */
   warns: THREE.Mesh<THREE.BufferGeometry, THREE.ShaderMaterial>[]; warn?: THREE.Mesh<THREE.BufferGeometry, THREE.ShaderMaterial>;
@@ -113,14 +116,14 @@ function shell(model: string, tint: string, ghost?: THREE.Material): Actor {
   const rig = new Rig(scene);
   root.add(scene);
   return {
-    root, rig, mat, now: IDLE[0].slice(), goal: IDLE[0].slice(), right: grip(), left: grip(), held: {}, weapon: -1, ghost, warns: [], lift: 0,
+    root, rig, mat, now: IDLE[0].slice(), goal: IDLE[0].slice(), right: grip(), left: grip(), held: {}, weapon: -1, glow: 0, ghost, warns: [], lift: 0,
     phase: Math.random() * 6, foot: 0, flash: 0, flinch: 0, hold: 0, lag: 0, x: 0, z: 0, vx: 0, vz: 0, speed: 0, yaw: NaN, swung: '',
     cape: [{ a: 0, v: 0 }, { a: 0, v: 0 }, { a: 0, v: 0 }], sway: 0,
   };
 }
 
 function item(name: string, a: Actor, ghost = a.ghost) {
-  const m = new THREE.Mesh(geometry(name), a.mat);
+  const m = new THREE.Mesh(geometry(name), a.steel ?? a.mat);
   m.castShadow = true;
   m.renderOrder = 2;
   if (ghost) {
@@ -170,9 +173,22 @@ function arm(a: Actor, w: number) {
   a.root.children[0].add(a.string);
 }
 
+const TIERS = ['#ffffff', '#ffffff', '#9fc0e6', '#ffc860'].map((c) => new THREE.Color(c)), gemA = new THREE.Color(), gemB = new THREE.Color();
+/** El arma enseña su nivel (acero, acero azulado, dorado) y brilla despacio con el color de sus gemas. */
+function polish(a: Actor, g: Gear | null, dt: number) {
+  const { u, emissive } = a.steel!, gems = (g?.g ?? []).filter((k) => k !== null);
+  u.uMetal.value.copy(TIERS[g?.n ?? 1]);
+  if (!gems.length) { emissive.setScalar(0); return; }
+  a.glow += dt;
+  const i = Math.floor(a.glow / 1.6), color = (n: number, out: THREE.Color) => out.set(GEMS[gems[n % gems.length]].color);
+  emissive.copy(color(i, gemA)).lerp(color(i + 1, gemB), (a.glow / 1.6) % 1).multiplyScalar(0.5 + 0.12 * Math.sin(a.glow * 2.2));
+}
+
 const footRing = flat(new THREE.RingGeometry(0.5, 0.57, 40));
 export function createPlayer(id: number): Actor {
   const a = shell('heroe', COLORS[id], ghosts[id]);
+  a.steel = lifeMaterial(COLORS[id]);
+  Object.assign(a.steel.u, { ...a.mat.u, uMetal: a.steel.u.uMetal }); // el destello de un golpe es el mismo
   const ring = new THREE.Mesh(footRing, new THREE.MeshBasicMaterial({ color: COLORS[id], transparent: true, opacity: 0.7, depthWrite: false }));
   ring.position.y = 0.09;
   a.root.add(ring);
@@ -203,6 +219,7 @@ export function createEnemy(k: Kind): Actor {
 export function release(a: Actor) {
   a.root.removeFromParent();
   a.mat.dispose();
+  a.steel?.dispose();
   a.string?.geometry.dispose();
   for (const m of a.warns) (m.material as THREE.Material).dispose();
   a.root.traverse((o) => { if (o instanceof THREE.SkinnedMesh) o.skeleton.dispose(); });
@@ -315,6 +332,7 @@ export function posePlayer(a: Actor, p: Player, dt: number, tool = 2): boolean {
   dress(a, p.eq);
   const w = p.act === 'rec' ? TOOL + tool : p.w;
   if (a.weapon !== w) arm(a, w);
+  polish(a, w < TOOL ? p.eq[ARMS[p.hand]] : null, dt);
   const attacking = p.act === 'atk' || p.act === 'esp';
   track(a, p.x, p.z, p.a, attacking ? 38 : p.act === 'roll' ? 60 : 17, dt);
   // Mientras no se le puede herir, late con luz.

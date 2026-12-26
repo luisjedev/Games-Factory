@@ -31,12 +31,12 @@ const VEIL = (height: string) => `
     if (open > fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715)))) * 0.98 + 0.01) discard;
   }`;
 
-export type LifeUniforms = { uTint: { value: THREE.Color }; uFlash: { value: number }; uFade: { value: number }; uCold: { value: number } };
+export type LifeUniforms = { uTint: { value: THREE.Color }; uFlash: { value: number }; uFade: { value: number }; uCold: { value: number }; uMetal: { value: THREE.Color } };
 const RIM = new THREE.Color('#ffb27a');
 
 /** Personajes y armas; `piedra` añade grano y poros por píxel. La piedra y la madera se abren para dejar ver al jugador. */
 export function lifeMaterial(tint = '#ffffff', rim = 0.42, kind: 'vida' | 'piedra' | 'madera' = 'vida'): THREE.MeshStandardMaterial & { u: LifeUniforms } {
-  const u: LifeUniforms = { uTint: { value: new THREE.Color(tint) }, uFlash: { value: 0 }, uFade: { value: 0 }, uCold: { value: 0 } };
+  const u: LifeUniforms = { uTint: { value: new THREE.Color(tint) }, uFlash: { value: 0 }, uFade: { value: 0 }, uCold: { value: 0 }, uMetal: { value: new THREE.Color('#ffffff') } };
   const m = new THREE.MeshStandardMaterial({ vertexColors: true, side: THREE.DoubleSide });
   m.onBeforeCompile = (s) => {
     Object.assign(s.uniforms, u, veil, { uRim: { value: RIM }, uRimPower: { value: rim } });
@@ -56,7 +56,7 @@ export function lifeMaterial(tint = '#ffffff', rim = 0.42, kind: 'vida' | 'piedr
           ${NEAR}
         #endif`);
     s.fragmentShader = s.fragmentShader.replace('#include <common>', `#include <common>
-      varying vec2 vData; uniform vec3 uTint, uRim; uniform float uFlash, uFade, uRimPower, uCold;
+      varying vec2 vData; uniform vec3 uTint, uRim, uMetal; uniform float uFlash, uFade, uRimPower, uCold;
       #ifdef STATIC
         varying vec3 vStone; varying float vNear; uniform vec3 uHero; uniform float uVeil;
       #endif
@@ -75,7 +75,7 @@ export function lifeMaterial(tint = '#ffffff', rim = 0.42, kind: 'vida' | 'piedr
         #ifdef STATIC
           ${VEIL('vStone.y')}
         #endif
-        diffuseColor.rgb = max(diffuseColor.rgb, 0.0) * mix(vec3(1.0), uTint, clamp(vData.y, 0.0, 1.0));
+        diffuseColor.rgb = max(diffuseColor.rgb, 0.0) * mix(vec3(1.0), uTint, clamp(vData.y, 0.0, 1.0)) * mix(vec3(1.0), uMetal, clamp(vData.x, 0.0, 1.0));
         diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.42, 0.72, 0.95) * (0.35 + dot(diffuseColor.rgb, vec3(0.6))), uCold * 0.6);
         #ifdef STONE
           float st = noise(vStone * 3.1) * 0.55 + noise(vStone * 13.0) * 0.45;
@@ -87,6 +87,7 @@ export function lifeMaterial(tint = '#ffffff', rim = 0.42, kind: 'vida' | 'piedr
       .replace('#include <metalnessmap_fragment>', 'float metalnessFactor = clamp(vData.x, 0.0, 1.0) * 0.8;')
       .replace('#include <emissivemap_fragment>', `
         float rim = pow(1.0 - clamp(dot(normal, normalize(vViewPosition)), 0.0, 1.0), 3.0) * (gl_FrontFacing ? 1.0 : 0.25) * (1.0 - busy * 0.8); // el revés de la capa, sin contorno
+        totalEmissiveRadiance *= max(clamp(vData.x, 0.0, 1.0), 0.12) * (1.0 - 0.9 * clamp(vData.y, 0.0, 1.0)) * (0.35 + rim); // el brillo de una gema: en el metal y en el contorno
         totalEmissiveRadiance += uRim * rim * uRimPower + vec3(1.0, 0.5, 0.22) * uFlash * (0.14 + rim) + vec3(0.2, 0.5, 0.8) * rim * uCold;`);
   };
   if (kind !== 'vida') m.defines = { ...m.defines, STATIC: '' };
