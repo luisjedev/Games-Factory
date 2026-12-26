@@ -418,7 +418,7 @@ export function hurtPlayer(w: World, p: Player, dmg: number, a: number, by?: Ene
 
 const LOOT: Record<Kind, [Item, number][]> = {
   lobo: [['cuero', 1], ['carne', 1]], satiro: [['carne', 1], ['higo', 1], ['cuero', 1]], legionario: [['hierro', 2]],
-  ciervo: [['carne', 2], ['cuero', 2]], arpia: [['fibra', 2], ['carne', 1]], minotauro: [['hierro', 9], ['cuero', 6]],
+  ciervo: [['carne', 2], ['cuero', 1]], arpia: [['fibra', 2], ['carne', 1]], minotauro: [['hierro', 9], ['cuero', 6]],
 };
 export function drop(w: World, at: Vec, k: Drop['k'], n: number): Drop {
   const a = rand(w) * TAU, d: Drop = { id: w.nextId++, x: at.x + Math.sin(a) * 0.7, z: at.z + Math.cos(a) * 0.7, k, n, t: 0, v: 0 };
@@ -896,7 +896,7 @@ function populate(w: World) {
   if ((w.wild -= 0.5) > 0 || !alive.length) return;
   w.wild = 6 + rand(w) * 6;
   const p = alive[Math.floor(rand(w) * alive.length)], far = Math.hypot(p.x, p.z);
-  if (rand(w) < 0.4) { // una pareja de ciervos, si no hay otra cerca
+  if (rand(w) < 0.12) { // una pareja de ciervos, si no hay otra cerca
     const c = freeSpot(w, p, 24, 32);
     if (c && w.land.shore(c.x, c.z) > 8 && !w.enemies.some((e) => e.k === 'ciervo' && dist(e, p) < 60)) for (let i = 0; i < 2; i++) spawnEnemy(w, 'ciervo', freeSpot(w, c, 0, 3) ?? c);
   }
