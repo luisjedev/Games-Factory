@@ -5,6 +5,7 @@ import { createBase } from './base.ts';
 import { createInput, gamepads, type Press } from './input.ts';
 import { bare, make, wield } from './equipo.ts';
 import { TREES, type Tree } from './talentos.ts';
+import { ruinOf } from './ruinas.ts';
 import { createRods } from './pesca.ts';
 import { type Gem, GEMS, ITEMS, PIECE_LIST, ROD, isGem, FOOD, pieceInfo, type Item } from './items.ts';
 import { moveFocus, type Way } from './focus.ts';
@@ -576,6 +577,7 @@ function react(e: Ev) {
   }
   if (e.k === 'aid') { fx.shock(e.x, e.z, 2, '#fff0c0'); ui.say(`${e.who} vuelve a estar en pie`, 3); play('clear'); return; }
   if (e.k === 'refill') { ui.title('Los muertos han vuelto', 'Las arcas de las ruinas están llenas otra vez'); play('clear'); return; }
+  if (e.k === 'call') { if (view.me && Math.hypot(view.me.x - e.x, view.me.z - e.z) < 34) { ui.title(ruinOf(land.sites[e.n].kind!).call, 'Aún no se ha acabado'); play('alert'); } return; }
   if (e.k === 'loot') { fx.burst(e.x, 0.8, e.z, 24, '#ffcf5a', 6, 1.1, 2.5); ui.title(e.who, 'Arca abierta'); play('clear'); return; }
   if (e.k === 'clear') { if (view.me && Math.hypot(view.me.x - e.x, view.me.z - e.z) < 30) { if (!land.looted.has(e.n)) ui.title('Ruina despejada', 'Ya puedes abrir su arca'); play('clear'); } return; }
   if (e.k === 'bed') { if (mine) { ui.say('Volverás aquí cuando caigas'); play('clear'); } return; }
@@ -1061,7 +1063,7 @@ if (testing) {
         w.time = Math.max(w.time, DAY + h);
         w.nights = 0;
       },
-      sites: () => land.sites.map((s) => ({ name: s.name, x: s.x, z: s.z, arca: s.arca })),
+      sites: () => land.sites.map((s) => ({ name: s.name, kind: s.kind, x: s.x, z: s.z, arca: s.arca })),
       node: (k: string) => { const i = land.nodes.findIndex((n) => n.k === k && !land.gone.has(land.nodes.indexOf(n))); return { i, ...land.nodes[i] }; },
       /** Píxel de la pantalla donde se ve un punto del suelo. */
       pixel: (x: number, z: number) => { const v = new THREE.Vector3(x, 0, z).project(stage.camera); return [((v.x + 1) / 2) * innerWidth, ((1 - v.y) / 2) * innerHeight]; },

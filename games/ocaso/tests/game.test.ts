@@ -1,3 +1,4 @@
+import { RUINS } from '../src/ruinas.ts';
 import { TALENT_LIST, TOP_LEVEL, before, cleanTalents, levelOf, whyNot, type Talent } from '../src/talentos.ts';
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
@@ -397,7 +398,7 @@ test('las ruinas tienen guardianes; vencidos, se abre el arca', () => {
   assert.equal(reachable(w.land, p), 'arca|0');
   assert.equal(act(w, p, ['usar', 'arca|0']), null);
   run(w, 3);
-  assert.ok(p.bag.hierro! >= 7);
+  for (const [k, n] of RUINS[site.kind!].loot(1)) assert.ok(p.bag[k]! >= n, k);
   assert.notEqual(reachable(w.land, p), 'arca|0');
 });
 
@@ -440,6 +441,31 @@ test('cada cuatro días se llenan las arcas saqueadas, salvo donde hay alguien',
   assert.equal(new Land(8, w.land.save()).looted.size, 1, 'se guarda');
 });
 
+test('cada ruina es de una clase, y a las lejanas llegan refuerzos antes de poder abrir el arca', () => {
+  for (let seed = 0; seed < 60; seed++) {
+    const { sites, lair } = new Land(seed), kinds = sites.map((s) => s.kind);
+    assert.equal(kinds[lair], undefined);
+    assert.equal(new Set(kinds.slice(0, 3)).size, 3);
+    assert.ok(kinds.includes('nido'));
+    assert.ok(sites.every((s) => s.name) && new Set(sites.map((s) => s.name)).size === 7, 'nombres distintos');
+  }
+  const w = newWorld(8), p = addPlayer(w, 0, 'A'), i = w.land.sites.findIndex((s) => s.kind === 'nido'), site = w.land.sites[i], open = () => act(w, p, ['usar', `arca|${i}`]);
+  Object.assign(p, { x: site.arca.x + 1.3, z: site.arca.z, inv: 1e9 });
+  w.wild = 1e9;
+  const here = () => w.enemies.filter((e) => e.site === i);
+  run(w, 1);
+  assert.equal(here().length, RUINS.nido.far[0].length);
+  w.enemies = [];
+  assert.ok(open(), 'aún faltan los refuerzos');
+  run(w, 1);
+  assert.equal(here().length, RUINS.nido.far[1].length);
+  assert.ok(here().every((e) => e.mad));
+  w.enemies = [];
+  run(w, 1);
+  assert.equal(here().length, 0);
+  assert.equal(open(), null);
+});
+
 test('reanudar la partida junto al arca no quita a los guardianes', () => {
   const host = new HostSession({ id: 'mundo-1', name: 'M', seed: 8 }, 'Ana'), site = host.land.sites[0];
   Object.assign(host.world.players[0], { x: site.arca.x + 1.3, z: site.arca.z });
@@ -447,7 +473,7 @@ test('reanudar la partida junto al arca no quita a los guardianes', () => {
   assert.equal(again.act(['usar', 'arca|0']), 'Acaba antes con sus guardianes');
   w.players[0].inv = 1e9;
   run(w, 1);
-  assert.equal(w.enemies.filter((e) => e.site === 0).length, 3);
+  assert.equal(w.enemies.filter((e) => e.site === 0).length, RUINS[site.kind!].near.length);
   // Despejada, no vuelven mientras alguien siga dentro, y el arca se puede abrir.
   w.enemies = [];
   w.wild = 1e9;

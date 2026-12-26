@@ -155,3 +155,104 @@ for k in range(8):  # dovelas
 sillar(m, (0.9, -1.0, 0.25), (0.5, 0.36, 0.28), giro=0.7, incl=0.2, sem=70.0)
 sillar(m, (1.0, 0.1, 0.18), (0.32, 0.4, 0.22), giro=1.7, incl=-0.15, sem=71.0)
 m.objeto("arco_ruina", ao=0.8, alcance=0.8, lejos=0)
+
+
+# --- Lo que distingue a cada ruina (src/ruinas.ts) ---
+MADERA, MADERA2, HUESO, HUESO2, ROJO = rgb("#8a6238"), rgb("#4a3019"), rgb("#efe4c8"), rgb("#a8946c"), rgb("#a62f22")
+veteado = lambda P, a=MADERA, b=MADERA2, s=0: mezcla(lleno(b, P), lleno(a, P), suave(-0.35, 0.4, ruido(P, 7, 2, s)))
+
+def arco(m, pts, radios, *a, **k):
+    """Tubo con las esquinas redondeadas (dos pasadas de Chaikin)."""
+    P = np.column_stack([np.array(pts, float), radios])
+    for _ in range(2):
+        P = np.concatenate([P[:1], np.stack([0.75 * P[:-1] + 0.25 * P[1:], 0.25 * P[:-1] + 0.75 * P[1:]], 1).reshape(-1, 4), P[-1:]])
+    m.tubo(P[:, :3], P[:, 3], *a, **k)
+
+
+m = Figura()  # insignia de la legión clavada, con dos escudos apoyados
+m.tubo([(0, 0, 0), (0.02, 0, 1.3), (0, 0, 2.45)], [0.05, 0.042, 0.035], MADERA, seg=12)
+for z, r in ((1.35, 0.17), (1.72, 0.17), (2.05, 0.14)):
+    m.esfera((0.05, 0, z), (0.04, r, r), lambda D: mezcla(lleno(ORO, D), lleno(rgb("#7a5a28"), D), suave(0.72, 0.62, np.hypot(D[..., 1], D[..., 2]))), n=16, m=28, brillo=0.9)
+m.tubo([(0, -0.34, 2.3), (0, 0.34, 2.3)], 0.028, ORO, seg=10, brillo=0.9)
+for s in (-1, 1):  # águila: alas y cuerpo
+    arco(m, [(0, 0.02 * s, 2.56), (0, 0.2 * s, 2.72), (0, 0.36 * s, 2.9)], [0.07, 0.06, 0.012], ORO, seg=10, brillo=0.9)
+    arco(m, [(0, 0.02 * s, 2.52), (0, 0.18 * s, 2.6), (0, 0.32 * s, 2.7)], [0.05, 0.05, 0.012], ORO, seg=10, brillo=0.9)
+m.esfera((0, 0, 2.55), (0.07, 0.07, 0.13), ORO, n=12, m=16, brillo=0.9)
+m.esfera((0.04, 0, 2.72), (0.06, 0.045, 0.05), ORO, n=10, m=14, brillo=0.9)
+v, u = np.meshgrid(np.linspace(0, 1, 22), np.linspace(-1, 1, 16), indexing="ij")  # paño roto que cuelga
+largo = 0.72 - 0.16 * np.abs(np.sin(u * 5.1)) * (v > 0.5)
+P = np.stack([0.04 + 0.05 * np.sin(u * 4 + v * 3), 0.27 * u, 2.27 - largo * v], -1)
+m.lamina(P, 0.012, mezcla(lleno(ROJO, P), lleno(rgb("#5e1812"), P), suave(-0.3, 0.4, ruido(P, 5, 2))), reves=0.8)
+for s, incl in ((-1, 0.32), (1, 0.42)):
+    t, a = np.meshgrid(np.linspace(-1, 1, 18), np.linspace(-1, 1, 14), indexing="ij")
+    x0 = 0.1 + incl * 0.5 * (1 - t) + 0.12 * np.cos(a * 1.3)
+    P = np.stack([x0, s * 0.42 + 0.27 * np.sin(a * 1.3) / np.sin(1.3), 0.5 + 0.48 * t], -1)
+    borde = np.maximum(np.abs(t), np.abs(a))
+    C = mezcla(mezcla(lleno(ROJO, P), lleno(rgb("#6d1f16"), P), suave(-0.2, 0.4, ruido(P, 4, 2, s))), lleno(ORO, P), suave(0.86, 0.92, borde))
+    m.lamina(P, 0.025, C, reves=0.7)
+    m.esfera((0.25 + incl * 0.5, s * 0.42, 0.5), (0.06, 0.09, 0.09), ORO, n=12, m=18, brillo=0.8)
+m.objeto("signum", ao=0.6, alcance=0.3, lejos=0)
+
+m = Figura()  # osario: cráneo de toro, costillas y huesos roídos sobre tierra oscura
+m.esfera((0, 0, -0.06), (0.95, 0.85, 0.17), lambda D: mezcla(lleno(rgb("#4a3524"), D), lleno(rgb("#75573a"), D), suave(-0.3, 0.4, ruido(D, 4, 3))), n=16, m=36, deforma=lambda D: 1 + 0.18 * ruido(D, 2.5, 2))
+hueso = lambda P: mezcla(lleno(HUESO, P), lleno(HUESO2, P), suave(-0.1, 0.5, ruido(P, 6, 2)))
+for k in range(5):  # costillar
+    x, h = -0.5 + 0.2 * k, 0.5 - 0.05 * abs(k - 1.5)
+    for s in (-1, 1):
+        q = np.linspace(0, 2.5, 12)
+        m.tubo(np.stack([x + 0.03 * q, 0.22 + s * 0.3 * np.sin(q), 0.1 + h * 0.5 * (1 - np.cos(q)) * (1 - 0.1 * q)], 1), np.linspace(0.036, 0.014, 12), HUESO, seg=8)
+m.tubo([(-0.6, 0.22, 0.12), (0.45, 0.22, 0.1)], 0.045, HUESO2, seg=10)
+m.esfera((0.42, -0.38, 0.24), (0.27, 0.17, 0.17), lambda D: hueso(D), n=22, m=30, deforma=lambda D: 1 - 0.3 * suave(0.2, 1.0, D[..., 0]))
+m.esfera((0.68, -0.38, 0.17), (0.24, 0.115, 0.1), lambda D: hueso(D), n=14, m=20)
+for s in (-1, 1):
+    m.esfera((0.52, -0.38 + s * 0.125, 0.28), (0.05, 0.035, 0.045), rgb("#1c120c"), n=10, m=12)
+    arco(m, [(0.28, -0.38 + s * 0.13, 0.32), (0.22, -0.38 + s * 0.34, 0.4), (0.34, -0.38 + s * 0.48, 0.6)], [0.055, 0.042, 0.008], rgb("#5d4a35"), seg=12)
+for k, (x, y, g) in enumerate(((-0.25, -0.5, 0.5), (0.05, -0.62, 2.1), (-0.62, -0.2, 1.2), (0.62, 0.35, 0.2))):
+    d = np.array([np.cos(g), np.sin(g), 0.12]) * 0.2
+    a, b = np.array([x, y, 0.13]) - d, np.array([x, y, 0.13]) + d
+    m.tubo([a, (a + b) / 2, b], [0.036, 0.024, 0.036], HUESO, seg=10)
+    for e in (a, b):
+        for s in (-1, 1):
+            m.esfera(e + np.array([-np.sin(g), np.cos(g), 0]) * 0.03 * s, 0.038, HUESO, n=8, m=10)
+m.objeto("osario", ao=0.7, alcance=0.4, lejos=0)
+
+m = Figura()  # crátera de vino, con copas y racimos
+def pintada(t, a, P):
+    c = mezcla(lleno(TERRA, P), lleno(TERRA2, P), suave(-0.3, 0.4, ruido(P, 4, 2)))
+    for z in (0.52, 0.98):
+        c = mezcla(c, lleno(rgb("#1f1412"), P), suave(0.03, 0.02, np.abs(P[..., 2] - z)))
+    greca = (np.abs(P[..., 2] - 0.75) < 0.13) & (np.sin(a * 9) > -0.2)
+    return mezcla(c, lleno(rgb("#1f1412"), P), 0.85 * greca)
+m.torno([(1.02, 0.4, 0.4), (1.16, 0.52, 0.52), (1.19, 0.58, 0.58), (1.12, 0.55, 0.55), (0.98, 0.46, 0.46), (0.75, 0.47, 0.47), (0.48, 0.36, 0.36), (0.26, 0.14, 0.14), (0.12, 0.13, 0.13), (0.05, 0.26, 0.26), (0.0, 0.28, 0.28)], pintada, seg=54, anillos=52, brillo=0.25)
+m.esfera((0, 0, 1.08), (0.47, 0.47, 0.012), rgb("#4d0f26"), n=8, m=36, brillo=0.9)
+for s in (-1, 1):
+    arco(m, [(0, s * 0.42, 0.55), (0, s * 0.66, 0.66), (0, s * 0.72, 0.92), (0, s * 0.54, 1.12)], [0.045, 0.04, 0.04, 0.045], TERRA2, seg=12)
+for x, y, g in ((0.62, 0.3, 0.0), (0.55, -0.45, 1.0)):  # copas de bronce, una caída
+    if g == 0:
+        m.torno([(0.2, 0.09, 0.09), (0.3, 0.12, 0.12), (0.31, 0.13, 0.13), (0.2, 0.1, 0.1), (0.14, 0.025, 0.025), (0.03, 0.025, 0.025), (0.0, 0.08, 0.08)], lambda t, a, P: lleno(ORO, P), centro=(x, y), seg=20, anillos=20, brillo=0.9)
+    else:
+        m.tubo([(x, y, 0.08), (x + 0.1, y, 0.09), (x + 0.2, y, 0.1), (x + 0.32, y, 0.11)], [0.07, 0.03, 0.09, 0.12], ORO, seg=16, brillo=0.9)
+        m.esfera((x + 0.52, y, 0.0), (0.26, 0.17, 0.02), rgb("#4d0f26"), n=8, m=24, brillo=0.9)
+for k in range(26):  # uvas al pie
+    a, r = k * 2.4, 0.13 * np.sqrt((k % 13 + 0.5) / 13)
+    cx, cy = ((-0.52, 0.35), (-0.46, -0.42))[k // 13]
+    m.esfera((cx + r * np.cos(a), cy + r * np.sin(a), 0.06 + 0.07 * (1 - r / 0.13)), 0.05, rgb("#5b2a63") if k // 13 else rgb("#7f9440"), n=10, m=12, brillo=0.5)
+m.objeto("cratera", ao=0.7, alcance=0.35, lejos=0)
+
+m = Figura()  # nido de arpía: ramas trenzadas, huevos y plumas
+rng = np.random.default_rng(21)
+for k in range(110):
+    a, z = rng.uniform(0, TAU), rng.uniform(0, 1)
+    r, w = 0.52 + 0.24 * z + rng.uniform(-0.05, 0.05), rng.uniform(0.35, 0.75)
+    q = np.linspace(-w, w, 6)
+    tono = mezcla(rgb("#5a4028")[None], rgb("#a07d50")[None], [rng.uniform(0, 1)])[0]
+    m.tubo(np.stack([(r + 0.06 * q ** 2 * rng.uniform(-1, 2)) * np.cos(a + q), r * np.sin(a + q), 0.05 + 0.34 * z + q * rng.uniform(-0.12, 0.12)], 1), [0.012, 0.024, 0.026, 0.025, 0.021, 0.008], tono, seg=6)
+m.esfera((0, 0, 0.1), (0.6, 0.6, 0.1), lambda D: veteado(D, rgb("#8d7048"), rgb("#4d3821")), n=12, m=30, deforma=lambda D: 1 + 0.1 * ruido(D, 6, 2))
+for x, y, g in ((0.16, 0.1, 0.3), (-0.2, 0.12, 1.5), (0.0, -0.2, 2.6)):
+    d = np.array([np.cos(g) * 0.3, np.sin(g) * 0.3, 1.0])
+    m.esfera((x, y, 0.32), (0.13, 0.13, 0.18), lambda D: mezcla(lleno(rgb("#cfe0d6"), D), lleno(rgb("#5f7f86"), D), suave(0.12, 0.3, ruido(D, 7, 2, x * 9))), n=18, m=24, brillo=0.35, eje=d / np.linalg.norm(d))
+for a in (0.4, 2.2, 3.9, 5.3):  # plumas
+    c, s = np.cos(a), np.sin(a)
+    arco(m, [(0.66 * c, 0.66 * s, 0.3), (0.82 * c, 0.82 * s, 0.56), (0.86 * c, 0.86 * s, 0.86)], [0.012, 0.06, 0.006], rgb("#3b3552"), seg=8)
+m.objeto("nido", ao=0.7, alcance=0.35, lejos=0)
+

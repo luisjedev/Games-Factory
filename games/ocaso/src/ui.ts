@@ -3,6 +3,7 @@ import { COLORS, gearShape } from './actors.ts';
 import { ARMS, FAMILIES, GEAR, PACK, ROMAN, SLOTS, SLOT_NAMES, compare, fitsSlot, gearName, gearNote, homeOf, isGear, make, statsOf, tellStats, upgradeCost, type Family, type Gear, type Slot } from './equipo.ts';
 import { FOOD, GEMS, GEM_LIST, ITEMS, MAX_LEVEL, POWER, PIECE_LIST, ROD, TOOLS, foodNote, nameOf, pieceInfo, recipes, type Bag, type Gem, type Item, type Piece, type Station } from './items.ts';
 import { SEEN, seenAt, spot, type Land } from './land.ts';
+import { ruinOf } from './ruinas.ts';
 import { REFILL, WAVES, ruined, stock, maxHp, maxSt, priceFor, specialCost, statsFor, RESPAWN, type Act, type Player } from './sim.ts';
 import { BRANCHES, TALENTS, TOP_LEVEL, TREES, TREE_LIST, before, inBranch, levelOf, pointsLeft, treeOf, whyNot, type Branch, type Tree } from './talentos.ts';
 import { DUSK, NIGHT, dayOf, hour } from './noche.ts';
@@ -127,7 +128,7 @@ export function createUi(icon: (name: string, custom?: THREE.BufferGeometry) => 
     };
     for (const [i, s] of land.sites.entries()) if (land.seen.has(seenAt(s.x, s.z))) {
       const [a, b] = mark(s.x, s.z, land.looted.has(i) ? '#8d8577' : i === land.lair && !land.looted.has(i) ? '#ff6a4a' : '#ffcf5a', i === land.lair ? 6.5 : 5.5, i === land.lair ? 'cuernos' : 'rombo');
-      if (names) { g.font = '700 14px Cinzel'; g.textAlign = 'center'; g.lineWidth = 4; g.strokeStyle = '#ecdcb6'; g.strokeText(s.name, a, b - 10); g.fillStyle = '#3b2114'; g.fillText(s.name, a, b - 10); }
+      if (names) { g.font = '700 14px Cinzel'; g.textAlign = 'center'; g.lineWidth = 4; g.strokeStyle = '#ecdcb6'; g.strokeText(s.name, a, b - 10); g.fillStyle = '#3b2114'; g.fillText(s.name, a, b - 10); if (s.kind) { g.font = '600 13px Alegreya'; g.strokeText(ruinOf(s.kind).name, a, b + 21); g.fillText(ruinOf(s.kind).name, a, b + 21); } }
     }
     for (const [k, b] of land.builds) if (b.piece === 'cama') { const p = spot(k); mark(p.x, p.z, k === view.me?.bed ? '#ff8a5c' : '#c9b89a', 5, 'casa'); }
     for (const d of view.drops) if (d.k === 'saco') mark(d.x, d.z, d.name === view.me?.name ? '#ff5a44' : '#d0ae78', 5, 'punto');
@@ -539,7 +540,7 @@ export function createUi(icon: (name: string, custom?: THREE.BufferGeometry) => 
         $('#prompt').classList.toggle('no', Boolean(use?.no));
         $('#prompt kbd').hidden = Boolean(use?.no);
         const i = land.sites.findIndex((s) => Math.hypot(s.x - me.x, s.z - me.z) < s.r + 1);
-        if (i !== inSite) { inSite = i; if (i >= 0) title(land.sites[i].name, land.looted.has(i) ? 'Ya saqueado' : i === land.lair ? 'Aquí vive el Minotauro' : land.sites[i].ring > 1 ? 'Muy vigilado' : 'Vigilado'); }
+        if (i !== inSite) { inSite = i; if (i >= 0) title(land.sites[i].name, land.looted.has(i) ? 'Ya saqueado' : i === land.lair ? 'Aquí vive el Minotauro' : ruinOf(land.sites[i].kind!).name); }
         if ((mapIn -= dt) <= 0) { mapIn = 0.1; clouds(); drawMap(mini, me.x, me.z, 2.4, view, false); }
       }
       clock(view);

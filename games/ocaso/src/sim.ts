@@ -1,4 +1,5 @@
 // Reglas del juego, sin three.js ni DOM. El anfitrión ejecuta `step`; los invitados solo `stepPlayer`, para predecirse.
+import { ruinOf } from './ruinas.ts';
 import { TALENT_LIST, TREE_LIST, levelOf, treeOf, whyNot, type Talent, type Tree } from './talentos.ts';
 import { DAWN, DAY, DUSK, NIGHT, dayOf, hour, raidOn } from './noche.ts';
 import { ARMS, GEAR, MAX_GEAR, PACK, SLOTS, bare, dismantle, equip, fitsSlot, homeOf, isGear, make, times, total, unequip, upgradeCost, wield, type Gear, type Outfit, type Slot, type Stats } from './equipo.ts';
@@ -137,7 +138,7 @@ export type Enemy = Vec & {
 export type Shot = Vec & { id: number; a: number; v: number; own: number; dmg: number; push: number; heavy: boolean; life: number; /** Radio en que estalla un orbe. */ orb?: number; set?: (Gem | null)[] };
 export type Ev = {
   id: number; tick: number;
-  k: 'hit' | 'block' | 'die' | 'hurt' | 'down' | 'spawn' | 'alert' | 'chip' | 'fell' | 'got' | 'cast' | 'fish' | 'flee' | 'build' | 'unbuild' | 'craft' | 'eat' | 'loot' | 'aid' | 'refill' | 'bed' | 'clear'
+  k: 'hit' | 'block' | 'die' | 'hurt' | 'down' | 'spawn' | 'alert' | 'chip' | 'fell' | 'got' | 'cast' | 'fish' | 'flee' | 'build' | 'unbuild' | 'craft' | 'eat' | 'loot' | 'aid' | 'refill' | 'call' | 'bed' | 'clear'
     | 'warn' | 'wave' | 'held' | 'dawn' | 'sleep' | 'crack' | 'break' | 'repair' | 'bolt' | 'harvest' | 'burn' | 'zap' | 'wave2' | 'socket' | 'guard' | 'parry' | 'open' | 'blast' | 'quake' | 'equip' | 'level' | 'breath' | 'crit' | 'roar' | 'stagger' | 'won';
   x: number; z: number; n: number; who: string; by: number;
 };
@@ -152,6 +153,7 @@ export type World = {
   land: Land; changes: Change[];
   clear: Map<number, number>; // ruina despejada -> segundo en que vuelven sus guardianes
   guards: Set<number>; // ruinas con los guardianes fuera
+  calls: Set<number>; // de esas, las que aún esperan refuerzos
   loaded: Map<string, number>; // cuándo puede volver a disparar cada escorpión
   raid: Raid | null; nights: number; // asedio en marcha, y último día en que empezó uno
   wild: number; // segundos hasta que puede aparecer otra manada
@@ -183,7 +185,7 @@ export const angleDiff = (a: number, b: number) => Math.atan2(Math.sin(a - b), M
 export function newWorld(seed: number, land?: LandState): World {
   return {
     seed, rng: seed, tick: 0, time: 0, nextId: 1, nextEv: 1, players: [], enemies: [], shots: [], events: [], drops: [],
-    land: new Land(seed, land), changes: [], loaded: new Map(), raid: null, nights: 0, clear: new Map(), guards: new Set(), wild: 5,
+    land: new Land(seed, land), changes: [], loaded: new Map(), raid: null, nights: 0, clear: new Map(), guards: new Set(), calls: new Set(), wild: 5,
   };
 }
 /** Todo cambio de la isla pasa por aquí: se aplica y queda apuntado para los invitados. */
@@ -923,9 +925,10 @@ const FORGET = 46; // más lejos de todos, un enemigo deja de existir
 const GROW = 300; // lo que tarda un huerto
 const BACK = 900; // segundos que una ruina sigue despejada
 
-function guardsOf(ring: number, players: number): Kind[] {
-  const base: Kind[] = ring === 1 ? ['legionario', 'satiro', 'lobo'] : ['legionario', 'legionario', 'satiro', 'arpia', 'satiro'];
-  return [...base, ...base.slice(0, players - 1)];
+/** Saca a los guardianes de una ruina: los que esperan o, después, los refuerzos. Uno más por cada jugador de más. */
+function guard(w: World, i: number, late: boolean): Enemy[] {
+  const site = w.land.sites[i], { near, far } = ruinOf(site.kind!), base = site.ring === 1 ? near : far[late ? 1 : 0];
+  return [...base, ...base.slice(0, w.players.length - 1)].map((k) => spawnEnemy(w, k, (late ? freeSpot(w, site, site.r - 1, site.r + 3) : freeSpot(w, site, 1.5, site.r - 1)) ?? site, i));
 }
 function freeSpot(w: World, c: Vec, from: number, to: number): Vec | null {
   for (let i = 0; i < 12; i++) {
@@ -945,8 +948,12 @@ function populate(w: World) {
   w.enemies = w.enemies.filter((e) => e.raid || close(e, FORGET) || (e.site >= 0 && close(land.sites[e.site], FORGET + 6)));
   land.sites.forEach((site, i) => {
     if (w.guards.has(i)) {
-      if (!close(site, FORGET + 6)) { w.guards.delete(i); w.enemies = w.enemies.filter((e) => e.site !== i); }
-      else if (!w.enemies.some((e) => e.site === i)) {
+      if (!close(site, FORGET + 6)) { w.guards.delete(i); w.calls.delete(i); w.enemies = w.enemies.filter((e) => e.site !== i); }
+      else if (w.enemies.some((e) => e.site === i)) return;
+      else if (w.calls.delete(i)) {
+        for (const e of guard(w, i, true)) e.mad = true;
+        emit(w, 'call', site, i);
+      } else {
         w.guards.delete(i);
         w.clear.set(i, w.time + BACK * (i === land.lair ? 2 : 1));
         emit(w, 'clear', site, i);
@@ -958,7 +965,8 @@ function populate(w: World) {
       w.guards.add(i);
       if (i === land.lair) { const e = spawnEnemy(w, 'minotauro', freeSpot(w, site, 0, 2) ?? site, i); e.hp = e.top = Math.round(e.top * (0.4 + 0.6 * w.players.length)); }
       else {
-        const all = guardsOf(site.ring, w.players.length).map((k) => spawnEnemy(w, k, freeSpot(w, site, 1.5, site.r - 1) ?? site, i));
+        const all = guard(w, i, false);
+        if (site.ring > 1) w.calls.add(i);
         // Con los días, y tras el Minotauro, las ruinas tienen un capitán; las lejanas, antes.
         if (dayOf(w.time) + 3 * land.beaten > (site.ring > 1 ? 3 : 5)) promote(all[0]);
       }
@@ -1192,13 +1200,14 @@ export function act(w: Pick<World, 'land'> & Partial<World>, p: Player, a: Act, 
     if (x.startsWith('arca|')) {
       const i = Number(x.slice(5)), site = land.sites[i];
       if (!site || land.looted.has(i) || dist(site.arca, p) > 3.4) return 'Acércate más';
-      const free = real.guards?.has(i) && !real.enemies.some((e) => e.site === i && e.hp > 0); // recién caído el último
+      const free = real.guards?.has(i) && !real.calls.has(i) && !real.enemies.some((e) => e.site === i && e.hp > 0); // recién caído el último
       if (w.clear && !w.clear.has(i) && !free) return 'Acaba antes con sus guardianes';
       if (dry) return null;
       change(real, ['l', i]);
-      for (const [k, n] of [['hierro', 4 + site.ring * 3], ['cuero', 2 + site.ring], ['asado', 1]] as [Item, number][]) for (let left = n; left > 0; left -= 3) drop(real, site.arca, k, Math.min(3, left));
-      for (let i = real.players.length * site.ring; i > 0; i--) drop(real, site.arca, pickGem(real), 1);
-      for (const _ of real.players) dropGear(real, site.arca, null, site.ring);
+      const ruin = site.kind && ruinOf(site.kind);
+      for (const [k, n] of ruin?.loot(site.ring) ?? ([['hierro', 10], ['cuero', 4], ['asado', 1]] as [Item, number][])) for (let left = n; left > 0; left -= 3) drop(real, site.arca, k, Math.min(3, left));
+      for (let i = real.players.length * (site.ring + (ruin?.gems ?? 0)); i > 0; i--) drop(real, site.arca, pickGem(real), 1);
+      for (const _ of real.players) dropGear(real, site.arca, ruin?.family ?? null, site.ring);
       gain(real, real.players, 40 * site.ring);
       emit(real, 'loot', site.arca, i, site.name, p.id);
     } else if (land.builds.get(x)?.piece === 'huerto') {

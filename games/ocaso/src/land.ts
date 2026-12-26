@@ -1,5 +1,6 @@
 // El mundo: isla generada por semilla, lo que ha cambiado en ella y sus choques. Sin three.js ni DOM.
 // Anfitrión e invitados generan la misma isla; por la red solo viajan los cambios (`Change`).
+import { ruinAt, ruinOf, type Ruin } from './ruinas.ts';
 import { PIECES, isItem, isPiece, pieceInfo, type Bag, type Item, type Piece } from './items.ts';
 
 export type Vec = { x: number; z: number };
@@ -55,7 +56,7 @@ export const NODES: Record<NodeKind, { label: string; time: number; tool?: numbe
 };
 export type Node = Vec & { k: NodeKind; s: number; a: number };
 export type Prop = Vec & { name: string; a: number; r: number };
-export type Site = Vec & { name: string; r: number; ring: number; arca: Vec };
+export type Site = Vec & { name: string; r: number; ring: number; arca: Vec; /** Qué clase de ruina es; el laberinto no tiene. */ kind?: Ruin };
 export type Solid = Vec & { r: number; hx?: number; hz?: number; node?: number; build?: string; soft?: boolean; door?: boolean; low?: boolean };
 /** `hp`: lo que le queda a una pieza golpeada; sin él, está entera. */
 export type Build = { piece: Piece; rot: number; bag?: Bag; hp?: number; /** Segundo en que el huerto está a punto. */ at?: number };
@@ -70,7 +71,6 @@ export type Change =
   | ['m']; // el Minotauro ha caído
 export type LandState = { g: [number, number][]; b: [string, Piece, number, Bag?, number?, number?][]; l: number[]; e: number[]; /** Veces que ha caído el Minotauro. */ m?: number };
 
-const NAMES = ['Foro hundido', 'Templo de Vesta', 'Termas viejas', 'Villa de Druso', 'Mausoleo sin nombre', 'Puesto de la Séptima', 'Santuario de Pan'];
 
 /** Centro y forma de una casilla. `s|i|j` suelo, `t` techo, `m` mueble, `h` borde a lo largo de x, `v` a lo largo de z. */
 export function spot(key: string) {
@@ -157,10 +157,15 @@ export class Land {
       this.paths.push([{ x: from.x, z: from.z }, { x, z }]);
       this.sites.push({ x, z, name: '', r: 7.5 + ring, ring, arca: { x, z } });
     }
-    const names = [...NAMES];
-    for (const site of this.sites) site.name = names.splice(Math.floor(rand(s) * names.length), 1)[0];
+    for (const _ of this.sites) rand(s); // antes sorteaba los nombres: sin esto cambiaría la isla de las partidas guardadas
     this.lair = this.sites.reduce((far, o, i) => (Math.hypot(o.x, o.z) > Math.hypot(this.sites[far].x, this.sites[far].z) ? i : far), 0);
     this.sites[this.lair].name = 'El laberinto';
+    const count = [0, 0, 0];
+    this.sites.forEach((site, i) => {
+      if (i === this.lair) return;
+      site.kind = ruinAt(this.seed, site.ring, count[site.ring]++);
+      site.name = ruinOf(site.kind).places[this.sites.filter((o) => o.kind === site.kind).length - 1];
+    });
 
     const prop = (name: string, x: number, z: number, a: number, r: number) => { this.props.push({ name, x, z, a, r }); if (r) this.add({ x, z, r }); };
     const onPath = (x: number, z: number) => this.paths.some(([a, b]) => toPath(x, z, a, b) < 2.4);
@@ -230,6 +235,12 @@ export class Land {
     };
     loose(14, 5, 17);
     loose(130, 18, COAST);
+    // Lo que distingue a cada ruina, a los lados del arca. Al final: si chocara antes, movería los recursos de las partidas guardadas.
+    this.sites.forEach((site, i) => {
+      if (!site.kind) return;
+      const a = Math.atan2(this.paths[i][0].x - site.x, this.paths[i][0].z - site.z);
+      for (const side of [-1, 1]) prop(ruinOf(site.kind).decor, site.x + Math.sin(a + side * 1.75) * 4.1, site.z + Math.cos(a + side * 1.75) * 4.1, a + side * 0.6, 0.6);
+    });
   }
 
   // --- Choques ---
