@@ -404,7 +404,7 @@ export function createUi(icon: (name: string, custom?: THREE.BufferGeometry) => 
     if (!built.has('taller')) return madera >= 10 && piedra >= 4 ? `Construye un taller: pulsa ${key}` : `Tala árboles y pica rocas: madera ${Math.min(10, madera)}/10, piedra ${Math.min(4, piedra)}/4`;
     if (!built.has('hoguera')) return `Construye una hoguera (${key}) para cocinar: comer sube tu vida`;
     if (!built.has('cama')) return `Construye una cama (${key}) y úsala: volverás ahí al caer`;
-    if (!me.eq.arma1 || !me.eq.arma2) return me.pack.some((g) => GEAR[g.k].slot === 'arma') ? `Equipa tu segunda arma (${KEY.equipo[d]})` : 'Haz una segunda arma en el taller. Los lobos dan cuero';
+    if (!me.eq.arma1 || !me.eq.arma2) return me.pack.some((g) => GEAR[g.k].slot === 'arma') ? `Equipa tu segunda arma (${KEY.equipo[d]})` : 'Haz una segunda arma en el taller. Lobos y ciervos dan cuero';
     if (!SLOTS.some((s) => me.eq[s] && GEAR[me.eq[s].k].family)) return 'Hazte alguna pieza de armadura en el taller: basta fibra o cuero';
     if (!built.has('estacas') && !built.has('muro') && !built.has('sillar')) return `Cerca tu base con estacas (${key}): algunas noches la atacan`;
     if (!built.has('huerto')) return `Planta un huerto (${key}): da higos y fibra cada pocos minutos`;

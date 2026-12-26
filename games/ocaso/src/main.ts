@@ -459,7 +459,7 @@ let snapCamera = true, far = 28;
 let lastAct = 'idle';
 
 /** Barra de vida sobre un enemigo herido. El jefe tiene la suya arriba. */
-const lives = new Map<number, HTMLElement>(), TALL: Record<Kind, number> = { lobo: 1.75, satiro: 2.3, legionario: 2.6, arpia: 2.4, minotauro: 0 };
+const lives = new Map<number, HTMLElement>(), TALL: Record<Kind, number> = { lobo: 1.75, satiro: 2.3, legionario: 2.6, arpia: 2.4, ciervo: 2.5, minotauro: 0 };
 function life(e: Enemy, dt: number) {
   let el = lives.get(e.id);
   if (e.hp >= e.top || e.hp <= 0 || e.k === 'minotauro' || dt <= 0) { if (dt > 0 && el) { el.remove(); lives.delete(e.id); } return; }
@@ -670,7 +670,7 @@ function handy(): [key: string, text: string, cost?: string, no?: boolean] | nul
   if (!me || me.act === 'down' || input.mode === 'obra' || !session) return null;
   const key = reachable(land, me, view.time), worn = damaged(land, me);
   // Lo roto se repara antes de usarse, pero no en plena pelea: ahí ese botón del mando es para rodar.
-  if (worn && (!key || key === worn.key) && !view.enemies.some((e) => Math.hypot(e.x - me.x, e.z - me.z) < 8)) {
+  if (worn && (!key || key === worn.key) && !view.enemies.some((e) => e.k !== 'ciervo' && Math.hypot(e.x - me.x, e.z - me.z) < 8)) {
     const [[k, n]] = Object.entries(worn.cost) as [Item, number][];
     return [worn.key, `Reparar: ${pieceInfo(land.builds.get(worn.key)!.piece).name.toLowerCase()}`, `${n} de ${ITEMS[k].toLowerCase()}`, (me.bag[k] ?? 0) < n];
   }
@@ -895,7 +895,7 @@ setBusy(false); // antes de home(): un botón desactivado no recibe el foco
 home();
 // Compila de antemano los shaders de la pelea: si no, el primer enemigo da un tirón. No se liberan a propósito.
 {
-  const warm: THREE.Object3D[] = [createPlayer(0).root, ...(['lobo', 'satiro', 'legionario', 'arpia', 'minotauro'] as const).map((k) => {
+  const warm: THREE.Object3D[] = [createPlayer(0).root, ...(['lobo', 'satiro', 'legionario', 'arpia', 'minotauro', 'ciervo'] as const).map((k) => {
     const a = createEnemy(k);
     a.warn!.visible = true;
     return a.root;

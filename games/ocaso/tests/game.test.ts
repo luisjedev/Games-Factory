@@ -510,6 +510,21 @@ test('escorpión, huerto y estandarte hacen lo suyo', () => {
   assert.ok(plain > 0 && helped > plain, `el estandarte anima: ${plain} y ${helped}`);
 });
 
+test('el ciervo huye de quien se acerca, no ataca y se calma lejos', () => {
+  const w = arena(), p = w.players[0];
+  Object.assign(p, { x: 0, z: 0 });
+  const e = spawnEnemy(w, 'ciervo', { x: 0, z: 12 });
+  run(w, 2);
+  assert.equal(e.mad, false, 'a doce metros no te oye');
+  Object.assign(p, { x: e.x, z: e.z - 5 });
+  const hp = p.hp;
+  run(w, 6);
+  assert.ok(Math.hypot(e.x - p.x, e.z - p.z) > 15, 'ha huido');
+  assert.equal(e.mad, false, 'ya se ha calmado');
+  assert.equal(p.hp, hp);
+  assert.ok(w.events.every((o) => o.k !== 'alert'));
+});
+
 test('la arpía vuela sobre los muros, pero no entra bajo techo', () => {
   const hurt = (roof: boolean) => {
     const w = arena(), p = w.players[0];

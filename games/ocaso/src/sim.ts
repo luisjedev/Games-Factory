@@ -110,7 +110,7 @@ export type Player = Vec & {
 const KEEP = ['x', 'z', 'hp', 'w', 'kills', 'bag', 'eq', 'pack', 'hand', 'food', 'bed', 'tools', 'gems', 'xp', 'tal'] as const;
 /** Lo que se guarda de un jugador entre partidas. */
 export type SavedPlayer = Pick<Player, (typeof KEEP)[number]>;
-export type Kind = 'lobo' | 'satiro' | 'legionario' | 'arpia' | 'minotauro';
+export type Kind = 'lobo' | 'satiro' | 'legionario' | 'arpia' | 'minotauro' | 'ciervo';
 export type EnemyAct = 'move' | 'wind' | 'atk' | 'rest' | 'stun';
 export type Enemy = Vec & {
   id: number; k: Kind; a: number; hp: number; act: EnemyAct; t: number;
@@ -153,6 +153,7 @@ export const KINDS: Record<Kind, Strike & { hp: number; r: number; speed: number
   satiro: { hp: 48, r: 0.5, speed: 3.9, near: 10, wind: 0.65, atk: 0.15, rest: 1.3, dmg: 14, range: 0, arc: 0, dash: 0 },
   legionario: { hp: 105, r: 0.6, speed: 2.7, near: 2.3, wind: 0.68, atk: 0.22, rest: 0.9, dmg: 22, range: 2.8, arc: 2, dash: 0 },
   arpia: { hp: 38, r: 0.5, speed: 4.6, near: 6.5, wind: 0.6, atk: 0.46, rest: 1.25, dmg: 15, range: 1.15, arc: TAU, dash: 18 },
+  ciervo: { hp: 34, r: 0.5, speed: 7.4, near: 0, wind: 1, atk: 0, rest: 0.4, dmg: 0, range: 0, arc: 0, dash: 0 }, // no ataca: huye
   minotauro: {
     hp: 2000, r: 1.05, speed: 3.3, near: 3.4, wind: 0.8, atk: 0.24, rest: 0.8, dmg: 26, range: 4.1, arc: 2.5, dash: 0,
     moves: [
@@ -417,7 +418,7 @@ export function hurtPlayer(w: World, p: Player, dmg: number, a: number, by?: Ene
 
 const LOOT: Record<Kind, [Item, number][]> = {
   lobo: [['cuero', 1], ['carne', 1]], satiro: [['carne', 1], ['higo', 1], ['cuero', 1]], legionario: [['hierro', 2]],
-  arpia: [['fibra', 2], ['carne', 1]], minotauro: [['hierro', 9], ['cuero', 6]],
+  ciervo: [['carne', 2], ['cuero', 2]], arpia: [['fibra', 2], ['carne', 1]], minotauro: [['hierro', 9], ['cuero', 6]],
 };
 export function drop(w: World, at: Vec, k: Drop['k'], n: number): Drop {
   const a = rand(w) * TAU, d: Drop = { id: w.nextId++, x: at.x + Math.sin(a) * 0.7, z: at.z + Math.cos(a) * 0.7, k, n, t: 0, v: 0 };
@@ -445,6 +446,7 @@ function gather(w: World, i: number, done: boolean, p: Player) {
 /** Avisa a los suyos: quien ataca a uno se las ve con el grupo. */
 function anger(w: World, e: Enemy) {
   if (e.mad) return;
+  if (e.k === 'ciervo') { e.mad = true; e.t = 0; return; }
   emit(w, 'alert', e, 0, e.k);
   for (const o of w.enemies) if (dist(o, e) < 9) o.mad = true;
 }
@@ -488,7 +490,7 @@ function gain(w: World, who: Player[], xp: number) {
     emit(w, 'level', p, n, String(p.id), p.id);
   }
 }
-const XP: Record<Kind, number> = { lobo: 8, satiro: 11, legionario: 20, arpia: 12, minotauro: 220 };
+const XP: Record<Kind, number> = { ciervo: 4, lobo: 8, satiro: 11, legionario: 20, arpia: 12, minotauro: 220 };
 function slain(w: World, e: Enemy, a: number, p?: Player) {
   emit(w, 'die', e, a, e.k, p?.id);
   gain(w, w.players.filter((o) => dist(o, e) < 30), XP[e.k]); // todo el grupo que esté cerca
@@ -509,7 +511,7 @@ function slain(w: World, e: Enemy, a: number, p?: Player) {
   if (rand(w) < GEM_LUCK[e.k] * (1 + (p ? statsFor(p).luck : 0))) drop(w, e, pickGem(w), 1);
   if (e.k === 'legionario' && rand(w) < 0.1) dropGear(w, e, 'hierro', 1);
 }
-const GEM_LUCK: Record<Kind, number> = { lobo: 0.02, satiro: 0.04, legionario: 0.07, arpia: 0.05, minotauro: 0 };
+const GEM_LUCK: Record<Kind, number> = { ciervo: 0, lobo: 0.02, satiro: 0.04, legionario: 0.07, arpia: 0.05, minotauro: 0 };
 /** Una gema al azar, entre las que menos tiene el grupo: así no salen siempre las mismas. */
 function pickGem(w: World): Gem {
   const count = (g: Gem) => w.players.reduce((n, p) => n + (p.gems[g] ?? 0) + [...Object.values(p.eq), ...p.pack].filter((o) => o?.g?.includes(g)).length, 0) + w.drops.filter((d) => d.k === g).length;
@@ -560,7 +562,7 @@ export const BOLT = { range: 15, dmg: 24, every: 1.7, own: 99 };
 export function quarry(land: Land, enemies: Enemy[], key: string): Enemy | null {
   const c = spot(key);
   let best = BOLT.range, found: Enemy | null = null;
-  for (const e of enemies) if (e.hp > 0 && e.mad && dist(e, c) < best && !land.walled(c, e)) { best = dist(e, c); found = e; }
+  for (const e of enemies) if (e.hp > 0 && e.mad && e.k !== 'ciervo' && dist(e, c) < best && !land.walled(c, e)) { best = dist(e, c); found = e; }
   return found;
 }
 function defend(w: World) {
@@ -625,7 +627,11 @@ function stepEnemy(w: World, e: Enemy) {
   }
   const prey = e.prey ? { ...spot(e.prey) } : null;
   const far = target ? dist(target, e) : Infinity;
-  if (e.act === 'move' && !e.raid) {
+  if (e.k === 'ciervo') { // oye de cerca; se calma cuando te pierde, y pasta donde haya acabado
+    if (!e.mad && far < 8) anger(w, e);
+    else if (e.mad && far > 19) { e.mad = false; e.t = 0; e.home = { x: e.x, z: e.z }; }
+    target = null;
+  } else if (e.act === 'move' && !e.raid) {
     if (!e.mad && far < NOTICE) anger(w, e);
     else if (e.mad && (far > LOSE || (e.site >= 0 && dist(e, e.home) > LOSE))) { e.mad = false; e.t = 0; }
     if (!e.mad) target = null;
@@ -672,6 +678,11 @@ function stepEnemy(w: World, e: Enemy) {
       if (hit) e.hit = true;
     }
     if (e.act === 'atk' && e.t >= M.atk) setAct(e, e.rage && e.mv === 1 && rand(w) < 0.5 ? 'wind' : 'rest'); // furioso, puede embestir dos veces
+  } else if (e.k === 'ciervo' && e.mad && near) {
+    const a = angleTo(near, e) + Math.sin(e.t * 1.7 + e.id) * 0.4, v = K.speed * (e.t < 4 ? 1 : 0.7); // se cansa: persiguiéndolo se le alcanza
+    e.a += angleDiff(a, e.a) * 0.18;
+    vx = Math.sin(e.a) * v;
+    vz = Math.cos(e.a) * v;
   } else if (prey) {
     const a = angleTo(e, prey), d = w.land.gap(e.prey, e) - K.r, near = K.range ? 0.55 : 6;
     e.a += angleDiff(a, e.a) * 0.14;
@@ -885,7 +896,11 @@ function populate(w: World) {
   if ((w.wild -= 0.5) > 0 || !alive.length) return;
   w.wild = 6 + rand(w) * 6;
   const p = alive[Math.floor(rand(w) * alive.length)], far = Math.hypot(p.x, p.z);
-  const at = freeSpot(w, p, 20, 27), wild = w.enemies.filter((e) => e.site < 0 && !e.raid && dist(e, p) < 40).length;
+  if (rand(w) < 0.4) { // una pareja de ciervos, si no hay otra cerca
+    const c = freeSpot(w, p, 24, 32);
+    if (c && w.land.shore(c.x, c.z) > 8 && !w.enemies.some((e) => e.k === 'ciervo' && dist(e, p) < 60)) for (let i = 0; i < 2; i++) spawnEnemy(w, 'ciervo', freeSpot(w, c, 0, 3) ?? c);
+  }
+  const at = freeSpot(w, p, 20, 27), wild = w.enemies.filter((e) => e.site < 0 && !e.raid && e.k !== 'ciervo' && dist(e, p) < 40).length;
   if (!at || Math.hypot(at.x, at.z) < 26 || wild >= 3 + Math.floor(far / 40) || alive.some((o) => dist(o, at) < 18)) return;
   if (land.sites.some((o) => dist(o, at) < o.r + 6) || [...land.builds.keys()].some((k) => dist(spot(k), at) < 14)) return;
   const k = rand(w), kind: Kind = far > 70 && k < 0.2 ? 'legionario' : far > 55 && k < 0.36 ? 'arpia' : far > 40 && k < 0.5 ? 'satiro' : 'lobo';
