@@ -3,7 +3,7 @@
 import { chromium } from '@playwright/test';
 import { preview } from 'vite';
 const only = process.argv[2]?.split(','), PORT = Number(process.env.PORT ?? 4241), quiet = process.env.MUDO;
-const s = await preview({ logLevel: 'error', preview: { host: '127.0.0.1', port: PORT } });
+const s = await preview({ logLevel: 'error', build: { outDir: process.env.DIST ?? 'dist' }, preview: { host: '127.0.0.1', port: PORT } });
 const b = await chromium.launch({ channel: 'chrome' }), p = await b.newPage({ viewport: { width: 900, height: 600 } });
 p.on('pageerror', (e) => console.log('ERR', e.message)); p.on('console', (m) => { if (m.type() === 'error') console.log(m.text().slice(0, 400)); });
 const hook = (n, ...a) => p.evaluate(([n, a]) => window.__THREE_GAME_TEST_HOOKS__[n](...a), [n, a]);

@@ -15,8 +15,8 @@ ABAJO, ARRIBA, REVES = ((0, 0, -1), (-1, 0, 0), (0, 1, 0)), ((0, 0, 1), (1, 0, 0
 ARMAS = {
     "gladius": (ABAJO, 1.08, 0.805, 1.25, None),  # Tripo la da con la punta hacia abajo
     "espadon": (ABAJO, 2.0, 0.825, 1.15, None),
-    "lanza": (ARRIBA, 2.9, 0.36, 1.3, None),
-    "baston": (ARRIBA, 2.2, 0.42, 1.1, None),
+    "lanza": (ARRIBA, 2.1, 0.33, 1.4, None),
+    "baston": (ARRIBA, 1.6, 0.44, 1.2, None),
     "hacha": (REVES, 0.98, 0.2, 1.1, None),
     "pico": (REVES, 1.0, 0.2, 1.0, None),
     "scutum": (((1, 0, 0), (0, 1, 0), (0, 0, 1)), 0.98, 0.5, 1.0, None),

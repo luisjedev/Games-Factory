@@ -55,6 +55,11 @@ const slash = (edge: V3): Cut => ({ edge, turn: [[0, -105], [0.45, -125], [1, 0]
 const mirror = (o: Cut): Cut => ({ ...o, edge: [o.edge[0], o.edge[1], -o.edge[2]], at: o.at?.map(([u, a, b, c]) => [u, a, b, -c]) });
 /** Tajo de arriba abajo. */
 const chop = (edge: V3, far = 35): Cut => ({ edge, turn: [[0, -95], [0.5, -135], [1, -8], [1.15, far], [1.5, far + 4], [2, far * 0.6]] });
+/** Remate con una mano: del hombro derecho a la cadera izquierda, con el codo doblado al armarlo. */
+const CLEAVE: Cut = {
+  edge: [0, -0.85, -0.8], turn: [[0, -85], [0.5, -125], [1, 0], [1.2, 70], [1.5, 84], [2, 55]], pin: 0.85,
+  at: [[0, 0.02, 1.2, 0.4], [0.5, -0.04, 1.46, 0.36], [1, 0.46, 1.24, 0.1], [1.2, 0.36, 1.02, -0.12], [1.5, 0.28, 0.96, -0.2], [2, 0.28, 1, 0.08]],
+};
 const wide = (edge: V3): Cut => ({ edge, turn: [[0, -95], [0.5, -128], [1, 0], [1.25, 95], [1.5, 110], [2, 75]], at: edge[2] < 0 ? LEFT : RIGHT, pin: 0.8 });
 const thrust = (reach: number): Cut => ({
   edge: [0, 1, 0], tip: [1, -0.02, 0], turn: [[0, 0], [2, 0]],
@@ -67,7 +72,7 @@ export const BLOWS: { combo: Blow[]; special: Blow }[] = [
   { combo: [
     { clip: 'tajo', hit: 0.36, R: slash([0, -0.35, -1]), L: SHIELD },
     { clip: 'reves', hit: 0.34, R: slash([0, -0.15, 1]), L: SHIELD },
-    { clip: 'hendir', hit: 0.6, R: chop([0, -1, -0.3]), L: SHIELD },
+    { clip: 'hendir', hit: 0.6, R: CLEAVE, L: SHIELD },
   ], special: { clip: 'tajo', hit: 0.36, R: slash([0, -0.35, -1]), L: SHIELD } },
   { combo: [POKE, POKE, { clip: 'barrido', hit: 0.45, R: wide([0, -0.12, -1]), two: [-0.5, -0.22] }],
     special: { ...POKE, when: [[0, 0], [1, 0.36], [1.12, 0.22], [1.24, 0.4], [1.36, 0.24], [1.48, 0.44], [2, 0.8]],

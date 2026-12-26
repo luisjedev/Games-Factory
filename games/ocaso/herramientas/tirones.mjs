@@ -1,7 +1,7 @@
 // Busca saltos entre fotogramas seguidos: node herramientas/tirones.mjs   (grados que gira el arma y centímetros que se mueve la mano, en 1/60 s)
 import { chromium } from '@playwright/test';
 import { preview } from 'vite';
-const s = await preview({ logLevel: 'error', preview: { host: '127.0.0.1', port: 4243 } });
+const s = await preview({ logLevel: 'error', build: { outDir: process.env.DIST ?? 'dist' }, preview: { host: '127.0.0.1', port: 4243 } });
 const b = await chromium.launch({ channel: 'chrome' }), p = await b.newPage({ viewport: { width: 600, height: 400 } });
 const hook = (n, ...a) => p.evaluate(([n, a]) => window.__THREE_GAME_TEST_HOOKS__[n](...a), [n, a]);
 await p.goto(s.resolvedUrls.local[0] + '?test'); await p.locator('#play:enabled').waitFor(); await hook('seed', 7);

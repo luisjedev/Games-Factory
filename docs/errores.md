@@ -129,5 +129,7 @@ Medido en un M5 a 1512x860, sin límite de FPS, al empezar la partida.
 - **Menús que saltan de altura** (Ocaso): centrados en vertical, cambian de sitio con cada contenido. Ancla arriba y limita el alto.
 - **Armas al revés y cuerpo mirando a un lado** (Ocaso, publicado): se usaron capturas de movimiento sin comprobar hacia dónde miran ni qué lado del arma va delante. Desde la cámara del juego no se veía; de lado y desde arriba, sí. Mira cada postura con `herramientas/estudio.mjs`, con todas las armas, quieto y corriendo.
 - **La mano saltaba 80 cm al empezar un golpe** (Ocaso): el cuerpo se fundía entre posturas, pero la muñeca por IK y el arma no. Todo lo que se coloca aparte del esqueleto se funde también, avanzando desde el fotograma anterior en ejes del pecho. En fotos sueltas no se ve: `herramientas/tirones.mjs`.
+- **La espada se abría hacia fuera al andar y el remate caía recto desde arriba** (Ocaso): `dir` con Z de 0,3 más el vaivén del pecho son 30° de lado; con una mano, Z casi 0. Un tajo sin `at` deja la muñeca donde la captura, con el brazo estirado sobre la cabeza: dale recorrido de muñeca y un plano en diagonal.
+- **Lanza y bastón gigantes** (Ocaso): el largo se mide contra el héroe (1,75 m): lanza 2,1, bastón 1,6.
 - **`rig.limb` no actualiza la posición de la mano** hasta el siguiente `rig.turn('hand…')`. Calcula un solo destino y gira la mano después.
 - **El hacha atravesaba el tronco** (Ocaso): se recolectaba pegado al árbol. Las reglas dan un paso atrás (`SWING_ROOM`).

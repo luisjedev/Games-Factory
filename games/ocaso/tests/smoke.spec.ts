@@ -272,6 +272,7 @@ test('la calidad gráfica se cambia en el menú y se recuerda', async ({ page })
 });
 
 test('se maneja entero con un mando de Xbox', async ({ page }) => {
+  test.setTimeout(90_000); // recorre el juego entero: ronda los 30 s
   await page.addInitScript(() => {
     const pad = { mapping: 'standard', axes: [0, 0, 0, 0], buttons: Array.from({ length: 17 }, () => ({ pressed: false })) };
     Object.assign(window, { pad });
