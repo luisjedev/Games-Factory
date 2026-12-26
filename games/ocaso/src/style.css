@@ -25,6 +25,7 @@ canvas { position: fixed; inset: 0; width: 100%; height: 100%; }
 #labels .block { font-size: 15px; color: #c3cedb; }
 #labels .mine { font-size: 24px; color: #ff6a55; }
 #labels .name { font-size: 13px; font-weight: 600; }
+#labels .burn { font-size: 15px; color: #ff9a4a; }
 #labels .alert { font-size: 34px; color: #ffcf5a; }
 #hud::after { content: ''; position: absolute; inset: 0; box-shadow: inset 0 0 130px 20px #a3140a; opacity: 0; transition: opacity .5s; }
 #hud.hurt::after { opacity: .55; }
@@ -138,6 +139,13 @@ button:focus-visible, input:focus-visible, button.pick { outline: 3px solid var(
 .slot { width: 60px; height: 60px; font: inherit; }
 .slot.free { background: #7a54262b; box-shadow: 0 0 0 1px #7a542670; border-color: transparent; }
 .slot.none img { filter: grayscale(1) brightness(.55); opacity: .7; }
+.arm { display: flex; align-items: center; gap: 14px; padding: 7px 10px; border: 1px solid transparent; border-radius: 4px; }
+.arm.on { border-color: #a9772f; background: #fff6dc80; }
+.arm > span { flex: 1; font: 700 18px Cinzel, serif; }
+.slot.hole { border-radius: 50%; background: radial-gradient(#3a1a10, #63301f); }
+.slot.shut { opacity: .32; }
+#weapons em { position: absolute; left: 4px; bottom: 4px; display: flex; gap: 3px; }
+#weapons em i { width: 7px; height: 7px; border: 1px solid #2a140a; border-radius: 50%; }
 .detail { min-height: 50px; padding: 9px 5px 0; border-top: 1px solid #a9772f90; }
 .detail b { display: block; font-size: 18px; }
 .detail span { color: var(--tinta2); }

@@ -110,3 +110,21 @@ export function finish(p: Gear & { bag: Bag }, id: string) {
   else if (id === 'armadura') p.armor++;
   else give(p.bag, id as Item, 1);
 }
+
+// --- Gemas ---
+/** Se engarzan en las armas: un hueco por nivel. Se ponen y se quitan sin coste. */
+export const GEMS = {
+  fuego: { name: 'Gema de fuego', note: 'Tus golpes queman: un 40 % más de daño en 3 segundos', color: '#ff7a2a' },
+  hielo: { name: 'Gema de hielo', note: 'Tus golpes frenan al enemigo a la mitad durante 2 segundos', color: '#8fdcff' },
+  rayo: { name: 'Gema de rayo', note: 'Cada segundo, un golpe salta a otros tres enemigos cercanos', color: '#ffe36a' },
+  sangre: { name: 'Gema de sangre', note: 'Recuperas de vida un 7 % del daño que haces', color: '#ff4a5e' },
+  doble: { name: 'Gema del doble golpe', note: 'Uno de cada cuatro golpes se repite con un 70 % del daño', color: '#7dffa6' },
+  onda: { name: 'Gema de la onda', note: 'Los golpes fuertes sueltan una onda que empuja a todos alrededor', color: '#b890ff' },
+} as const;
+export type Gem = keyof typeof GEMS;
+export const GEM_LIST = Object.keys(GEMS) as Gem[];
+export const isGem = (k: unknown): k is Gem => typeof k === 'string' && Object.hasOwn(GEMS, k);
+/** Las que hay sueltas, y las engarzadas en cada arma por orden de hueco. */
+export type GemBag = Partial<Record<Gem, number>>;
+export type Sockets = (Gem | null)[][];
+export const nameOf = (k: Item | Gem) => (isGem(k) ? GEMS[k].name : ITEMS[k]);

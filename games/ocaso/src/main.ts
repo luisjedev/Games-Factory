@@ -3,7 +3,7 @@ import { createEnemy, createPlayer, geometry, loadModels, poseEnemy, posePlayer,
 import { createFx } from './fx.ts';
 import { createBase } from './base.ts';
 import { createInput, gamepads, type Press } from './input.ts';
-import { ITEMS, PIECE_LIST, FOOD, pieceInfo, type Item } from './items.ts';
+import { GEMS, ITEMS, PIECE_LIST, isGem, FOOD, pieceInfo, type Item } from './items.ts';
 import { moveFocus, type Way } from './focus.ts';
 import { Land, NODES, keyAt, spot, type NodeKind } from './land.ts';
 import { CODE_CHARS, CODE_LENGTH, cleanCode, joinRoom, openRoom, type Room } from './link.ts';
@@ -483,8 +483,12 @@ function react(e: Ev) {
     if (e.k === 'fell' && !hard && !soft) play('fell');
     return;
   }
-  if (e.k === 'got') { if (mine) { ui.got(e.who, e.n); play('got'); } return; }
+  if (e.k === 'got') { if (mine) { ui.got(e.who, e.n); if (isGem(e.who)) { ui.title(GEMS[e.who].name, 'Engárzala en un arma desde la bolsa'); play('gem'); } else play('got'); } return; }
   if (e.k === 'build' || e.k === 'unbuild') { fx.dust(e.x, e.z, 7, 1.1); play('build'); return; }
+  if (e.k === 'burn') { fx.number(e.x, e.z, String(e.n), 'burn'); return; }
+  if (e.k === 'zap') { const [x, z] = e.who.split('|').map(Number); fx.bolt(e.x, e.z, x, z); play('zap'); return; }
+  if (e.k === 'wave2') { fx.shock(e.x, e.z, 3.6, GEMS.onda.color); play('fell'); return; }
+  if (e.k === 'socket') { if (mine) play(e.who ? 'gem' : 'got'); return; }
   if (e.k === 'crack' || e.k === 'break') {
     const near = view.me ? Math.hypot(view.me.x - e.x, view.me.z - e.z) < 24 : false;
     fx.burst(e.x, 0.9, e.z, e.k === 'break' ? 26 : 8, '#a9764a', e.k === 'break' ? 6 : 4, 1.4, 1.5);
@@ -722,6 +726,8 @@ function draw(dt: number) {
       foes.set(e.id, a);
     }
     poseEnemy(a, e, dt);
+    a.mat.u.uCold.value += ((e.cold > 0 ? 1 : 0) - a.mat.u.uCold.value) * (1 - Math.exp(-dt * 10));
+    if ((e.burn > 0 || e.cold > 0) && Math.random() < dt * 14) fx.ail(e.x, e.z, e.burn > 0, e.cold > 0);
     if (!players.some((p) => Math.hypot(p.x - e.x, p.z - e.z) < 11)) a.warn!.visible = false; // el aviso es para esquivar
   }
   for (const m of arrows) m.count = 0;
@@ -903,6 +909,7 @@ if (testing) {
       spawn: (k: Kind, x: number, z: number) => { spawnEnemy(host().world, k, { x, z }).mad = true; },
       give: (bag: Record<string, number>, id = 0) => { const p = host().world.players.find((o) => o.id === id)!; p.bag = { ...p.bag, ...bag } as typeof p.bag; },
       gear: (up: number[], armor = 0, tools = [1, 1]) => { Object.assign(host().world.players[0], { up, armor, tools }); },
+      gems: (gems: Record<string, number>, set = [[], [], []]) => { Object.assign(host().world.players[0], { gems, set }); },
       /** Pone el reloj a los segundos del día que se pidan. `raid`: con asedio seguro. */
       hour: (h: number, raid = false) => {
         const w = host().world;

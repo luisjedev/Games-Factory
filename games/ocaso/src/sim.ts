@@ -1,6 +1,6 @@
 // Reglas del juego, sin three.js ni DOM. El anfitrión ejecuta `step`; los invitados solo `stepPlayer`, para predecirse.
 import { DAWN, DAY, DUSK, NIGHT, dayOf, hour, raidOn } from './noche.ts';
-import { ARMOR, FOOD, MAX_FOOD, POWER, TOOL_SPEED, finish, give, has, isItem, isPiece, move, pay, pieceInfo, recipes, type Bag, type Item, type Piece } from './items.ts';
+import { ARMOR, FOOD, MAX_FOOD, POWER, TOOL_SPEED, GEM_LIST, finish, give, has, isGem, isItem, isPiece, move, pay, pieceInfo, recipes, type Bag, type Gem, type GemBag, type Item, type Piece, type Sockets } from './items.ts';
 import { CELL, Land, NODES, REACH, dist, fits, rand, seenAt, spot, type Build, type Change, type LandState, type NodeKind, type Vec } from './land.ts';
 
 export { rand, type Vec };
@@ -69,8 +69,10 @@ export type Player = Vec & {
   bag: Bag; up: number[]; armor: number; food: { k: Item; t: number }[]; bed: string; calm: number;
   /** Nivel del hacha y del pico; `node`: lo que está recolectando; `wait`: segundos hasta que vuelve la energía. */
   tools: number[]; node: number; wait: number;
+  /** Gemas sueltas y engarzadas. `zap` y `wave`: momento y paso del último rayo y de la última onda. */
+  gems: GemBag; set: Sockets; zap: number; wave: number;
 };
-const KEEP = ['x', 'z', 'hp', 'w', 'kills', 'bag', 'up', 'armor', 'food', 'bed', 'tools'] as const;
+const KEEP = ['x', 'z', 'hp', 'w', 'kills', 'bag', 'up', 'armor', 'food', 'bed', 'tools', 'gems', 'set'] as const;
 /** Lo que se guarda de un jugador entre partidas. */
 export type SavedPlayer = Pick<Player, (typeof KEEP)[number]>;
 export type Kind = 'lobo' | 'satiro' | 'legionario';
@@ -82,19 +84,21 @@ export type Enemy = Vec & {
   mad: boolean; home: Vec; site: number;
   /** Viene a por la base. `prey`: la pieza que ataca ahora. */
   raid: boolean; prey: string;
+  /** Daño que le queda por arder, cuánto de cada vez y quién lo prendió; y segundos que sigue helado. */
+  burn: number; sear: number; by: number; cold: number;
 };
 export type Shot = Vec & { id: number; a: number; v: number; own: number; dmg: number; push: number; heavy: boolean; life: number };
 export type Ev = {
   id: number; tick: number;
   k: 'hit' | 'block' | 'die' | 'hurt' | 'down' | 'spawn' | 'alert' | 'chip' | 'fell' | 'got' | 'build' | 'unbuild' | 'craft' | 'eat' | 'loot' | 'bed' | 'clear'
-    | 'warn' | 'wave' | 'held' | 'dawn' | 'sleep' | 'crack' | 'break' | 'repair';
+    | 'warn' | 'wave' | 'held' | 'dawn' | 'sleep' | 'crack' | 'break' | 'repair' | 'burn' | 'zap' | 'wave2' | 'socket';
   x: number; z: number; n: number; who: string; by: number;
 };
 /** Asedio en marcha: centro de la base, de dónde vienen, oleada (0: aún no ha empezado) y segundos hasta la siguiente. */
 export type Raid = Vec & { a: number; wave: number; t: number; left: number };
 export const WAVES = 3;
 /** Botín en el suelo. Con `bag`, es el saco de quien cayó. */
-export type Drop = Vec & { id: number; k: Item | 'saco'; n: number; t: number; v: number; bag?: Bag; name?: string };
+export type Drop = Vec & { id: number; k: Item | Gem | 'saco'; n: number; t: number; v: number; bag?: Bag; name?: string };
 export type World = {
   seed: number; rng: number; tick: number; time: number; nextId: number; nextEv: number;
   players: Player[]; enemies: Enemy[]; shots: Shot[]; events: Ev[]; drops: Drop[];
@@ -137,7 +141,7 @@ export function addPlayer(w: World, id: number, name: string, saved?: SavedPlaye
   const p: Player = {
     id, name, x: Math.sin(a) * 1.5, z: Math.cos(a) * 1.5, a: Math.PI / 4, hp: MAX_HP, st: MAX_ST, w: 0, act: 'idle', t: 0,
     combo: 0, gap: 0, inv: 2, q: 0, qt: 0, dx: 0, dz: 0, mx: 0, mz: 0, vx: 0, vz: 0, go: 0, kills: 0,
-    bag: {}, up: [1, 0, 0], armor: 0, food: [], bed: '', calm: 0, tools: [0, 0], node: -1, wait: 0, ...structuredClone(saved),
+    bag: {}, up: [1, 0, 0], armor: 0, food: [], bed: '', calm: 0, tools: [0, 0], node: -1, wait: 0, gems: {}, set: [[], [], []], zap: 0, wave: 0, ...structuredClone(saved),
   };
   if (p.hp <= 0) revive(w, p); // se fue estando caído
   w.players.push(p);
@@ -346,13 +350,50 @@ export function hurtEnemy(w: World, e: Enemy, hit: { dmg: number; push: number; 
   e.vx += Math.sin(a) * push;
   e.vz += Math.cos(a) * push;
   if (e.hp <= 0) {
-    emit(w, 'die', e, a, e.k, p?.id);
-    if (p) p.kills++;
-    for (const [k, n] of LOOT[e.k]) drop(w, e, k, n);
+    slain(w, e, a, p);
   } else if (!shielded && (hit.heavy || e.k !== 'legionario')) {
     e.act = 'stun';
     e.t = hit.heavy ? -0.1 : -0.06; // hasta 0 se queda clavado: es la micropausa del impacto
   }
+  return dmg;
+}
+function slain(w: World, e: Enemy, a: number, p?: Player) {
+  emit(w, 'die', e, a, e.k, p?.id);
+  if (p) p.kills++;
+  for (const [k, n] of LOOT[e.k]) drop(w, e, k, n);
+  if (rand(w) < GEM_LUCK[e.k]) drop(w, e, pickGem(w), 1);
+}
+const GEM_LUCK: Record<Kind, number> = { lobo: 0.02, satiro: 0.04, legionario: 0.07 };
+/** Una gema al azar, entre las que menos tiene el grupo: así no salen siempre las mismas. */
+function pickGem(w: World): Gem {
+  const count = (g: Gem) => w.players.reduce((n, p) => n + (p.gems[g] ?? 0) + p.set.flat().filter((o) => o === g).length, 0) + w.drops.filter((d) => d.k === g).length;
+  const least = Math.min(...GEM_LIST.map(count)), few = GEM_LIST.filter((g) => count(g) === least);
+  return few[Math.floor(rand(w) * few.length)];
+}
+
+/** Golpe de un arma, con lo que añaden sus gemas. */
+function blow(w: World, p: Player, e: Enemy, hit: { dmg: number; push: number; heavy?: boolean }, a: number, weapon: number) {
+  const set = p.set[weapon], graze = (o: Enemy, k: number, push = 0.5) => hurtEnemy(w, o, { dmg: Math.max(1, Math.round(hit.dmg * k)), push }, o === e ? a : angleTo(e, o), p);
+  let dealt = hurtEnemy(w, e, hit, a, p);
+  if (!set.length) return;
+  if (set.includes('doble') && e.hp > 0 && rand(w) < 0.25) dealt += graze(e, 0.7);
+  if (set.includes('fuego') && e.hp > 0) {
+    const total = dealt * 0.4;
+    if (total > e.burn) { e.burn = total; e.sear = total / 6; e.by = p.id; }
+  }
+  if (set.includes('hielo')) e.cold = 2;
+  const others = (r: number) => w.enemies.filter((o) => o !== e && o.hp > 0 && dist(o, e) < r && !w.land.walled(e, o));
+  if (set.includes('rayo') && w.time >= p.zap) {
+    const near = others(5.5).sort((x, y) => dist(x, e) - dist(y, e)).slice(0, 3);
+    if (near.length) p.zap = w.time + 1;
+    for (const o of near) { emit(w, 'zap', e, 0, `${o.x.toFixed(1)}|${o.z.toFixed(1)}`, p.id); dealt += graze(o, 0.5); }
+  }
+  if (set.includes('onda') && hit.heavy && w.tick - p.wave > 12) {
+    p.wave = w.tick;
+    emit(w, 'wave2', e, 0, '', p.id);
+    for (const o of others(3.6)) dealt += graze(o, 0.45, 5);
+  }
+  if (set.includes('sangre')) p.hp = Math.min(maxHp(p), p.hp + dealt * 0.07);
 }
 
 function strike(w: World, p: Player, move: Move) {
@@ -372,7 +413,7 @@ function strike(w: World, p: Player, move: Move) {
     if (e.hp <= 0 || d > m.range + r || w.land.walled(p, e)) continue;
     const slack = Math.asin(Math.min(1, r / Math.max(d, r)));
     if (Math.abs(angleDiff(angleTo(p, e), p.a)) > m.arc / 2 + slack) continue;
-    hurtEnemy(w, e, m, d > 0.01 ? angleTo(p, e) : p.a, p);
+    blow(w, p, e, m, d > 0.01 ? angleTo(p, e) : p.a, p.w);
   }
 }
 
@@ -400,7 +441,9 @@ function stepEnemy(w: World, e: Enemy) {
     else if (e.mad && (far > LOSE || (e.site >= 0 && dist(e, e.home) > LOSE))) { e.mad = false; e.t = 0; }
     if (!e.mad) target = null;
   }
-  e.t += STEP;
+  const pace = e.cold > 0 ? 0.5 : 1; // helado, todo le cuesta el doble
+  e.cold -= STEP;
+  e.t += STEP * (e.act === 'atk' || e.act === 'stun' ? 1 : pace);
   let vx = 0, vz = 0;
 
   if (e.act === 'stun') {
@@ -465,6 +508,7 @@ function stepEnemy(w: World, e: Enemy) {
     }
   }
 
+  if (e.act !== 'atk') { vx *= pace; vz *= pace; }
   for (const o of w.enemies) {
     if (o === e) continue;
     const d = dist(e, o), min = K.r + KINDS[o.k].r + 0.25;
@@ -496,7 +540,7 @@ function stepEnemy(w: World, e: Enemy) {
 export function spawnEnemy(w: World, k: Kind, at: Vec, site = -1): Enemy {
   const e: Enemy = {
     id: w.nextId++, k, x: at.x, z: at.z, a: rand(w) * TAU, hp: KINDS[k].hp, act: 'move', t: rand(w) * 3,
-    hit: false, side: rand(w) < 0.5 ? -1 : 1, vx: 0, vz: 0, mad: false, home: { x: at.x, z: at.z }, site, raid: false, prey: '',
+    hit: false, side: rand(w) < 0.5 ? -1 : 1, vx: 0, vz: 0, mad: false, home: { x: at.x, z: at.z }, site, raid: false, prey: '', burn: 0, sear: 0, by: -1, cold: 0,
   };
   w.enemies.push(e);
   return e;
@@ -575,6 +619,7 @@ function siege(w: World) {
     emit(w, 'wave', from, r.wave);
   } else if (r.wave === WAVES && !foes.length) {
     for (const [k, n] of [['hierro', 3 + Math.min(5, day)], ['cuero', 3], ['asado', w.players.length]] as [Item, number][]) for (let left = n; left > 0; left -= 3) drop(w, r, k, Math.min(3, left));
+    for (const _ of w.players) drop(w, r, pickGem(w), 1);
     emit(w, 'held', r);
     w.raid = null;
   }
@@ -649,7 +694,8 @@ function revive(w: World, p: Player) {
 /** Lo que hace un jugador fuera del combate. */
 export type Act =
   | ['poner', Piece, string, number] | ['quitar', string] | ['hacer', string, string] | ['comer', Item]
-  | ['meter' | 'sacar', string, Item] | ['usar', string] | ['reparar', string];
+  | ['meter' | 'sacar', string, Item] | ['usar', string] | ['reparar', string]
+  | ['gema', number, number, Gem | '']; // arma, hueco y gema; vacía, la quita
 
 /** Pieza dañada a mano, y lo que cuesta dejarla como nueva: parte de su material principal. */
 export function damaged(land: Land, p: Vec): { key: string; cost: Bag } | null {
@@ -749,6 +795,7 @@ export function act(w: Pick<World, 'land'> & Partial<World>, p: Player, a: Act, 
       if (dry) return null;
       change(real, ['l', i]);
       for (const [k, n] of [['hierro', 4 + site.ring * 3], ['cuero', 2 + site.ring], ['asado', 1]] as [Item, number][]) for (let left = n; left > 0; left -= 3) drop(real, site.arca, k, Math.min(3, left));
+      for (let i = real.players.length * site.ring; i > 0; i--) drop(real, site.arca, pickGem(real), 1);
       emit(real, 'loot', site.arca, i, site.name, p.id);
     } else {
       if (land.builds.get(x)?.piece !== 'cama' || !isNear(x, p)) return 'Acércate más';
@@ -762,6 +809,19 @@ export function act(w: Pick<World, 'land'> & Partial<World>, p: Player, a: Act, 
         emit(real, 'sleep', p, 0, p.name, p.id);
       }
     }
+  } else if (kind === 'gema') {
+    const set = typeof x === 'number' ? p.set[x] : undefined;
+    if (!set || !Number.isInteger(y) || (y as number) < 0) return 'Ahora no';
+    if ((y as number) >= p.up[x as number]) return 'Mejora el arma para abrir ese hueco';
+    if (z !== '' && (!isGem(z) || !p.gems[z])) return 'No tienes esa gema';
+    if (z !== '' && set.includes(z as Gem)) return 'Esa arma ya lleva una igual';
+    if (dry) return null;
+    const old = set[y as number];
+    if (old) p.gems[old] = (p.gems[old] ?? 0) + 1;
+    while (set.length < p.up[x as number]) set.push(null);
+    set[y as number] = z === '' ? null : z as Gem;
+    if (z !== '' && !--p.gems[z as Gem]!) delete p.gems[z as Gem];
+    emit(real, 'socket', p, 0, z as string, p.id);
   } else if (kind === 'reparar') {
     const b = typeof x === 'string' ? land.builds.get(x) : undefined;
     if (b?.hp === undefined || !isNear(x as string, p)) return 'Acércate más';
@@ -794,6 +854,7 @@ function stepDrops(w: World) {
     }
     d.n = -d.n; // recogido
     if (d.bag) move(d.bag, who.bag);
+    else if (isGem(d.k)) who.gems[d.k] = (who.gems[d.k] ?? 0) - d.n;
     else give(who.bag, d.k as Item, -d.n);
     emit(w, 'got', who, -d.n, d.k, who.id);
   }
@@ -815,7 +876,15 @@ export function step(w: World, cmds: Map<number, Cmd[]>) {
     p.calm += STEP;
     p.hp = Math.min(maxHp(p), p.hp + (p.calm > 6 ? 2 * STEP : 0)); // lejos del peligro se recupera poco a poco
   }
-  for (const e of w.enemies) if (e.hp > 0) stepEnemy(w, e);
+  for (const e of w.enemies) if (e.hp > 0) {
+    stepEnemy(w, e);
+    if (e.burn <= 0 || w.tick % 30 !== e.id % 30 || e.hp <= 0) continue;
+    const n = Math.max(1, Math.round(e.sear));
+    e.burn -= e.sear;
+    e.hp -= n;
+    emit(w, 'burn', e, n, e.k);
+    if (e.hp <= 0) slain(w, e, e.a + Math.PI, w.players.find((p) => p.id === e.by));
+  }
 
   for (const s of w.shots) {
     s.x += Math.sin(s.a) * s.v * STEP;
@@ -832,7 +901,8 @@ export function step(w: World, cmds: Map<number, Cmd[]>) {
     } else {
       const e = w.enemies.find((o) => o.hp > 0 && dist(o, s) < KINDS[o.k].r + 0.3);
       if (e) {
-        hurtEnemy(w, e, s, s.a, w.players.find((p) => p.id === s.own));
+        const p = w.players.find((o) => o.id === s.own);
+        if (p) blow(w, p, e, s, s.a, 2); else hurtEnemy(w, e, s, s.a);
         s.life = 0;
       }
     }

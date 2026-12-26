@@ -65,6 +65,8 @@ const bank = {
   horn: () => { for (const [d, f] of [[0, 147], [0.55, 196]]) { tone(f, f * 0.99, 0.9, 0.22, 'sawtooth', d); tone(f / 2, f / 2, 1, 0.25, 'triangle', d); } },
   thud: () => { tone(140, 60, 0.12, 0.5, 'triangle'); hiss(700, 250, 0.1, 0.4); },
   crash: () => { hiss(900, 120, 0.6, 0.7); tone(110, 35, 0.4, 0.8); tone(260, 90, 0.12, 0.4, 'triangle', 0.1); },
+  zap: () => { hiss(5200, 1800, 0.12, 0.45, 3); tone(1900, 300, 0.1, 0.12, 'sawtooth'); },
+  gem: () => [784, 1175, 1568].forEach((f, i) => tone(f, f, 0.5, 0.13, 'sine', i * 0.08)),
   no: () => tone(170, 130, 0.14, 0.3, 'square'),
   clear: () => [392, 494, 587].forEach((f, i) => tone(f, f, 0.45, 0.2, 'triangle', i * 0.11)),
 };

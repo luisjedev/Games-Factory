@@ -47,6 +47,8 @@ El usuario duerme: no preguntar, decidir. Mirar el límite de sesión cada 5-10 
    - Gemas: fuego, hielo, rayo, sangre, doble, onda. Una ranura por nivel de arma (I=1, II=2, III=3). `p.gems` (bolsa de gemas) y `p.set[arma]`. Pestaña «Gemas» en la bolsa. Salen de arcas y de enemigos.
    - Nivel: xp por matar, recolectar, arcas y asedios. 12 talentos en 3 ramas (Marte, Minerva, Vulcano), reasignables gratis en la cama o pestaña «Talentos».
    - Arpía (vuela por encima de los muros, se lanza en picado) y Minotauro (jefe, en una arena propia o ruina de anillo 2; embestida, pisotón, hachazo; suelta gema segura y sube la dificultad de los asedios).
+   Hechas: noches y asedios, gemas (`models/gemas.py`, `artifacts/gemas.mjs`, `artifacts/noche.mjs`).
+   **Pedido del usuario (26-12, de noche), va antes que los talentos:** panel de equipamiento con casco, collar, hombreras, pecho, guantes, pantalones, botas, abalorio y dos armas (principal y secundaria); se cambia solo entre esas dos. Armas del MVP, cada una un solo hueco: espada y escudo, doble espada, espadón a dos manos, lanza, arco y bastón de mago. Con el uso habitual en los juegos: p. ej. espada y escudo ataca con el básico y con el secundario se defiende y bloquea.
 4. [ ] Fase 3: noches y asedios con aviso, piezas que se rompen y reparan; gemas; nivel y talentos; arpías y Minotauro.
 5. [ ] Fase 4: animaciones (hay armas en las que el brazo va al revés), sonido, modelos.
 6. [ ] Pulido general sin fin: rendimiento, modelos, recetas y piezas nuevas.

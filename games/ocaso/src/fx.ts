@@ -4,7 +4,7 @@ import { limp, type Actor } from './actors.ts';
 import type { Stage } from './scene.ts';
 import { moveOf, type Player } from './sim.ts';
 
-const SPARKS = 500, PUFFS = 60;
+const SPARKS = 500, PUFFS = 170;
 const TAU = Math.PI * 2;
 
 const TRAIL = {
@@ -163,6 +163,35 @@ export function createFx(stage: Stage, labels: HTMLElement) {
       sprite(px, 1.05, pz, { star: true, tint: '#fff0d0', glow: 2.2, from: 0.7 * k, to: 1.7 * k, dur: 0.12, alpha: 1 });
       sprite(px, 1.05, pz, { tint, glow: 1.1, from: 1.1 * k, to: 1.9 * k, dur: 0.18, alpha: 0.7 });
       burst(px, 1.05, pz, strong ? 16 : 9, tint, strong ? 10 : 7.5, 1, 3, dir);
+    },
+    /** Rayo quebrado entre dos puntos. */
+    bolt(x: number, z: number, x2: number, z2: number) {
+      const n = Math.ceil(Math.hypot(x2 - x, z2 - z) / 0.16);
+      let off = 0;
+      for (let i = 0; i <= n; i++) {
+        const k = i / n;
+        if (i % 3 === 0) off = (Math.random() - 0.5) * 0.7 * Math.sin(k * Math.PI);
+        sprite(x + (x2 - x) * k + off * 0.7, 1.1 + off, z + (z2 - z) * k - off * 0.7, { tint: '#ffe98a', glow: 2.4, from: 0.34, to: 0.12, dur: 0.2, alpha: 0.9 });
+      }
+      burst(x2, 1.1, z2, 8, '#fff0a0', 6, 0.8, 4);
+    },
+    /** Onda que se abre por el suelo. */
+    shock(x: number, z: number, range: number, tint: string) {
+      const m = new THREE.Mesh(ring(range, TAU), trailMaterial()), u = m.material.uniforms;
+      u.uTurns.value = 3;
+      u.uColor.value.set(tint);
+      m.position.set(x, 0.35, z);
+      m.renderOrder = 3;
+      scene.add(m);
+      trails.push({ m, t: 0, dur: 0.42 });
+      for (let i = 0; i < 14; i++) { const a = (i / 14) * TAU; burst(x + Math.sin(a), 0.4, z + Math.cos(a), 1, tint, 8, 1, 2.5, a); }
+      dustAt(x, z, 8, 1.6);
+    },
+    /** Lo que se ve de un enemigo que arde o está helado. */
+    ail(x: number, z: number, burning: boolean, cold: boolean) {
+      const dx = (Math.random() - 0.5) * 0.7, dz = (Math.random() - 0.5) * 0.7;
+      if (burning) sprite(x + dx, 0.5 + Math.random() * 0.7, z + dz, { tint: '#ff7a2a', glow: 1.6, from: 0.42, to: 0.1, dur: 0.4, alpha: 0.75, vy: 1.6 });
+      if (cold) sprite(x + dx, 0.3 + Math.random(), z + dz, { tint: '#a8e4ff', glow: 1.3, from: 0.12, to: 0.4, dur: 0.6, alpha: 0.5, vy: -0.3 });
     },
     /** Estela del golpe de un jugador, con la forma real de su alcance. */
     swing(p: Player, parent: THREE.Object3D, tint: string) {

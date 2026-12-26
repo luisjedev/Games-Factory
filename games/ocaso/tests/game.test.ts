@@ -398,6 +398,50 @@ test('con un muro pegado a la cama se reaparece dentro de casa', () => {
   assert.ok(p.z < 2 && dist(p, spot('m|3|0')) < 1.5, `${p.x} ${p.z}`);
 });
 
+// --- Gemas ---
+test('las gemas se engarzan según el nivel del arma, sin repetir, y se recuperan al quitarlas', () => {
+  const w = arena(), p = w.players[0];
+  Object.assign(p, { up: [2, 0, 1], gems: { fuego: 2, hielo: 1 } });
+  assert.equal(act(w, p, ['gema', 0, 0, 'fuego']), null);
+  assert.equal(act(w, p, ['gema', 0, 1, 'fuego']), 'Esa arma ya lleva una igual');
+  assert.equal(act(w, p, ['gema', 0, 2, 'hielo']), 'Mejora el arma para abrir ese hueco');
+  assert.equal(act(w, p, ['gema', 0, 1, 'rayo']), 'No tienes esa gema');
+  assert.equal(act(w, p, ['gema', 0, 0, 'hielo']), null); // cambia una por otra
+  assert.deepEqual([p.gems, p.set[0]], [{ fuego: 2 }, ['hielo', null]]);
+  assert.equal(act(w, p, ['gema', 0, 0, '']), null);
+  assert.deepEqual([p.gems, p.set[0]], [{ fuego: 2, hielo: 1 }, [null, null]]);
+  for (const bad of [['gema', 9, 0, 'fuego'], ['gema', 0, -1, 'fuego'], ['gema', 0, 0.5, 'fuego'], ['gema', 0, 0, 'oro']] as any[]) assert.ok(act(w, p, bad));
+});
+
+test('cada gema hace lo suyo', () => {
+  /** Vida que pierden el golpeado y su vecino con un combo entero, y el mundo después. */
+  const fight = (set: string[]) => {
+    const w = arena(), p = w.players[0];
+    Object.assign(p, { hp: 50, set: [set, [], []] });
+    const near = spawnEnemy(w, 'legionario', { x: 0, z: 1.7 }), other = spawnEnemy(w, 'legionario', { x: 0, z: 4.8 });
+    for (const e of [near, other]) Object.assign(e, { act: 'rest', t: -30, a: 0, hp: 400 }); // de espaldas y quietos
+    for (let i = 0; i < 3; i++) { run(w, STEP, { b: ATTACK }); run(w, 0.4); }
+    run(w, 3);
+    return { near: 400 - near.hp, other: 400 - other.hp, near2: near, p, w };
+  };
+  const plain = fight([]);
+  assert.equal(plain.near, 54);
+  assert.equal(plain.other, 0);
+  assert.ok(fight(['fuego']).near > 58);
+  assert.ok(fight(['rayo']).other > 5);
+  assert.ok(fight(['onda']).other > 5);
+  assert.ok(fight(['sangre']).p.hp > plain.p.hp + 3);
+  // El hielo retrasa el ataque.
+  const slow = (cold: number) => { const w = arena(), e = spawnEnemy(w, 'legionario', { x: 0, z: 9 }); Object.assign(e, { mad: true, cold }); run(w, 1.5); return e.z; };
+  assert.ok(slow(9) > slow(0) + 1);
+  // Un enemigo puede morir ardiendo.
+  const w = arena(), e = spawnEnemy(w, 'lobo', { x: 9, z: 9 });
+  Object.assign(e, { hp: 3, burn: 20, sear: 4, by: 0 });
+  run(w, 1);
+  assert.equal(w.players[0].kills, 1);
+  assert.equal(w.enemies.length, 0);
+});
+
 // --- Noches ---
 /** Una base de estacas con un cofre dentro, y el reloj al anochecer de un día con asedio. */
 function besieged() {
@@ -512,10 +556,11 @@ test('una partida guardada se reanuda igual, y un archivo malo no entra', () => 
   assert.ok(again.world.land.gone.has(3));
   assert.deepEqual(again.world.drops[0].bag, { madera: 7 });
   for (const bad of [null, 5, {}, { game: 'ocaso', v: 2 }, { ...save, seed: 'x' }, { ...save, id: '<b>' }]) assert.equal(readSave(bad), null);
-  const odd = readSave({ ...save, land: { b: [['x|1|1', 'muro', 0], ['m|0|0', 'nada', 0], ['h|0|0', 'muro', 0]], g: [[1e9, 1]] }, players: { anfitrion: { bag: { oro: 5, madera: -3 }, up: [9, 9] } } })!;
+  const odd = readSave({ ...save, land: { b: [['x|1|1', 'muro', 0], ['m|0|0', 'nada', 0], ['h|0|0', 'muro', 0]], g: [[1e9, 1]] }, players: { anfitrion: { bag: { oro: 5, madera: -3 }, up: [9, 9], gems: { fuego: 2, oro: 5 }, set: [['hielo', 'hielo', 'x', 'rayo'], 5] } } })!;
   const mended = new HostSession(odd, 'x').world;
   assert.equal(mended.land.builds.size, 1);
   assert.deepEqual([mended.players[0].bag, mended.players[0].up], [{}, [3, 3, 0]]);
+  assert.deepEqual([mended.players[0].gems, mended.players[0].set], [{ fuego: 2 }, [['hielo', null, null], [], []]]);
   assert.ok(packSave({ id: 'a', name: 'b' }, mended, {}).land.b.length === 1);
 });
 
