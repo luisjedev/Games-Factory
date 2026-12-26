@@ -355,16 +355,15 @@ function stride(a: Actor, p: Pose, dt: number, amount = 1, arms = 1) {
 
 const tip = new THREE.Vector3();
 /** Cómo se lleva cada arma cuando no se está golpeando: quieto o andando, y corriendo. */
-const near: Hold = { dir: [0.72, -0.62, 0.3], up: [-0.6, -0.75, 0] }, fast: Hold = { dir: [0.82, 0.42, 0.38], up: [0.45, -0.85, 0], at: [0.16, 1.02, 0.36], pin: 0.65 };
 const other = ({ dir, up, at, pin }: Hold): Hold => ({ dir: [dir![0], dir![1], -dir![2]], up, at: at && [at[0], at[1], -at[2]], pin });
 const SHIELD: Hold = { dir: [0.45, 0, -0.9] }, RAISED: Hold = { dir: [0.62, 0, -0.78], at: [0.2, 1.08, -0.32], pin: 0.65 };
-/** Con escudo la hoja va recta al frente, junto a la cadera: si se abre, al andar parece que la lleva a un lado. */
+/** Con una espada en cada mano o con escudo, la hoja va recta al frente, junto a la cadera: si se abre, al andar parece que la lleva a un lado. */
 const LOW: Hold = { dir: [0.8, -0.6, 0.08], up: [-0.6, -0.8, 0], at: [0.12, 0.98, 0.3], pin: 0.35 }, READY: Hold = { dir: [0.9, 0.42, -0.06], up: [0.42, -0.9, 0], at: [0.2, 1.02, 0.3], pin: 0.7 };
 const CARRY: [Holds, Holds][] = [
   [{ R: LOW, L: SHIELD }, { R: READY, L: RAISED }],
   [{ R: { at: [0.16, 1.02, 0.36], dir: [0.3, 0.95, 0.06], up: [0.95, -0.3, 0] } }, { R: { at: [0.08, 0.98, 0.36], dir: [0.93, 0.36, 0.04], up: [0.36, -0.93, 0] } }],
   [{ R: { tilt: 0 }, L: { dir: [0.95, -0.25, 0.1], up: [0.2, 0.9, 0.35] } }, { R: { tilt: 0 }, L: { at: [0.18, 1.0, -0.36], pin: 0.7, dir: [0.9, -0.4, 0.05], up: [0.4, 0.86, -0.3] } }],
-  [{ R: near, L: other(near) }, { R: fast, L: other(fast) }],
+  [{ R: LOW, L: other(LOW) }, { R: READY, L: other(READY) }],
   [{ R: { at: [0.3, 1.1, 0.22], dir: [-0.62, 0.75, 0.24], up: [-0.75, -0.6, 0] }, two: [-0.2, -0.2] }, { R: { at: [0.26, 1.16, 0.24], dir: [-0.78, 0.6, 0.16], up: [-0.6, -0.78, 0] }, two: [-0.2, -0.2] }], // al hombro
   [{ R: { at: [0.2, 1.06, 0.36], dir: [0.22, 0.97, 0.05], up: [0.97, -0.22, 0] } }, { R: { at: [0.1, 1.0, 0.38], dir: [0.8, 0.6, 0.06], up: [0.6, -0.8, 0] } }],
 ];
