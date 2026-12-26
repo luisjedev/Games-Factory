@@ -5,11 +5,11 @@
 ## Decidido (26-12-2026)
 - **El personaje va ligado a cada mundo**, no viaja: inventario, equipo y talentos cuelgan del par jugador-mundo.
 - **Supabase.** Si se pausa por una semana sin actividad, el usuario lo reactiva a mano: no montar ningún sistema para evitarlo.
+- **Partidas por persona: una en solitario y dos en cooperativo.**
 
 ## Qué quiere el usuario
 - Quitar el código de sala y el guardado en el navegador. Entrar con Google una vez y seguir dentro las siguientes.
 - Lista de amigos y lista de partidas propias.
-- Una partida en solitario por jugador (dudó entre una y dos; prefiere una) y otra en cooperativo con amigos.
 - Mundo, inventario y demás, en una base de datos.
 - Que un mundo cooperativo no dependa de quien lo creó: si nadie lo tiene abierto, cualquiera del grupo lo abre y hace de anfitrión; los demás se unen.
 - **Coste cero, también a largo plazo**: el juego es gratis y no habrá servicios de pago ni servidores de juego.
@@ -51,8 +51,7 @@ Fuentes: <https://supabase.com/pricing>, <https://docs.convex.dev/production/sta
 Buscador de grupo, mazmorras y raids con desconocidos. Sin servidor, si se va el anfitrión se cae la partida para todos; evitarlo pide migrar de anfitrión en vivo, que es complejo.
 
 ## Abierto
-1. Confirmar una sola partida en solitario y cuántas cooperativas por persona.
-2. Confirmar el autoguardado.
-3. ¿Se puede jugar sin cuenta o sin conexión? ¿Qué pasa con los mundos que ya están en `localStorage` (importarlos a la cuenta)?
-4. Cómo se añaden amigos (nombre, enlace, código) y quién puede invitar, expulsar o borrar un mundo.
-5. Medir cuánto ocupa un `Save` avanzado para saber cuántos mundos y cargas caben gratis.
+1. Confirmar el autoguardado.
+2. ¿Se puede jugar sin cuenta o sin conexión? ¿Qué pasa con los mundos que ya están en `localStorage` (importarlos a la cuenta)?
+3. Cómo se añaden amigos (nombre, enlace, código) y quién puede invitar, expulsar o borrar un mundo.
+4. Medir cuánto ocupa un `Save` avanzado para saber cuántos mundos y cargas caben gratis.
