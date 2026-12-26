@@ -13,7 +13,7 @@ import { lifeMaterial, veil, wind } from './material.ts';
 import { readSave, type Save } from './save.ts';
 import { QUALITY, createStage, type Quality } from './scene.ts';
 import { ambience, play as sound, setSound, wake, type Sound } from './sound.ts';
-import { angleDiff, angleTo, type Vec, KINDS, STEP, addPlayer, canSleep, damaged, gatherTime, hurtPlayer, maxHp, moveOf, newWorld, nodeAt, reachable, spawnEnemy, type Act, type Cmd, type Enemy, type Ev, type Kind } from './sim.ts';
+import { AID, angleDiff, angleTo, type Vec, KINDS, STEP, addPlayer, canSleep, damaged, gatherTime, hurtPlayer, maxHp, moveOf, newWorld, nodeAt, reachable, spawnEnemy, type Act, type Cmd, type Enemy, type Ev, type Kind } from './sim.ts';
 import { createTerrain } from './terrain.ts';
 import { createUi, heading8, type Prompt } from './ui.ts';
 import { DAY, dark, dayOf, raidOn } from './noche.ts';
@@ -566,6 +566,7 @@ function react(e: Ev) {
     if (view.me && Math.hypot(view.me.x - e.x, view.me.z - e.z) < 16) play('alert');
     return;
   }
+  if (e.k === 'aid') { fx.shock(e.x, e.z, 2, '#fff0c0'); ui.say(`${e.who} vuelve a estar en pie`, 3); play('clear'); return; }
   if (e.k === 'refill') { ui.title('Los muertos han vuelto', 'Las arcas de las ruinas están llenas otra vez'); play('clear'); return; }
   if (e.k === 'loot') { fx.burst(e.x, 0.8, e.z, 24, '#ffcf5a', 6, 1.1, 2.5); ui.title(e.who, 'Arca abierta'); play('clear'); return; }
   if (e.k === 'clear') { if (view.me && Math.hypot(view.me.x - e.x, view.me.z - e.z) < 30) { if (!land.looted.has(e.n)) ui.title('Ruina despejada', 'Ya puedes abrir su arca'); play('clear'); } return; }
@@ -713,6 +714,11 @@ function gatherable(): { i: number; ok: boolean; prompt: Prompt } | null {
     i, ok, prompt: ok ? { at, text: 'Recolectar', note: label, k: me.act === 'rec' ? me.t / gatherTime(k, me) : 0 }
       : { at, text: `${label}: necesitas ${tool ? 'un pico' : 'un hacha'}`, note: '', no: true },
   };
+}
+/** Un compañero caído cerca: basta con quedarse a su lado. */
+function fallen(): Prompt | null {
+  const me = view.me, p = me && me.act !== 'down' && view.players.find((o) => o.id !== me.id && o.act === 'down' && Math.hypot(o.x - me.x, o.z - me.z) < 5);
+  return p ? { at: above(p.x, p.z, 1.5), text: `Quédate junto a ${p.name} para que se levante`, note: '', k: p.aid / AID, no: true } : null;
 }
 const spotOf = (key: string) => { const c = key.startsWith('arca|') ? land.sites[Number(key.split('|')[1])].arca : spot(key); return above(c.x, c.z, 2); };
 function press(k: Press) {
@@ -889,7 +895,7 @@ function tick(now: number, render: boolean) {
     input.usable = use !== null && !ui.open; // con un panel abierto, la A es de sus botones
     const node = use ? null : gatherable();
     input.gatherable = node?.ok === true && !ui.open;
-    ui.update(view, frozen ? 0 : dt, use ? { text: use[1], note: use[2] ?? '', no: use[3], at: spotOf(use[0]) } : node?.prompt ?? null, input.device);
+    ui.update(view, frozen ? 0 : dt, fallen() ?? (use ? { text: use[1], note: use[2] ?? '', no: use[3], at: spotOf(use[0]) } : node?.prompt ?? null), input.device);
   }
   if (!menu.hidden) showHelp();
   fx.update(frozen ? 0 : dt);
@@ -1005,6 +1011,7 @@ if (testing) {
         }
       },
       place: (x: number, z: number) => { Object.assign(host().world.players[0], { x, z }); snapCamera = true; },
+      fall: (id = 0) => { const w = host().world, p = w.players.find((o) => o.id === id)!; p.inv = 0; hurtPlayer(w, p, 999, 0); },
       lair: () => { const { x, z } = land.sites[land.lair]; return { x, z }; },
       zoom: (distance = 28) => { far = distance; snapCamera = true; },
       /** Quita los enemigos y no deja que vengan más, para probar sin sobresaltos. */

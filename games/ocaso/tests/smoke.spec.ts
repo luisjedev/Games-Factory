@@ -401,6 +401,21 @@ test('dos jugadores comparten partida y el invitado se entera si el anfitrión s
   await together(host, guest, '?test&red=local');
   await playTogether(host, guest);
 
+  // El invitado cae y el anfitrión lo levanta quedándose a su lado.
+  await hook(host, 'calm');
+  const beto = (await state(host)).players.find((p: any) => p.name === 'Beto');
+  await hook(host, 'place', beto.x + 3.5, beto.z);
+  await hook(host, 'fall', beto.id);
+  await expect(guest.locator('#down')).toContainText('compañero puede levantarte');
+  await expect(host.locator('#prompt')).toContainText('Quédate junto a Beto');
+  await host.screenshot({ path: 'artifacts/ayuda.png' });
+  await guest.screenshot({ path: 'artifacts/caido.png' });
+  await hook(host, 'place', beto.x + 1.2, beto.z);
+  await expect(guest.locator('#down')).toContainText('levantando');
+  await expect(guest.locator('#down')).toBeHidden({ timeout: 5000 });
+  const up = (await state(guest)).player;
+  expect(Math.hypot(up.x - beto.x, up.z - beto.z)).toBeLessThan(1.5);
+
   // Con la pestaña del anfitrión oculta no hay dibujo, pero la partida sigue para los demás.
   await host.evaluate(() => Object.defineProperty(document, 'hidden', { value: true, configurable: true }));
   await expect.poll(async () => (await state(guest)).player.act).toBe('idle'); // que acabe el último golpe

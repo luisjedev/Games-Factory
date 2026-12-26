@@ -2,7 +2,7 @@ import { TOP_LEVEL, cleanTalents, levelOf } from '../src/talentos.ts';
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import {
-  ATTACK, DODGE, GATHER, GUARD, MAX_HP, WEAPONS, maxSt, statsFor, RESPAWN, SPECIAL, STEP, act, addPlayer, angleTo, gatherTime, hurtEnemy, hurtPlayer, canSleep, damaged, maxHp, newWorld, reachable, ruined, waveOf, spawnEnemy, step,
+  AID, ATTACK, DODGE, GATHER, GUARD, MAX_HP, WEAPONS, maxSt, statsFor, RESPAWN, SPECIAL, STEP, act, addPlayer, angleTo, gatherTime, hurtEnemy, hurtPlayer, canSleep, damaged, maxHp, newWorld, reachable, ruined, waveOf, spawnEnemy, step,
   type Cmd, type World,
 } from '../src/sim.ts';
 import { GEAR, SLOTS, bare as naked, make, wield } from '../src/equipo.ts';
@@ -378,6 +378,30 @@ test('las ruinas tienen guardianes; vencidos, se abre el arca', () => {
   run(w, 3);
   assert.ok(p.bag.hierro! >= 7);
   assert.notEqual(reachable(w.land, p), 'arca|0');
+});
+
+test('un compañero levanta al caído si se queda a su lado; solo o lejos, vuelve a su cama', () => {
+  const w = arena(), p = w.players[0], mate = addPlayer(w, 1, 'B');
+  w.wild = 1e9;
+  const fall = (x: number) => {
+    w.enemies = [];
+    Object.assign(p, { x: 8, z: 8, act: 'idle', hp: 1, inv: 0 });
+    Object.assign(mate, { x, z: 8, act: 'idle', inv: 1e9 });
+    hurtPlayer(w, p, 50, 0);
+    assert.equal(p.act, 'down');
+  };
+  fall(9.2);
+  run(w, AID + 0.2);
+  assert.equal(p.act, 'idle');
+  assert.ok(p.x > 6 && p.hp >= 40 && p.hp < 60);
+  fall(20); // cerca, pero sin acercarse: hay más tiempo para que llegue
+  run(w, RESPAWN - 1);
+  assert.equal(p.act, 'down');
+  run(w, 1.5);
+  assert.ok(p.act === 'idle' && Math.abs(p.x) < 3);
+  fall(80);
+  run(w, RESPAWN / 2 + 0.5);
+  assert.equal(p.act, 'idle');
 });
 
 test('cada cuatro días se llenan las arcas saqueadas, salvo donde hay alguien', () => {

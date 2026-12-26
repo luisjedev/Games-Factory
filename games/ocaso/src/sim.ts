@@ -24,7 +24,8 @@ const COMBO_GAP = 0.45;
 const REGEN = 13, WAIT = 0.9; // energía por segundo, y segundos sin recuperarla tras gastarla
 /** Segundos entre los golpes con que se recolecta. */
 export const SWING = 0.55, SWING_HIT = 0.55; // y en qué parte de cada uno llega el golpe
-export const RESPAWN = 6;
+/** Segundos en el suelo: con un compañero cerca, el doble, para que le dé tiempo a levantarte quedándose a tu lado `AID` segundos. */
+export const RESPAWN = 12, AID = 2.5;
 
 export type Move = {
   /** `free`: desde aquí se puede encadenar otro golpe o salir andando; `lunge`: metros de avance. */
@@ -106,6 +107,8 @@ export type Player = Vec & {
   gems: GemBag; zap: number; wave: number;
   /** Experiencia, talentos y momento en que vuelve «Último aliento». La lista tampoco se modifica en su sitio. */
   xp: number; tal: Talent[]; breath: number;
+  /** Caído: segundos que llevan ayudándolo a levantarse. */
+  aid: number;
 };
 const KEEP = ['x', 'z', 'hp', 'w', 'kills', 'bag', 'eq', 'pack', 'hand', 'food', 'bed', 'tools', 'gems', 'xp', 'tal'] as const;
 /** Lo que se guarda de un jugador entre partidas. */
@@ -127,7 +130,7 @@ export type Enemy = Vec & {
 export type Shot = Vec & { id: number; a: number; v: number; own: number; dmg: number; push: number; heavy: boolean; life: number; /** Radio en que estalla un orbe. */ orb?: number; set?: (Gem | null)[] };
 export type Ev = {
   id: number; tick: number;
-  k: 'hit' | 'block' | 'die' | 'hurt' | 'down' | 'spawn' | 'alert' | 'chip' | 'fell' | 'got' | 'build' | 'unbuild' | 'craft' | 'eat' | 'loot' | 'refill' | 'bed' | 'clear'
+  k: 'hit' | 'block' | 'die' | 'hurt' | 'down' | 'spawn' | 'alert' | 'chip' | 'fell' | 'got' | 'build' | 'unbuild' | 'craft' | 'eat' | 'loot' | 'aid' | 'refill' | 'bed' | 'clear'
     | 'warn' | 'wave' | 'held' | 'dawn' | 'sleep' | 'crack' | 'break' | 'repair' | 'bolt' | 'harvest' | 'burn' | 'zap' | 'wave2' | 'socket' | 'guard' | 'parry' | 'open' | 'blast' | 'quake' | 'equip' | 'level' | 'breath' | 'crit' | 'roar' | 'stagger' | 'won';
   x: number; z: number; n: number; who: string; by: number;
 };
@@ -208,7 +211,7 @@ export function addPlayer(w: World, id: number, name: string, saved?: SavedPlaye
   const p: Player = {
     id, name, x: Math.sin(a) * 1.5, z: Math.cos(a) * 1.5, a: Math.PI / 4, hp: MAX_HP, st: MAX_ST, w: 0, act: 'idle', t: 0,
     combo: 0, gap: 0, inv: 2, q: 0, qt: 0, dx: 0, dz: 0, mx: 0, mz: 0, vx: 0, vz: 0, go: 0, kills: 0,
-    bag: {}, eq: bare(), pack: [], hand: 0, food: [], bed: '', calm: 0, tools: [0, 0], node: -1, wait: 0, gems: {}, zap: 0, wave: 0, xp: 0, tal: [], breath: 0, ...structuredClone(saved),
+    bag: {}, eq: bare(), pack: [], hand: 0, food: [], bed: '', calm: 0, tools: [0, 0], node: -1, wait: 0, gems: {}, zap: 0, wave: 0, xp: 0, tal: [], breath: 0, aid: 0, ...structuredClone(saved),
   };
   wield(p, p.hand);
   if (p.hp <= 0) revive(w, p); // se fue estando caído
@@ -404,7 +407,8 @@ export function hurtPlayer(w: World, p: Player, dmg: number, a: number, by?: Ene
   emit(w, 'hurt', p, dmg, String(p.id));
   if (p.hp === 0) {
     p.act = 'down';
-    p.t = 0;
+    p.aid = 0;
+    p.t = w.players.some((o) => o !== p && o.act !== 'down' && dist(o, p) < 40) ? 0 : RESPAWN / 2;
     emit(w, 'down', p, 0, String(p.id));
     if (Object.keys(p.bag).length) { // lo que llevaba se queda donde ha caído
       const sack = drop(w, p, 'saco', 1);
@@ -918,6 +922,16 @@ function populate(w: World) {
   for (let n = kind === 'lobo' ? 1 + Math.floor(rand(w) * (far > 45 ? 3 : 2)) : 1; n > 0; n--) spawnEnemy(w, kind, freeSpot(w, at, 0, 2.5) ?? at);
 }
 
+/** En el suelo: un compañero que se quede quieto a su lado lo levanta ahí mismo; si no, vuelve a su cama. */
+function lying(w: World, p: Player) {
+  const mate = w.players.find((o) => o !== p && (o.act === 'idle' || o.act === 'cub') && dist(o, p) < 2);
+  p.aid = Math.max(0, p.aid + (mate ? STEP : -STEP));
+  if (p.aid >= AID) {
+    Object.assign(p, { act: 'idle', t: 0, aid: 0, hp: Math.round(maxHp(p) * 0.4), st: maxSt(p), inv: 2, mx: 0, mz: 0, vx: 0, vz: 0, q: 0, qt: 0 });
+    emit(w, 'aid', p, 0, p.name, mate!.id);
+  } else if (!mate && (p.t += STEP) > RESPAWN) revive(w, p);
+}
+
 function revive(w: World, p: Player) {
   const bed = w.land.builds.get(p.bed)?.piece === 'cama' ? spot(p.bed) : null;
   if (!bed) p.bed = '';
@@ -1230,7 +1244,7 @@ export function step(w: World, cmds: Map<number, Cmd[]>) {
 
   for (const p of w.players) {
     for (const cmd of cmds.get(p.id) ?? []) for (const m of stepPlayer(p, cmd, w.land)) if ('node' in m) gather(w, m.node, m.done, p); else strike(w, p, m);
-    if (p.act === 'down') { if ((p.t += STEP) > RESPAWN) revive(w, p); continue; }
+    if (p.act === 'down') { lying(w, p); continue; }
     for (const f of p.food) f.t -= STEP;
     p.food = p.food.filter((f) => f.t > 0);
     p.calm += STEP;

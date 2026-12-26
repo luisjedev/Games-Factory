@@ -489,7 +489,7 @@ export function createUi(icon: (name: string, custom?: THREE.BufferGeometry) => 
         });
         tools.forEach((e, i) => { e.classList.toggle('none', !me.tools[i]); text(e.lastElementChild!, ROMAN[me.tools[i]]); });
         $('#down').hidden = me.act !== 'down';
-        text($('#down small'), `Vuelves en ${Math.max(0, Math.ceil(RESPAWN - me.t))}. Tu bolsa se queda donde has caído.`);
+        text($('#down small'), me.aid > 0 ? 'Te están levantando…' : `Vuelves en ${Math.max(0, Math.ceil(RESPAWN - me.t))}. ${view.players.some((p) => p.id !== me.id && p.act !== 'down' && Math.hypot(p.x - me.x, p.z - me.z) < 40) ? 'Un compañero puede levantarte si se queda a tu lado' : 'Tu bolsa se queda donde has caído'}.`);
         const food = JSON.stringify(me.food.map((f) => [f.k, Math.ceil(f.t / 60)]));
         if (food !== foodSign) {
           foodSign = food;
