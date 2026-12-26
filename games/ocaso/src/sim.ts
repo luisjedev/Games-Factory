@@ -906,7 +906,7 @@ function populate(w: World) {
   const at = freeSpot(w, p, 20, 27), wild = w.enemies.filter((e) => e.site < 0 && !e.raid && e.k !== 'ciervo' && dist(e, p) < 40).length;
   if (!at || Math.hypot(at.x, at.z) < 26 || wild >= 3 + Math.floor(far / 40) || alive.some((o) => dist(o, at) < 18)) return;
   if (land.sites.some((o) => dist(o, at) < o.r + 6) || [...land.builds.keys()].some((k) => dist(spot(k), at) < 14)) return;
-  const k = rand(w), kind: Kind = far > 70 && k < 0.2 ? 'legionario' : far > 55 && k < 0.36 ? 'arpia' : far > 40 && k < 0.5 ? 'satiro' : far > 32 && k < 0.68 ? 'jabali' : 'lobo';
+  const k = rand(w), kind: Kind = far > 70 && k < 0.2 ? 'legionario' : far > 55 && k < 0.36 ? 'arpia' : far > 40 && k < 0.5 ? 'satiro' : far > 32 && k >= 0.5 && k < 0.7 ? 'jabali' : 'lobo';
   for (let n = kind === 'lobo' ? 1 + Math.floor(rand(w) * (far > 45 ? 3 : 2)) : 1; n > 0; n--) spawnEnemy(w, kind, freeSpot(w, at, 0, 2.5) ?? at);
 }
 
