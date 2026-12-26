@@ -343,7 +343,7 @@ function settle(a: Actor, rate: number, dt: number) {
   hold(a);
 }
 
-const tip = new THREE.Vector3();
+const tip = new THREE.Vector3(), BALL = { x: 0.2, y: 0.14, r: 0.42 };
 /** Devuelve true en el instante en que arranca un golpe, para lanzar su estela y su sonido. `tool`: con qué recolecta (2: a mano). */
 export function posePlayer(a: Actor, p: Player, dt: number, tool = 2): boolean {
   dress(a, p.eq);
@@ -362,12 +362,12 @@ export function posePlayer(a: Actor, p: Player, dt: number, tool = 2): boolean {
   if (p.act === 'roll') {
     const k = p.t / ROLL.dur;
     a.goal.set(TUCK);
-    set(a.goal, 'hipR', Math.min(1, k * 1.12) ** 0.85 * Math.PI * 2, 0, 0);
-    add(a.goal, 'hip', 0, Math.sin(k * Math.PI) * 0.16);
-    // El giro no se suaviza: al terminar la vuelta, 2π y 0 son la misma postura.
-    const roll = at(a.goal, 'hipR');
+    const roll = Math.min(1, k * 1.12) ** 0.85 * Math.PI * 2, c = Math.cos(roll), s = Math.sin(roll), low = Math.min(1, Math.sin(k * Math.PI) * 1.8);
     mixPose(a.now, a.now, a.goal, 1 - Math.exp(-dt * 40));
+    // El giro no se suaviza: al terminar la vuelta, 2π y 0 son la misma postura.
     set(a.now, 'hipR', roll, 0, 0);
+    // Rueda como una bola: gira sobre su centro (delante y encima de la cadera), que va siempre a la misma altura.
+    set(a.now, 'hip', low * (BALL.x - BALL.x * c - BALL.y * s), low * (BALL.r - BALL.y * c + BALL.x * s - a.rig.get('hips').rest.y), 0);
     applyPose(a.rig, a.now, a.right, a.left);
     hold(a);
   } else {
