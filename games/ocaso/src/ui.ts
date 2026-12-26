@@ -3,6 +3,7 @@ import { COLORS } from './actors.ts';
 import { FOOD, ITEMS, PIECE_LIST, TOOLS, pieceInfo, recipes, type Bag, type Item, type Piece, type Station } from './items.ts';
 import { SEEN, seenAt, spot, type Land } from './land.ts';
 import { WEAPONS, maxHp, maxSt, RESPAWN, type Act, type Player } from './sim.ts';
+import { focusable } from './focus.ts';
 import type { View } from './net.ts';
 import { CHART, type Terrain } from './terrain.ts';
 
@@ -17,7 +18,7 @@ function el(tag: string, cls = '', content = '') {
 }
 const ROMAN = ['', 'I', 'II', 'III'];
 /** Aviso de lo que hay a mano. `k`: progreso de lo que se hace manteniendo el botón. */
-export type Prompt = { text: string; note: string; k?: number };
+export type Prompt = { text: string; note: string; k?: number; at: { x: number; y: number } };
 export type Device = 'teclado' | 'mando';
 const KEY = {
   usar: { teclado: 'E', mando: 'A' }, obra: { teclado: 'B', mando: 'Cruceta ↑' }, comer: { teclado: 'F', mando: 'Cruceta ↓' }, bolsa: { teclado: 'Tab', mando: 'Vista' },
@@ -46,7 +47,7 @@ export function createUi(icon: (name: string) => string, pieceIcon: (p: Piece) =
     return e;
   });
   const hpBar = $('#me .hp'), stBar = $('#me .st'), party = new Map<number, HTMLElement>();
-  let bagSign = '', foodSign = '';
+  let foodSign = '';
 
   /** Fila de objetos con su cantidad; con `need`, lo que falta sale en rojo. */
   function items(bag: Bag, need?: Bag) {
@@ -62,7 +63,7 @@ export function createUi(icon: (name: string) => string, pieceIcon: (p: Piece) =
 
   // --- Mapa ---
   const mini = $<HTMLCanvasElement>('#map canvas'), big = document.createElement('canvas'), fog = document.createElement('canvas');
-  big.width = big.height = 460;
+  big.width = big.height = 620;
   fog.width = fog.height = CHART;
   let chart: HTMLCanvasElement | null = null, land: Land | null = null, seen = -1;
   function clouds() {
@@ -70,7 +71,7 @@ export function createUi(icon: (name: string) => string, pieceIcon: (p: Piece) =
     seen = land.seen.size;
     const g = fog.getContext('2d')!;
     g.globalCompositeOperation = 'source-over';
-    g.fillStyle = '#12161f';
+    g.fillStyle = '#cfb583';
     g.fillRect(0, 0, CHART, CHART);
     g.globalCompositeOperation = 'destination-out';
     for (const c of land.seen) {
@@ -86,7 +87,7 @@ export function createUi(icon: (name: string) => string, pieceIcon: (p: Piece) =
   function drawMap(c: HTMLCanvasElement, x: number, z: number, scale: number, view: View, names: boolean) {
     const g = c.getContext('2d')!, S = c.width, half = S / 2;
     g.setTransform(1, 0, 0, 1, 0, 0);
-    g.fillStyle = '#12161f';
+    g.fillStyle = '#cfb583';
     g.fillRect(0, 0, S, S);
     if (!land || !chart) return;
     g.translate(half, half);
@@ -106,13 +107,13 @@ export function createUi(icon: (name: string) => string, pieceIcon: (p: Piece) =
       g.fillStyle = color;
       g.fill();
       g.lineWidth = 1.5;
-      g.strokeStyle = '#120c08';
+      g.strokeStyle = '#3b2114';
       g.stroke();
       return [a, b] as const;
     };
     for (const [i, s] of land.sites.entries()) if (land.seen.has(seenAt(s.x, s.z))) {
       const [a, b] = mark(s.x, s.z, land.looted.has(i) ? '#8d8577' : '#ffcf5a', 5.5, 'rombo');
-      if (names) { g.font = '13px Georgia'; g.textAlign = 'center'; g.lineWidth = 3; g.strokeText(s.name, a, b - 10); g.fillStyle = '#f6ecd8'; g.fillText(s.name, a, b - 10); }
+      if (names) { g.font = '700 14px Cinzel'; g.textAlign = 'center'; g.lineWidth = 4; g.strokeStyle = '#ecdcb6'; g.strokeText(s.name, a, b - 10); g.fillStyle = '#3b2114'; g.fillText(s.name, a, b - 10); }
     }
     for (const [k, b] of land.builds) if (b.piece === 'cama') { const p = spot(k); mark(p.x, p.z, k === view.me?.bed ? '#ff8a5c' : '#c9b89a', 5, 'casa'); }
     for (const d of view.drops) if (d.k === 'saco') mark(d.x, d.z, d.name === view.me?.name ? '#ff5a44' : '#d0ae78', 5, 'punto');
@@ -123,7 +124,7 @@ export function createUi(icon: (name: string) => string, pieceIcon: (p: Piece) =
       g.rotate(Math.PI * 1.25 - p.a);
       g.beginPath(); g.moveTo(0, -7); g.lineTo(5, 5); g.lineTo(0, 2.5); g.lineTo(-5, 5); g.closePath();
       g.fillStyle = me ? '#fff' : COLORS[p.id];
-      g.strokeStyle = '#120c08';
+      g.strokeStyle = '#3b2114';
       g.lineWidth = 1.5;
       g.fill(); g.stroke();
       g.restore();
@@ -183,62 +184,114 @@ export function createUi(icon: (name: string) => string, pieceIcon: (p: Piece) =
   // --- Paneles ---
   const panel = $('#panel');
   let open: string | null = null, panelSign = '';
-  /** `bolsa`, o la clave de un taller, una hoguera o un cofre. */
+  /** `bolsa`, `mapa`, o la clave de un taller, una hoguera o un cofre. */
   function show(what: string | null) {
+    if (what && what !== open) panelSign = '';
     open = what;
-    panelSign = '';
     panel.hidden = !what;
+    $('#hud').classList.toggle('panel', Boolean(what));
     if (!what) (document.activeElement as HTMLElement | null)?.blur();
   }
-  const line = (name: string, label: string, note: string, extra: HTMLElement | null, onClick: (() => void) | null) => {
-    const b = el('button', 'row') as HTMLButtonElement, words = el('div');
-    words.append(el('b', '', label), el('small', '', note));
-    b.append(img(name), words);
-    if (extra) b.append(extra);
-    if (onClick) b.addEventListener('click', onClick); else b.disabled = true;
+  const TABS = [['bolsa', 'Bolsa'], ['mapa', 'Mapa']] as const;
+  /** Pasa a la pestaña siguiente o a la anterior. */
+  function turn(by: number) {
+    const i = TABS.findIndex(([k]) => k === open);
+    if (i >= 0) show(TABS[(i + by + TABS.length) % TABS.length][0]);
+  }
+  const button = (cls: string, label: string, click: () => void) => {
+    const b = el('button', cls, label) as HTMLButtonElement;
+    b.addEventListener('click', click);
     return b;
   };
+  /** Lo que se señala o tiene el foco se explica abajo. */
+  let detail = el('div');
+  function explain(b: HTMLElement, name: string, note: string) {
+    const tell = () => detail.replaceChildren(el('b', '', name), el('span', '', note));
+    b.addEventListener('focus', tell);
+    b.addEventListener('pointerenter', tell);
+    b.setAttribute('aria-label', `${name}. ${note}`);
+    return b;
+  }
+  const slot = (icon: string, name: string, note: string, mark: string | HTMLElement, click = () => {}) => {
+    const b = button('slot', '', click);
+    b.append(img(icon), typeof mark === 'string' ? el('b', '', mark) : mark);
+    return explain(b, name, note);
+  };
+  const row = (name: string, label: string, note: string, cost: Bag | null, bag: Bag, onClick: () => void) => {
+    const b = button('row soft', '', onClick), words = el('div');
+    words.append(el('b', '', label), el('small', '', note));
+    b.append(img(name), words);
+    if (cost) { b.append(items(bag, cost)); b.classList.toggle('poor', Object.entries(cost).some(([k, n]) => (bag[k as Item] ?? 0) < n)); }
+    else b.disabled = true;
+    return b;
+  };
+  const heading = (label: string, ...extra: HTMLElement[]) => { const h = el('h3', '', label); h.append(...extra); return h; };
+  function grid(bag: Bag, note: (k: Item) => string, click: (k: Item) => void, room: number) {
+    const g = el('div', 'grid'), keys = (Object.keys(ITEMS) as Item[]).filter((k) => bag[k]);
+    g.append(...keys.map((k) => slot(k, `${ITEMS[k]} ×${bag[k]}`, note(k), String(bag[k]), () => click(k))));
+    for (let i = keys.length; i < room; i++) g.append(el('div', 'slot free'));
+    return g;
+  }
+  const foodNote = (k: Item) => {
+    const f = FOOD[k];
+    return f ? `Pulsa para comer: +${f.hp} de vida${f.st ? ` y +${f.st} de energía` : ''} durante ${f.time / 60} min` : k === 'carne' ? 'Cruda no se come: ásala en una hoguera' : 'Material para construir y fabricar';
+  };
+
   function drawPanel(view: View) {
     const me = view.me;
     if (!open || !me || !land) return;
-    const b = land.builds.get(open);
-    if ((open !== 'bolsa' && !b) || me.act === 'down') return show(null);
-    if (open === 'bolsa') drawMap(big, 0, 0, 1.62, view, true);
-    const sign = JSON.stringify([open, me.bag, me.up, me.armor, me.tools, b?.bag, me.food.map((f) => [f.k, Math.ceil(f.t / 60)])]);
+    const key = open, b = land.builds.get(key), tab = TABS.find(([k]) => k === key);
+    if ((!tab && !b) || me.act === 'down') return show(null);
+    if (key === 'mapa') drawMap(big, 0, 0, 2.18, view, true);
+    const sign = JSON.stringify([key, me.bag, me.up, me.armor, me.tools, b?.bag, me.food.map((f) => [f.k, Math.ceil(f.t / 60)])]);
     if (sign === panelSign) return;
+    const first = panelSign === '';
     panelSign = sign;
-    const at = [...panel.querySelectorAll('button')].indexOf(document.activeElement as HTMLButtonElement);
-    const body = el('div', 'body'), head = el('h2', '', open === 'bolsa' ? 'Bolsa y mapa' : pieceInfo(b!.piece).name);
-    const list = el('div', 'list');
-    body.append(list);
-    panel.classList.toggle('wide', open === 'bolsa' || b?.piece === 'cofre');
-    const stock = (bag: Bag, note: (k: Item) => string, click: (k: Item) => (() => void) | null, empty: string) => {
-      const keys = (Object.keys(ITEMS) as Item[]).filter((k) => bag[k]);
-      return keys.length ? keys.map((k) => line(k, `${ITEMS[k]}  ×${bag[k]}`, note(k), null, click(k))) : [el('p', '', empty)];
-    };
-    const craft = (at: Station, key: string) => recipes(at, me).map((r) => line(r.icon, r.name, r.note, r.cost && items(me.bag, r.cost), r.cost ? () => act(['hacer', key, r.id]) : null));
-    if (open === 'bolsa') {
-      const byHand = craft('mano', 'mano');
-      if (byHand.length) list.append(el('h3', '', 'Hacer a mano'), ...byHand, el('h3', '', 'Llevas'));
-      const eat = (k: Item) => { const f = FOOD[k]; return f ? `Comer: +${f.hp} de vida${f.st ? ` y +${f.st} de energía` : ''}, ${f.time / 60} min` : k === 'carne' ? 'Cruda no se come: ásala en una hoguera' : 'Material'; };
-      list.append(...stock(me.bag, eat, (k) => (FOOD[k] ? () => act(['comer', k]) : null), 'No llevas nada. Lo que lleves se queda en el suelo si caes.'));
+    const was = focusable(panel).indexOf(document.activeElement as HTMLElement), scroll = panel.querySelector('.list')?.scrollTop ?? 0;
+    const head = el('header'), body = el('div', 'body'), list = el('div', 'list');
+    head.append(el('h2', '', tab ? tab[1] : pieceInfo(b!.piece).name));
+    if (tab) head.append(...TABS.map(([k, label]) => button(`tab soft${k === key ? ' on' : ''}`, label, () => show(k))));
+    const close = button('close soft', '✕', () => show(null));
+    close.setAttribute('aria-label', 'Cerrar');
+    head.append(close);
+    detail = el('div', 'detail');
+    panel.classList.toggle('wide', b?.piece === 'cofre');
+    const craft = (at: Station, from: string) => recipes(at, me).map((r) => row(r.icon, r.name, r.note, r.cost, me.bag, () => act(['hacer', from, r.id])));
+    if (key === 'mapa') {
       const map = el('div', 'chart');
       map.append(big, el('small', '', 'Rombo: ruina · Casa: cama · Punto rojo: tu saco'));
       body.append(map);
+    } else if (key === 'bolsa') {
+      const byHand = craft('mano', 'mano'), gear = el('div', 'grid');
+      if (byHand.length) list.append(heading('Hacer a mano'), ...byHand);
+      const worn = (icon: string, name: string, note: string, level: number, missing: string) => {
+        const s = slot(icon, level ? `${name} ${ROMAN[level]}` : name, level ? note : missing, el('i', '', ROMAN[level]));
+        s.classList.toggle('none', !level);
+        return s;
+      };
+      gear.append(
+        ...WEAPONS.map((w, i) => worn(['gladius', 'lanza', 'arco'][i], w.name, 'Arma. Se mejora en el taller', me.up[i], 'Se hace en el taller')),
+        ...TOOLS.map((t, i) => worn(t.id, t.name, `${t.use}. Se usa sola y se mejora en el taller`, me.tools[i], 'Se hace a mano, aquí mismo')),
+        worn('cuero', 'Coraza', `Recibes un ${me.armor === 2 ? 35 : 20} % menos de daño`, me.armor, 'Se hace en el taller con cuero y fibra'),
+      );
+      list.append(heading('Equipo'), gear, heading('Llevas'), grid(me.bag, foodNote, (k) => { if (FOOD[k]) act(['comer', k]); }, 14));
+      body.append(list);
     } else if (b!.piece === 'cofre') {
-      const key = open, mine = el('div', 'list');
-      list.prepend(el('h3', '', 'En el cofre'));
-      list.append(...stock(b!.bag!, () => 'Sacar', (k) => () => act(['sacar', key, k]), 'Vacío.'));
-      mine.append(el('h3', '', 'Tu bolsa'), ...stock(me.bag, () => 'Guardar', (k) => () => act(['meter', key, k]), 'Vacía.'));
-      body.prepend(mine);
+      const mine = el('div', 'list'), chest = b!.bag!, all = (from: Bag, ok: (k: Item) => boolean, kind: 'meter' | 'sacar') => () => {
+        for (const k of Object.keys(from) as Item[]) if (ok(k) && !act([kind, key, k])) return;
+      };
+      mine.append(heading('Tu bolsa', button('soft', 'Guardar repetidos', all(me.bag, (k) => Boolean(chest[k]), 'meter')), ), grid(me.bag, () => 'Pulsa para guardarlo en el cofre', (k) => act(['meter', key, k]), 15));
+      list.append(heading('En el cofre', button('soft', 'Sacar todo', all(chest, () => true, 'sacar'))), grid(chest, () => 'Pulsa para llevártelo', (k) => act(['sacar', key, k]), 15));
+      body.append(mine, list);
     } else {
-      list.append(...craft(b!.piece as Station, open));
+      list.append(...craft(b!.piece as Station, key));
+      body.append(list);
     }
-    const close = el('button', 'soft', 'Cerrar') as HTMLButtonElement;
-    close.addEventListener('click', () => show(null));
-    panel.replaceChildren(head, body, close);
-    const buttons = [...panel.querySelectorAll<HTMLButtonElement>('button:not(:disabled)')];
-    buttons[Math.max(0, Math.min(at, buttons.length - 1))]?.focus();
+    panel.replaceChildren(head, body);
+    if (body.querySelector('.slot')) panel.append(detail);
+    const can = focusable(panel), start = can.indexOf((body.querySelector('button:not(:disabled):not(h3 button)') ?? close) as HTMLElement);
+    can[first ? Math.max(0, start) : Math.max(0, Math.min(was, can.length - 1))]?.focus();
+    list.scrollTop = scroll;
   }
 
   /** Qué hacer ahora, deducido de lo que ya se ha hecho. */
@@ -258,7 +311,7 @@ export function createUi(icon: (name: string) => string, pieceIcon: (p: Piece) =
 
   let mapIn = 0;
   return {
-    got, say, title, show, building,
+    got, say, title, show, turn, building,
     get open() { return open; },
     setLand(next: Land) {
       if (land?.seed !== next.seed) chart = null;
@@ -284,12 +337,12 @@ export function createUi(icon: (name: string) => string, pieceIcon: (p: Piece) =
         text(hpBar.lastElementChild!, `${Math.ceil(me.hp)} / ${top}`);
         fill(stBar, me.st / maxSt(me));
         stBar.classList.toggle('low', me.st < WEAPONS[me.w].cost);
+        stBar.style.setProperty('--coste', `${(WEAPONS[me.w].cost / maxSt(me)) * 100}%`);
+        $('#hud').classList.toggle('hurt', me.act !== 'down' && me.hp < top * 0.3);
         weapons.forEach((e, i) => { e.classList.toggle('on', i === me.w); e.hidden = !me.up[i]; text(e.lastElementChild!, ROMAN[me.up[i]]); });
         tools.forEach((e, i) => { e.classList.toggle('none', !me.tools[i]); text(e.lastElementChild!, ROMAN[me.tools[i]]); });
         $('#down').hidden = me.act !== 'down';
         text($('#down small'), `Vuelves en ${Math.max(0, Math.ceil(RESPAWN - me.t))}. Tu bolsa se queda donde has caído.`);
-        const bag = JSON.stringify(me.bag);
-        if (bag !== bagSign) { bagSign = bag; $('#bag').replaceChildren(items(Object.fromEntries((Object.keys(ITEMS) as Item[]).filter((k) => me.bag[k]).map((k) => [k, me.bag[k]])))); }
         const food = JSON.stringify(me.food.map((f) => [f.k, Math.ceil(f.t / 60)]));
         if (food !== foodSign) {
           foodSign = food;
@@ -299,7 +352,9 @@ export function createUi(icon: (name: string) => string, pieceIcon: (p: Piece) =
         $('#prompt').hidden = !use;
         if (use) { text($('#prompt kbd'), KEY.usar[device]); text($('#prompt span'), use.text); text($('#prompt small'), use.note); fill($('#prompt .bar'), use.k ?? 0); }
         $('#prompt').classList.toggle('hold', use?.k !== undefined);
-        $('#prompt kbd').hidden = use?.k === undefined && use?.note === '' && use.text.includes('necesitas');
+        if (use) $('#prompt').style.transform = `translate(${use.at.x.toFixed(1)}px, ${use.at.y.toFixed(1)}px) translate(-50%, -100%)`;
+        $('#prompt').classList.toggle('no', use?.k === undefined && Boolean(use?.note));
+        $('#prompt kbd').hidden = use?.k === undefined && Boolean(use?.note);
         const i = land.sites.findIndex((s) => Math.hypot(s.x - me.x, s.z - me.z) < s.r + 1);
         if (i !== inSite) { inSite = i; if (i >= 0) title(land.sites[i].name, land.looted.has(i) ? 'Ya saqueado' : land.sites[i].ring > 1 ? 'Muy vigilado' : 'Vigilado'); }
         if ((mapIn -= dt) <= 0) { mapIn = 0.1; clouds(); drawMap(mini, me.x, me.z, 2.4, view, false); }

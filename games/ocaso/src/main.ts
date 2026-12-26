@@ -4,6 +4,7 @@ import { createFx } from './fx.ts';
 import { createBase } from './base.ts';
 import { createInput, gamepads, type Press } from './input.ts';
 import { PIECE_LIST, FOOD, pieceInfo, type Item } from './items.ts';
+import { moveFocus, type Way } from './focus.ts';
 import { Land, NODES, keyAt, spot, type NodeKind } from './land.ts';
 import { CODE_CHARS, CODE_LENGTH, cleanCode, joinRoom, openRoom, type Room } from './link.ts';
 import { EMPTY, GuestSession, HostSession, cleanName, type Session } from './net.ts';
@@ -106,7 +107,7 @@ function saveNow() {
 const since = (seconds: number) => (seconds < 3600 ? `${Math.max(1, Math.round(seconds / 60))} min` : `${Math.floor(seconds / 3600)} h ${Math.round((seconds % 3600) / 60)} min`);
 
 const HELP = {
-  teclado: [['WASD', 'moverte'], ['Ratón', 'apuntar'], ['Clic izquierdo', 'atacar: 3 clics, 3 golpes'], ['Clic derecho', 'ataque especial'], ['Espacio', 'rodar'], ['1 2 3 o rueda', 'cambiar de arma'], ['E', 'usar, o mantener para recolectar'], ['F', 'comer'], ['B', 'construir'], ['Tab', 'bolsa y mapa'], ['Esc', 'menú']],
+  teclado: [['WASD', 'moverte'], ['Ratón', 'apuntar'], ['Clic izquierdo', 'atacar: 3 clics, 3 golpes'], ['Clic derecho', 'ataque especial'], ['Espacio', 'rodar'], ['1 2 3 o rueda', 'cambiar de arma'], ['E', 'usar, o mantener para recolectar'], ['F', 'comer'], ['B', 'construir'], ['Tab y M', 'bolsa y mapa'], ['Esc', 'menú']],
   mando: [['Stick izquierdo', 'moverte'], ['Stick derecho', 'apuntar (opcional)'], ['X o RT', 'atacar: 3 pulsaciones, 3 golpes'], ['Y o LT', 'ataque especial'], ['B', 'rodar'], ['A', 'usar o rodar; mantener, recolectar'], ['LB y RB', 'cambiar de arma'], ['Cruceta ↑', 'construir'], ['Cruceta ↓', 'comer'], ['Vista', 'bolsa y mapa'], ['Menú', 'abrir el menú']],
 };
 let helpFor = '';
@@ -377,7 +378,14 @@ function toggleMenu() {
 }
 
 // Menús con mando: la cruceta o el stick mueven el foco y A pulsa. Sobre el código, arriba y abajo cambian la letra.
-let padBefore = new Set<string>();
+let padBefore = new Set<string>(), repeat = Infinity;
+const WAYS: Record<string, Way> = { ArrowUp: 'up', KeyW: 'up', ArrowDown: 'down', KeyS: 'down', ArrowLeft: 'left', KeyA: 'left', ArrowRight: 'right', KeyD: 'right' };
+addEventListener('keydown', (e) => {
+  const box = menu.hidden ? $('#panel') : menu, way = WAYS[e.code], typing = e.target instanceof HTMLInputElement;
+  if (box.hidden || !way || (typing && !/^Arrow(Up|Down)$/.test(e.code))) return;
+  e.preventDefault();
+  moveFocus(box, way);
+});
 function menuPad() {
   const pad = gamepads()[0], now = new Set<string>();
   if (pad) {
@@ -389,21 +397,26 @@ function menuPad() {
     if (on(0)) now.add('ok');
     if (on(1)) now.add('back');
     if (on(9)) now.add('menu');
+    if (on(4)) now.add('prev');
+    if (on(5)) now.add('next');
   }
   const hit = (k: string) => now.has(k) && !padBefore.has(k);
+  // Con la dirección mantenida, el foco sigue avanzando.
+  const held = (['up', 'down', 'left', 'right'] as const).find((k) => now.has(k)), time = performance.now();
+  let way: Way | undefined;
+  if (!held) repeat = Infinity;
+  else if (hit(held) || time > repeat) { way = held; repeat = time + (hit(held) ? 380 : 110); }
   const box = menu.hidden ? $('#panel') : menu;
   if (hit('menu') && session) toggleMenu();
   else if (!box.hidden) {
-    const items = [...box.querySelectorAll<HTMLElement>('button, input')].filter((el) => el.offsetParent && el !== file && !(el as HTMLButtonElement).disabled);
-    const at = items.indexOf(document.activeElement as HTMLElement);
     const editing = document.activeElement === codeInput && codeInput.value.length > 0;
     if (editing && (hit('up') || hit('down'))) {
       const v = codeInput.value, i = CODE_CHARS.indexOf(v[v.length - 1]);
       codeInput.value = v.slice(0, -1) + CODE_CHARS[(i + (hit('down') ? 1 : CODE_CHARS.length - 1)) % CODE_CHARS.length];
     } else if (document.activeElement === codeInput && hit('right') && codeInput.value.length < CODE_LENGTH) codeInput.value += 'A';
     else if (editing && hit('left')) codeInput.value = codeInput.value.slice(0, -1);
-    else if (hit('down') || hit('right')) items[(at + 1) % items.length]?.focus();
-    else if (hit('up') || hit('left')) items[(at - 1 + items.length) % items.length]?.focus();
+    else if (way) moveFocus(box, way);
+    else if (box !== menu && (hit('next') || hit('prev'))) ui.turn(hit('next') ? 1 : -1);
     else if (hit('ok')) {
       const el = document.activeElement;
       if (el === codeInput) joinForm.requestSubmit();
@@ -580,22 +593,30 @@ function handy(): [string, string] | null {
   if (key.startsWith('arca|')) return [key, 'Abrir el arca'];
   return key === me.bed ? null : [key, pieceInfo(land.builds.get(key)!.piece).use!];
 }
+/** Píxel de la pantalla de un punto del mundo, sin salirse por los bordes. */
+const aloft = new THREE.Vector3();
+function above(x: number, z: number, y: number) {
+  aloft.set(x, y, z).project(stage.camera);
+  return { x: Math.max(120, Math.min(innerWidth - 120, ((aloft.x + 1) / 2) * innerWidth)), y: Math.max(60, Math.min(innerHeight - 160, ((1 - aloft.y) / 2) * innerHeight)) };
+}
 /** Recurso que se puede sacar, o el que no por falta de herramienta. */
 function gatherable(): { i: number; ok: boolean; prompt: Prompt } | null {
   const me = view.me;
   if (!me || !['idle', 'rec'].includes(me.act) || input.mode === 'obra' || !session) return null;
   const mine = nodeAt(land, me, me.tools), i = mine >= 0 ? mine : nodeAt(land, me);
   if (i < 0) return null;
-  const { k } = land.nodes[i], { tool, label } = NODES[k], ok = mine >= 0;
+  const { k, x, z } = land.nodes[i], at = above(x, z, NODES[k].soft ? 1.5 : 2.5), { tool, label } = NODES[k], ok = mine >= 0;
   return {
-    i, ok, prompt: ok ? { text: 'Recolectar', note: label, k: me.act === 'rec' ? me.t / gatherTime(k, me.tools) : 0 }
-      : { text: `${label}: necesitas ${tool ? 'un pico' : 'un hacha'}`, note: '' },
+    i, ok, prompt: ok ? { at, text: 'Recolectar', note: label, k: me.act === 'rec' ? me.t / gatherTime(k, me.tools) : 0 }
+      : { at, text: `${label}: necesitas ${tool ? 'un pico' : 'un hacha'}`, note: ' ' },
   };
 }
+const spotOf = (key: string) => { const c = key.startsWith('arca|') ? land.sites[Number(key.split('|')[1])].arca : spot(key); return above(c.x, c.z, 2); };
 function press(k: Press) {
   const me = view.me;
   if (!me || me.act === 'down') return;
-  if (ui.open) { if (k === 'bolsa' || k === 'usar') closePanel(); return; }
+  if (k === 'mapa' && ui.open !== 'mapa') { setBuilding(false); return ui.show('mapa'); }
+  if (ui.open) { if (k === 'bolsa' || k === 'usar' || k === 'mapa') closePanel(); return; }
   if (k === 'obra') return setBuilding(input.mode !== 'obra');
   if (k === 'bolsa') { setBuilding(false); return ui.show('bolsa'); }
   if (k === 'comer') {
@@ -746,7 +767,7 @@ function tick(now: number, render: boolean) {
     input.usable = use !== null && !ui.open; // con un panel abierto, la A es de sus botones
     const node = use ? null : gatherable();
     input.gatherable = node?.ok === true && !ui.open;
-    ui.update(view, frozen ? 0 : dt, use ? { text: use[1], note: '' } : node?.prompt ?? null, input.device);
+    ui.update(view, frozen ? 0 : dt, use ? { text: use[1], note: '', at: spotOf(use[0]) } : node?.prompt ?? null, input.device);
   }
   if (!menu.hidden) showHelp();
   fx.update(frozen ? 0 : dt);

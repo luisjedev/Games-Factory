@@ -88,7 +88,7 @@ test('se tala, se construye, se fabrica y al volver sigue todo ahí', async ({ p
   await expect(page.locator('#prompt')).toContainText('necesitas un hacha');
   await hook(page, 'give', { madera: 3, piedra: 2 });
   await page.keyboard.press('Tab');
-  await page.getByRole('button', { name: /^Hacha/ }).click();
+  await page.getByRole('button', { name: /^Hacha Árboles/ }).click();
   await expect.poll(async () => (await state(page)).player.tools).toEqual([1, 0]);
   await page.keyboard.press('Tab');
   await expect(page.locator('#prompt')).toContainText('Recolectar');
@@ -124,7 +124,7 @@ test('se tala, se construye, se fabrica y al volver sigue todo ahí', async ({ p
   await page.keyboard.press('Escape');
   await expect(page.locator('#panel')).toBeHidden();
   await page.keyboard.press('Tab');
-  await expect(page.locator('#panel')).toContainText('Bolsa y mapa');
+  await expect(page.locator('#panel')).toContainText('Llevas');
   await page.keyboard.press('Tab');
   await expect(page.locator('#panel')).toBeHidden();
 
@@ -319,7 +319,7 @@ test('se maneja entero con un mando de Xbox', async ({ page }) => {
   await expect(page.locator('#panel')).toBeHidden();
   expect((await player()).act).not.toBe('roll');
   await press(8);
-  await expect(page.locator('#panel')).toContainText('Bolsa y mapa');
+  await expect(page.locator('#panel')).toContainText('Llevas');
   await press(8);
   await expect(page.locator('#panel')).toBeHidden();
   await press(13);

@@ -12,16 +12,17 @@
     <canvas></canvas>
     <div id="labels" aria-hidden="true"></div>
     <div id="hud" hidden>
-      <div id="party"></div>
-      <div id="hint" role="status"></div>
+      <div id="goal">
+        <div id="hint" role="status"></div>
+        <div id="party"></div>
+      </div>
       <div id="title2" hidden><b></b><small></small></div>
-      <div id="map"><canvas width="190" height="190"></canvas></div>
+      <div id="map"><canvas width="186" height="186"></canvas></div>
       <div id="room" hidden>Sala <b></b></div>
       <div id="toasts"></div>
-      <div id="bag"></div>
+      <div id="prompt" hidden><kbd></kbd><span></span><small></small><div class="bar"><i></i></div></div>
       <div id="center">
         <div id="say" role="status" hidden></div>
-        <div id="prompt" hidden><kbd></kbd><span></span><small></small><div class="bar"><i></i></div></div>
         <div id="build" hidden>
           <div id="why" role="status"></div>
           <div id="piece"></div>
@@ -29,9 +30,11 @@
           <div id="keys"></div>
         </div>
         <div id="me">
-          <div id="weapons"></div>
-          <div id="tools"></div>
-          <div id="food"></div>
+          <div id="gear">
+            <div id="weapons"></div>
+            <div id="food"></div>
+            <div id="tools"></div>
+          </div>
           <div class="bar hp"><i></i><span></span></div>
           <div class="bar st"><i></i></div>
         </div>
@@ -56,13 +59,15 @@
       </form>
       <button id="manage" class="soft" disabled>Mundos guardados</button>
       <div id="worlds" hidden></div>
-      <button id="mute" class="soft">Sonido: sí</button>
-      <button id="quality" class="soft"></button>
+      <div class="pair">
+        <button id="mute" class="soft">Sonido: sí</button>
+        <button id="quality" class="soft"></button>
+      </div>
       <button id="export" class="soft" hidden>Descargar copia del mundo</button>
       <button id="leave" class="soft" hidden>Salir de la partida</button>
       <input id="file" type="file" accept=".json,application/json" aria-label="Importar una copia" hidden />
-      <dl id="help"></dl>
     </div>
+    <dl id="help"></dl>
     <script type="module" src="/src/main.ts"></script>
   </body>
 </html>

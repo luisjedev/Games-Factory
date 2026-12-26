@@ -230,19 +230,20 @@ export function createStage(canvas: HTMLCanvasElement) {
     },
     /** Lugares de los que salen pavesas. */
     get fires() { return fires; },
-    /** Retrata un modelo sobre fondo oscuro, para los iconos de la interfaz. */
+    /** Retrata un modelo sobre el rojo de las casillas (--slot), para los iconos de la interfaz. */
     icon(name: string, custom?: THREE.BufferGeometry) {
       const S = 112, g = custom ?? geometry(name), box = new THREE.Box3().setFromBufferAttribute(g.attributes.position as THREE.BufferAttribute);
       const set = new THREE.Scene(), eye = new THREE.PerspectiveCamera(20, 1, 0.1, 50), ball = box.getBoundingSphere(new THREE.Sphere());
       const mesh = new THREE.Mesh(g, iconMat);
-      set.background = new THREE.Color('#171b24');
+      set.background = new THREE.Color('#63301f');
       set.environment = scene.environment;
       set.environmentIntensity = 0.7;
-      const key = new THREE.DirectionalLight('#ffd9a8', 3.2);
+      const key = new THREE.DirectionalLight('#ffe2bd', 4.6);
       key.position.set(2, 4, 3);
       set.add(mesh, key, new THREE.HemisphereLight('#9fb4e6', '#5a4636', 1.4));
       const long = box.max.x - box.min.x > 2.2 * (box.max.y - box.min.y); // armas y piezas tumbadas, en diagonal
       eye.position.copy(ball.center).add(new THREE.Vector3(long ? 0.2 : 1, long ? 0.5 : 0.75, 1).setLength(ball.radius * (long ? 5 : 5.4)));
+      if (box.max.x - box.min.x > 2) { ball.center.x += ball.radius * 0.62; eye.position.set(ball.center.x + 0.2, ball.center.y + 1, ball.center.z + 2.2); } // la lanza entera sería un hilo: solo la punta
       if (long) eye.up.set(-0.6, 1, 0);
       eye.lookAt(ball.center);
       renderer.setPixelRatio(1);
