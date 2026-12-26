@@ -86,6 +86,8 @@ Lo que falló haciendo `arrecife` (25 de diciembre de 2026), para no repetirlo. 
 | Hojas negras por una cara | `DoubleSide` invierte la normal trasera | Usar en las dos la normal de la copa |
 | Línea de puntos en el borde de una estela | `pow` de un valor interpolado algo negativo, con MSAA | `clamp` antes de `pow` |
 | Losas como cojines idénticos | Un modelo repetido con color radial | Voronoi en una geometría y detalle por píxel |
+| Interior negro de una copa al abrir un hueco para ver al jugador | Se comparaba la profundidad de cada punto: la copa alta de un árbol de detrás queda más cerca de la cámara | Comparar la base de cada instancia |
+| Un fuego tapaba el arca en algunas ruinas | Se colocaba según el camino, no según la cámara | En vista fija, colocar lo importante en ejes de pantalla |
 
 - **Las capturas sueltas no juzgan un golpe.** Sacar la secuencia con el hook `film` (congelar, avanzar N fotogramas, capturar) y verla en una hoja.
 
@@ -103,6 +105,7 @@ Medido en un M5 a 1512x860, sin límite de FPS, al empezar la partida.
 
 ## Forma de trabajar
 
+- **La A del mando pulsaba un botón y cerraba el panel a la vez** (Ocaso): el menú y el juego leían el mismo botón en el mismo fotograma. Con un panel abierto, el juego no debe ver los botones del panel.
 - **Abrir el navegador con errores de `tsc`.** El fallo ya estaba avisado, y se repitió en cada fotograma hasta llenar 143 kB de consola. Encadenar con `&&` y mostrar cada mensaje una sola vez.
 - **`@types/three` 0.188 no acepta `defines` en el constructor** de `MeshStandardMaterial`. Asignarlo después: `material.defines!.X = ''`.
 - **Mirar capturas viejas.** Si fallan los tests, `check` no llega al navegador y `artifacts/` conserva las anteriores.

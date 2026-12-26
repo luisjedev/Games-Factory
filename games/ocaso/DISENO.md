@@ -18,11 +18,19 @@ Gladius, lanza y arco. Gemas: fuego, hielo, rayo en cadena, robo de vida, golpe 
 
 ## Fases
 1. [x] Combate con formas simples y partida en línea (arena por oleadas, provisional)
-2. [ ] Mundo, recursos, construcción y guardado
+2. [x] Mundo, recursos, construcción y guardado (con sus modelos de Blender)
 3. [ ] Noches, gemas, talentos y Minotauro
 4. [ ] Modelos de Blender, luz, sonido y pulido
 
+## Hecho en la fase 2
+- Isla de 112 m de radio por semilla: plaza de partida, 7 ruinas con guardianes y un arca, bosque, playa. Los recursos vuelven a crecer.
+- 10 piezas en celdas de 2 m, sin roturas todavía: las rompen las noches de la fase 3. Taller (armas y corazas hasta III), hoguera, cofre, cama.
+- Varios mundos en `localStorage`, copia en archivo e importar. El invitado se reconoce por una clave secreta de su navegador.
+
 ## Arquitectura
-- `sim.ts`: reglas puras. El anfitrión ejecuta `step`; `stepPlayer` no toca nada fuera del jugador porque el invitado también lo ejecuta para predecirse.
+- `sim.ts`: reglas puras. El anfitrión ejecuta `step`; `stepPlayer` no toca nada fuera del jugador porque el invitado también lo ejecuta para predecirse. Lo que no es combate va por `act(w, p, acción, dry)`, que devuelve `null` o el motivo para no hacerlo.
+- `land.ts`: isla (semilla + lista de cambios), claves de celda y choques. `items.ts`: objetos, piezas y recetas. `save.ts`: valida lo que se importa.
 - `net.ts`: sesiones de anfitrión e invitado sobre un `Link` abstracto. Los mensajes pueden llegar desordenados: todo lleva número y se puede repetir.
 - `link.ts`: PeerJS, o BroadcastChannel con `?test&red=local` para las pruebas.
+- `terrain.ts`: parcelas de 16 m que se montan alrededor del jugador, mar y mapa. `base.ts`: lo construido; el tejado sale de la planta. `ui.ts`: interfaz. `scene.ts`: luz, fuegos (6 luces fijas para los más cercanos) y cámara.
+- `veil` en `material.ts` abre un hueco en lo que tapa al jugador.

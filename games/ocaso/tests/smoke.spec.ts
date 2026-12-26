@@ -15,13 +15,13 @@ function watch(page: Page) {
   return errors;
 }
 
-test('se juega con teclado y ratón, se pierde y se puede repetir', async ({ page }) => {
+test('se juega con teclado y ratón, y al caer se vuelve', async ({ page }) => {
   const errors = watch(page);
   await page.goto('/?test');
   await hook(page, 'seed', 42);
   await frames(page);
   await page.screenshot({ path: 'artifacts/menu.png' });
-  await page.getByRole('button', { name: 'Jugar' }).click();
+  await page.getByRole('button', { name: 'Jugar', exact: true }).click();
   await hook(page, 'calm');
 
   // D lleva a la derecha de la pantalla: +x y -z en el mundo.
@@ -37,6 +37,8 @@ test('se juega con teclado y ratón, se pierde y se puede repetir', async ({ pag
   await expect.poll(async () => (await state(page)).player.act).toBe('atk');
   await page.mouse.up();
   expect(Math.abs((await state(page)).player.a - (3 * Math.PI) / 4)).toBeLessThan(0.5);
+  await hook(page, 'gear', [1, 0, 1]);
+  await frames(page);
   await page.keyboard.press('Digit3');
   await expect.poll(async () => (await state(page)).player.w).toBe(2);
   await page.keyboard.press('Space');
@@ -59,11 +61,92 @@ test('se juega con teclado y ratón, se pierde y se puede repetir', async ({ pag
   await hook(page, 'setPausedForScreenshot', false);
 
   await hook(page, 'setState', 'game-over');
-  await expect(page.getByRole('heading')).toContainText('Habéis resistido 3 oleadas');
-  await page.getByRole('button', { name: 'Otra vez' }).click();
-  await expect(page.locator('#menu')).toBeHidden();
+  await expect(page.locator('#down')).toBeVisible();
+  expect((await state(page)).player.bag).toEqual({});
+  expect((await state(page)).drops.filter((d: any) => d.k === 'saco')).toHaveLength(1);
+  await expect(page.locator('#down')).toBeHidden({ timeout: 12_000 });
+  expect((await state(page)).player.act).not.toBe('down');
+  expect(errors).toEqual([]);
+});
+
+test('se tala, se construye, se fabrica y al volver sigue todo ahí', async ({ page }) => {
+  const errors = watch(page);
+  await page.goto('/?test');
+  await hook(page, 'seed', 42);
+  await page.getByLabel('Tu nombre').fill('Ana');
+  await page.getByRole('button', { name: 'Jugar', exact: true }).click();
+  await hook(page, 'calm');
+  const aim = async (x: number, z: number) => { await frames(page); const [u, v] = await hook(page, 'pixel', x, z); await page.mouse.move(u, v); };
+
+  // Un árbol cae a golpes y su madera acaba en la bolsa.
+  const tree = await hook(page, 'node', 'cipres');
+  await hook(page, 'place', tree.x + 1.1, tree.z + 1.1);
+  await aim(tree.x, tree.z);
+  await page.mouse.down();
+  await expect.poll(async () => (await state(page)).gone.includes(tree.i), { timeout: 15_000 }).toBe(true);
+  await page.mouse.up();
+  await hook(page, 'place', tree.x + 0.3, tree.z + 0.3);
+  await expect.poll(async () => (await state(page)).player.bag.madera ?? 0).toBeGreaterThan(0);
+
+  // Un taller, con el ratón.
+  await hook(page, 'setState', 'base');
+  await page.keyboard.press('KeyB');
+  await expect(page.locator('#build')).toBeVisible();
+  const before = (await state(page)).builds.length;
+  await page.keyboard.press('Digit6');
+  await aim(15, 19);
+  await page.mouse.down(); await frames(page); await page.mouse.up();
+  await expect.poll(async () => (await state(page)).builds.length).toBe(before + 1);
+  await page.mouse.click(...(await hook(page, 'pixel', 15, 19)) as [number, number], { button: 'right' });
+  await expect.poll(async () => (await state(page)).builds.length).toBe(before);
+  await page.keyboard.press('KeyB');
+  await expect(page.locator('#build')).toBeHidden();
+
+  // Fabricar en el taller.
+  await hook(page, 'place', 17, 15.4);
+  await expect(page.locator('#prompt')).toBeVisible();
+  await page.keyboard.press('KeyE');
+  await page.getByRole('button', { name: /^Lanza/ }).click();
+  await expect.poll(async () => (await state(page)).player.up[1]).toBe(1);
+  await page.screenshot({ path: 'artifacts/taller.png' });
+  await page.keyboard.press('Escape');
+  await expect(page.locator('#panel')).toBeHidden();
+  await page.keyboard.press('Tab');
+  await expect(page.locator('#panel')).toContainText('Bolsa y mapa');
+  await page.keyboard.press('Tab');
+  await expect(page.locator('#panel')).toBeHidden();
+
+  // Guardar, cerrar y volver en otra visita.
+  const saved = await state(page);
+  await page.keyboard.press('Escape');
+  await page.getByRole('button', { name: 'Guardar y salir' }).click();
+  await page.reload();
+  await expect(page.locator('#play')).toBeEnabled({ timeout: 20_000 });
+  await page.getByRole('button', { name: /^Continuar «Mundo de Ana 2»/ }).click();
   await frames(page);
-  expect(await state(page)).toMatchObject({ over: false, wave: 0 });
+  const now = await state(page);
+  expect(now.builds).toEqual(saved.builds);
+  expect(now.player.bag).toEqual(saved.player.bag);
+  expect(now.player.up).toEqual(saved.player.up);
+
+  // Los mundos se pueden copiar a un archivo, borrar e importar.
+  await page.keyboard.press('Escape');
+  await page.getByRole('button', { name: 'Guardar y salir' }).click();
+  await page.getByRole('button', { name: 'Mundos guardados' }).click();
+  await frames(page);
+  await page.screenshot({ path: 'artifacts/mundos.png' });
+  const copy = page.waitForEvent('download');
+  await page.getByRole('button', { name: /^Descargar copia/ }).click();
+  const path = await (await copy).path();
+  const worlds = await page.locator('.world').count();
+  await page.getByRole('button', { name: /^Borrar/ }).click();
+  await page.getByRole('button', { name: /Pulsa otra vez/ }).click();
+  await expect(page.locator('.world')).toHaveCount(worlds - 1);
+  await page.locator('#file').setInputFiles(path);
+  await expect(page.locator('#message')).toContainText('importado');
+  await expect(page.locator('.world')).toHaveCount(worlds);
+  await page.locator('#file').setInputFiles({ name: 'x.json', mimeType: 'application/json', buffer: Buffer.from('{"a":1}') });
+  await expect(page.locator('#message')).toContainText('no es una partida');
   expect(errors).toEqual([]);
 });
 
@@ -98,6 +181,8 @@ test('se maneja entero con un mando de Xbox', async ({ page }) => {
   expect((await player()).act).toBe('idle'); // la A del menú no hace rodar
   await button(0, false);
   await hook(page, 'calm');
+  await hook(page, 'gear', [1, 1, 0]);
+  await frames(page);
 
   const start = await player();
   await axes(0.1, 0, 0, 0); // holgura del stick en reposo
@@ -118,6 +203,39 @@ test('se maneja entero con un mando de Xbox', async ({ page }) => {
   await expect(page.locator('#menu')).toBeVisible();
   await press(1);
   await expect(page.locator('#menu')).toBeHidden();
+
+  // Construir, usar y fabricar, todo con el mando.
+  await hook(page, 'setState', 'base');
+  await press(12);
+  await expect(page.locator('#build')).toBeVisible();
+  await press(5); await press(5); await press(5); await press(5); await press(5); // antorcha
+  await expect(page.locator('#piece')).toContainText('Antorcha');
+  const count = (await state(page)).builds.length;
+  await axes(0, 1, 0, 0); await frames(page); await axes(0, 0, 0, 0); // la pieza va delante del jugador
+  await press(0);
+  await expect.poll(async () => (await state(page)).builds.length).toBe(count + 1);
+  await page.screenshot({ path: 'artifacts/obra.png' });
+  await press(3);
+  await expect.poll(async () => (await state(page)).builds.length).toBe(count);
+  await press(1);
+  await expect(page.locator('#build')).toBeHidden();
+  await hook(page, 'place', 17, 15.4);
+  await expect(page.locator('#prompt kbd')).toHaveText('A');
+  await press(0);
+  await expect(page.locator('#panel')).toContainText('Gladius II');
+  expect((await player()).act).not.toBe('roll');
+  await press(13);
+  await press(0);
+  await expect.poll(async () => (await player()).up[1]).toBe(1);
+  await press(1);
+  await expect(page.locator('#panel')).toBeHidden();
+  expect((await player()).act).not.toBe('roll');
+  await press(8);
+  await expect(page.locator('#panel')).toContainText('Bolsa y mapa');
+  await press(8);
+  await expect(page.locator('#panel')).toBeHidden();
+  await press(13);
+  await expect.poll(async () => (await player()).food.length).toBe(1);
 });
 
 /** Crea una sala en una página y entra desde otra. */
@@ -125,7 +243,7 @@ async function together(host: Page, guest: Page, search: string) {
   await host.goto(`/${search}`);
   await hook(host, 'seed', 42);
   await host.getByLabel('Tu nombre').fill('Ana');
-  await host.getByRole('button', { name: 'Crear partida en línea' }).click();
+  await host.getByRole('button', { name: 'Jugar en línea con amigos' }).click();
   await expect(host.getByRole('heading')).toHaveText('Sala abierta', { timeout: 30_000 });
   const code = await host.locator('#invite b').innerText();
   await hook(host, 'calm');
@@ -147,6 +265,17 @@ async function playTogether(host: Page, guest: Page) {
     const [a, b] = [await at(host, 'Beto'), await at(guest, 'Beto')];
     return Math.hypot(a.x - b.x, a.z - b.z);
   }).toBeLessThan(0.05);
+  // Lo que el invitado construye lo ven los dos.
+  await hook(host, 'give', { madera: 20 }, from.id);
+  await expect.poll(async () => (await state(guest)).player.bag.madera).toBe(20);
+  await guest.keyboard.press('KeyB');
+  await guest.mouse.move(700, 420);
+  await frames(guest);
+  await guest.mouse.down(); await frames(guest); await guest.mouse.up();
+  await expect.poll(async () => (await state(host)).builds.length).toBe(1);
+  await expect.poll(async () => (await state(guest)).builds.length).toBe(1);
+  await guest.keyboard.press('KeyB');
+
   const beto = await at(host, 'Beto');
   await hook(host, 'spawn', 'lobo', beto.x + 5, beto.z);
   await expect.poll(async () => (await state(guest)).enemies.length).toBe(1);
@@ -157,7 +286,7 @@ async function playTogether(host: Page, guest: Page) {
 
 async function hostLeaves(host: Page, guest: Page) {
   await host.keyboard.press('Escape');
-  await host.getByRole('button', { name: 'Salir de la partida' }).click();
+  await host.getByRole('button', { name: 'Guardar y salir' }).click();
   await expect(guest.locator('#message')).toContainText('perdido la conexión', { timeout: 12_000 });
 }
 

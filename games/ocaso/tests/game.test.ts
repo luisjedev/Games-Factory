@@ -1,20 +1,31 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import {
-  ARENA, ATTACK, DODGE, MAX_HP, SPECIAL, STEP, addPlayer, angleTo, hurtPlayer, newWorld, restart, spawnEnemy, step, waveOf,
+  ATTACK, DODGE, MAX_HP, RESPAWN, SPECIAL, STEP, act, addPlayer, angleTo, hurtPlayer, maxHp, newWorld, reachable, spawnEnemy, step,
   type Cmd, type World,
 } from '../src/sim.ts';
+import { PIECES, PIECE_LIST } from '../src/items.ts';
+import { Land, NODES, dist, keyAt, spot } from '../src/land.ts';
+import { packSave, readSave } from '../src/save.ts';
 import { GuestSession, HostSession, readCmd, type Link } from '../src/net.ts';
 
 const still: Cmd = { n: 0, x: 0, z: 0, a: 0, b: 0, w: 0, l: 0.5 };
+/** Una isla pelada y sin enemigos: solo el combate. */
+const bare = new Land(3);
+bare.nodes.forEach((_, i) => bare.gone.set(i, Infinity));
+(bare as any).grid = new Map();
 const arena = (): World => {
   const w = newWorld(3);
-  w.obstacles = [];
-  w.rest = 1e9; // sin oleadas
+  w.land = structuredCloneLand();
+  w.wild = 1e9;
   const p = addPlayer(w, 0, 'A');
-  Object.assign(p, { x: 0, z: 0, inv: 0 });
+  Object.assign(p, { x: 0, z: 0, inv: 0, up: [1, 1, 1] });
   return w;
 };
+function structuredCloneLand() {
+  const land: Land = Object.create(Land.prototype);
+  return Object.assign(land, bare, { gone: new Map(bare.gone), builds: new Map(), seen: new Set(), looted: new Set(), grid: new Map(), sites: [] });
+}
 const run = (w: World, seconds: number, cmd: Partial<Cmd> = {}) => {
   for (let i = 0; i < Math.round(seconds / STEP); i++) step(w, new Map([[0, [{ ...still, ...cmd }]]]));
 };
@@ -23,19 +34,21 @@ test('la misma semilla y las mismas órdenes dan la misma partida', () => {
   const [a, b] = [newWorld(7), newWorld(7)];
   for (const w of [a, b]) {
     addPlayer(w, 0, 'A');
-    run(w, 15, { x: 0.5, b: ATTACK });
+    run(w, 40, { x: 1, z: 0.3, b: ATTACK });
   }
-  assert.deepEqual(a, b);
-  assert.ok(a.wave >= 1);
+  const { land: la, ...ra } = a, { land: lb, ...rb } = b; // la isla lleva dentro funciones, que nunca son iguales
+  assert.deepEqual([ra, la.save()], [rb, lb.save()]);
+  assert.ok(a.enemies.length > 0);
 });
 
-test('en diagonal no se corre más y no se sale del claro', () => {
+test('en diagonal no se corre más y no se sale de la isla', () => {
   const [a, b] = [arena(), arena()];
   run(a, 0.5, { x: 1 });
   run(b, 0.5, { x: 1, z: 1 });
   assert.ok(Math.abs(a.players[0].x - Math.hypot(b.players[0].x, b.players[0].z)) < 1e-6);
-  run(a, 10, { x: 1 });
-  assert.ok(Math.hypot(a.players[0].x, a.players[0].z) <= ARENA);
+  run(a, 30, { x: 1 });
+  const p = a.players[0], shore = a.land.shore(p.x, p.z);
+  assert.ok(shore > 0.8 && shore < 3, String(shore));
 });
 
 test('el gladius da a quien tiene delante y no a quien está detrás', () => {
@@ -122,30 +135,193 @@ test('las flechas matan y cuentan la baja', () => {
 test('cada enemigo acaba hiriendo a quien no se mueve, también con obstáculos en medio', () => {
   for (const k of ['lobo', 'satiro', 'legionario'] as const) {
     const w = arena();
-    w.obstacles = [{ x: 0, z: 5, r: 0.7, kind: 'columna' }];
-    spawnEnemy(w, k, { x: 0, z: 12 });
+    (w.land as any).add({ x: 0, z: 5, r: 0.7 });
+    spawnEnemy(w, k, { x: 0, z: 9 });
     run(w, 14);
     assert.ok(w.players[0].hp < MAX_HP, k);
   }
 });
 
-test('quien cae vuelve si queda alguien en pie; si caen todos, se acaba', () => {
-  const w = arena(), b = addPlayer(w, 1, 'B');
-  b.inv = 0;
-  hurtPlayer(w, b, 999, 0);
-  assert.equal(b.act, 'down');
-  run(w, 8.5);
-  assert.equal(b.act, 'idle');
-  for (const p of w.players) { p.inv = 0; hurtPlayer(w, p, 999, 0); }
-  run(w, STEP);
-  assert.equal(w.over, true);
-  restart(w);
-  assert.deepEqual([w.over, w.wave, w.players.map((p) => p.hp)], [false, 0, [MAX_HP, MAX_HP]]);
+// --- Mundo ---
+
+test('la isla se repite con su semilla y tiene de todo', () => {
+  for (const seed of [1, 42, 999, 123456]) {
+    const a = new Land(seed), b = new Land(seed);
+    assert.deepEqual(a.nodes, b.nodes);
+    const count = (k: string) => a.nodes.filter((n) => n.k === k).length;
+    assert.ok(count('cipres') + count('olivo') > 500, `árboles ${count('cipres') + count('olivo')}`);
+    assert.ok(count('roca') > 60 && count('mata') > 100 && count('higuera') > 30 && count('veta') >= 14, JSON.stringify(Object.keys(NODES).map((k) => [k, count(k)])));
+    assert.equal(a.sites.length, 7);
+    for (const s of a.sites) assert.ok(a.shore(s.x, s.z) > 9, `ruina en el agua: ${a.shore(s.x, s.z)}`);
+    // Se llega andando de la plaza a cada ruina por su camino.
+    for (const [p, q] of a.paths) {
+      const n = 60;
+      for (let i = 0; i <= n; i++) {
+        const at = { x: p.x + ((q.x - p.x) * i) / n, z: p.z + ((q.z - p.z) * i) / n };
+        if (dist(at, p) > 6 && dist(at, q) > 6) assert.ok(a.free(at, 0.45), `camino cortado en ${seed}`);
+      }
+    }
+  }
 });
 
-test('hay más enemigos con más jugadores y más oleadas', () => {
-  assert.ok(waveOf(3, 4).length > waveOf(3, 1).length);
-  assert.ok(waveOf(6, 1).length > waveOf(1, 1).length);
+test('golpear un árbol lo tala, suelta madera y se recoge al acercarse', () => {
+  const w = newWorld(5), p = addPlayer(w, 0, 'A');
+  w.wild = 1e9;
+  const i = w.land.nodes.findIndex((n) => n.k === 'cipres'), tree = w.land.nodes[i];
+  Object.assign(p, { x: tree.x, z: tree.z + 1.3 });
+  for (let k = 0; k < 400 && !w.land.gone.has(i); k++) run(w, STEP, { b: ATTACK, a: angleTo(p, tree), l: 0 });
+  assert.ok(w.land.gone.has(i));
+  run(w, 3);
+  assert.ok((p.bag.madera ?? 0) >= 5);
+  assert.ok(!w.land.near(tree.x, tree.z).some((o) => o.node === i));
+  // Vuelve cuando no hay nadie cerca.
+  Object.assign(p, { x: 0, z: 0 });
+  w.time += NODES.cipres.back + 1;
+  if (dist(tree, p) > 27) { run(w, 1); assert.ok(!w.land.gone.has(i)); }
+});
+
+const rich = { madera: 200, piedra: 100, fibra: 100, hierro: 50, cuero: 50, carne: 5, higo: 5 };
+test('se construye en la cuadrícula, los muros paran a los enemigos y las puertas solo a ellos', () => {
+  const w = arena(), p = w.players[0];
+  assert.equal(act(w, p, ['poner', 'muro', keyAt('muro', 1, 4), 0]), 'Faltan materiales');
+  p.bag = { ...rich };
+  assert.equal(act(w, p, ['poner', 'tejado', 't|0|1', 0]), 'Necesita un muro o un tejado al lado');
+  assert.equal(act(w, p, ['poner', 'muro', 'h|0|2', 0]), null);
+  assert.equal(p.bag.madera, 197);
+  assert.equal(act(w, p, ['poner', 'muro', 'h|0|2', 0]), 'Ya hay algo ahí');
+  assert.equal(act(w, p, ['poner', 'tejado', 't|0|1', 0]), null);
+  assert.equal(act(w, p, ['poner', 'puerta', 'h|-1|2', 0]), null);
+  assert.equal(act(w, p, ['poner', 'suelo', 's|20|0', 0]), 'Demasiado lejos');
+  assert.equal(act(w, p, ['poner', 'muro', 's|0|0', 0]), 'Ahí no');
+  Object.assign(p, { x: 1, z: 2 });
+  run(w, 2, { z: 1 });
+  assert.ok(p.z < 3.5, 'el muro no para');
+  Object.assign(p, { x: -1, z: 2 });
+  run(w, 0.6, { z: 1 });
+  assert.ok(p.z > 4.5, 'la puerta no deja pasar');
+  const foe = { x: -1, z: 3 };
+  w.land.collide(Object.assign(foe, { z: 3.7 }), 0.5, false);
+  assert.ok(foe.z < 3.5);
+  // Quitar devuelve lo gastado y libera el paso.
+  const before = p.bag.madera!;
+  assert.equal(act(w, p, ['quitar', 'h|0|2']), null);
+  assert.equal(p.bag.madera, before + PIECES.muro.cost.madera);
+  assert.ok(w.land.free({ x: 1, z: 4 }, 0.4));
+});
+
+test('no se pega a través de un muro', () => {
+  const w = arena(), p = w.players[0];
+  p.bag = { ...rich };
+  act(w, p, ['poner', 'muro', 'h|0|1', 0]);
+  Object.assign(p, { x: 1, z: 1.2 });
+  const e = spawnEnemy(w, 'legionario', { x: 1, z: 2.9 });
+  run(w, 3, { b: ATTACK });
+  assert.equal(e.hp, 105);
+  assert.equal(p.hp, MAX_HP);
+});
+
+test('todas las piezas se pueden poner en un sitio despejado', () => {
+  for (const piece of PIECE_LIST) {
+    const w = arena(), p = w.players[0];
+    p.bag = { ...rich };
+    act(w, p, ['poner', 'muro', 'h|2|2', 0]);
+    assert.equal(act(w, p, ['poner', piece, piece === 'tejado' ? 't|2|2' : keyAt(piece, 5.1, 3), 1]), null, piece);
+  }
+});
+
+test('taller, cocina, cofre y comida', () => {
+  const w = arena(), p = w.players[0];
+  Object.assign(p, { bag: { ...rich }, up: [1, 0, 0] });
+  for (const [piece, key] of [['taller', 'm|1|0'], ['hoguera', 'm|0|1'], ['cofre', 'm|-2|0']] as const) assert.equal(act(w, p, ['poner', piece, key, 0]), null);
+  run(w, 0.5, { w: 1 });
+  assert.equal(p.w, 0, 'sin lanza no se empuña');
+  assert.equal(act(w, p, ['hacer', 'm|1|0', 'lanza']), null);
+  run(w, 0.1, { w: 1 });
+  assert.equal(p.w, 1);
+  assert.equal(act(w, p, ['hacer', 'm|0|1', 'lanza']), 'Ya está al máximo'); // en la cocina no hay lanzas
+  assert.equal(act(w, p, ['hacer', 'm|0|1', 'asado']), null);
+  p.hp = 50;
+  assert.equal(act(w, p, ['comer', 'asado']), null);
+  assert.deepEqual([p.hp, maxHp(p)], [80, 130]);
+  assert.equal(reachable(w.land, { x: 1, z: 1 })?.[0], 'm');
+  const wood = p.bag.madera;
+  assert.equal(act(w, p, ['meter', 'm|-2|0', 'madera']), null);
+  assert.equal(p.bag.madera, undefined);
+  assert.equal(act(w, p, ['quitar', 'm|-2|0']), 'Vacía el cofre antes');
+  assert.equal(act(w, p, ['sacar', 'm|-2|0', 'madera']), null);
+  assert.equal(p.bag.madera, wood);
+});
+
+test('al caer se suelta la bolsa, se vuelve en la cama y el saco se recupera', () => {
+  const w = arena(), p = w.players[0];
+  p.bag = { ...rich };
+  assert.equal(act(w, p, ['poner', 'cama', 'm|3|0', 0]), null);
+  Object.assign(p, { x: 5, z: 1 });
+  assert.equal(act(w, p, ['usar', 'm|3|0']), null);
+  const wood = p.bag.madera;
+  Object.assign(p, { x: -20, z: 0 });
+  hurtPlayer(w, p, 999, 0);
+  assert.equal(p.act, 'down');
+  assert.deepEqual(p.bag, {});
+  run(w, RESPAWN + 0.5);
+  assert.equal(p.act, 'idle');
+  assert.ok(dist(p, spot('m|3|0')) < 3);
+  Object.assign(p, { x: -20, z: 0 });
+  run(w, 1.5);
+  assert.equal(p.bag.madera, wood);
+});
+
+test('las ruinas tienen guardianes; vencidos, se abre el arca', () => {
+  const w = newWorld(8), p = addPlayer(w, 0, 'A'), site = w.land.sites[0];
+  w.wild = 1e9;
+  Object.assign(p, { x: site.x + 25, z: site.z, inv: 1e9 });
+  run(w, 1);
+  assert.ok(w.enemies.length >= 3);
+  Object.assign(p, { x: site.arca.x + 1.3, z: site.arca.z });
+  assert.equal(act(w, p, ['usar', 'arca|0']), 'Acaba antes con sus guardianes');
+  w.enemies = [];
+  run(w, 1);
+  assert.equal(reachable(w.land, p), 'arca|0');
+  assert.equal(act(w, p, ['usar', 'arca|0']), null);
+  run(w, 3);
+  assert.ok(p.bag.hierro! >= 7);
+  assert.notEqual(reachable(w.land, p), 'arca|0');
+});
+
+test('un enemigo tranquilo no ataca hasta que te ve, y te pierde si huyes', () => {
+  const w = arena(), p = w.players[0], e = spawnEnemy(w, 'lobo', { x: 0, z: 16 });
+  run(w, 1);
+  assert.equal(e.mad, false);
+  p.z = 8;
+  run(w, 0.2);
+  assert.equal(e.mad, true);
+  Object.assign(p, { x: 0, z: -14 });
+  e.act = 'move';
+  run(w, 0.1);
+  assert.equal(e.mad, false);
+});
+
+// --- Guardado ---
+
+test('una partida guardada se reanuda igual, y un archivo malo no entra', () => {
+  const host = new HostSession({ id: 'mundo-1', name: 'M', seed: 5 }, 'Ana'), w = host.world, p = w.players[0];
+  p.bag = { ...rich };
+  assert.equal(host.act(['poner', 'cofre', 'm|1|0', 2]), null);
+  assert.equal(host.act(['meter', 'm|1|0', 'hierro']), null);
+  w.land.apply(['t', 3]);
+  w.drops.push({ id: 900, x: 4, z: 5, k: 'saco', n: 1, t: 0, v: 0, name: 'Beto', bag: { madera: 7 } });
+  const save = readSave(JSON.parse(JSON.stringify(host.save())))!;
+  const again = new HostSession(save, 'Ana');
+  assert.deepEqual(again.world.players[0].bag, p.bag);
+  assert.deepEqual(again.world.land.builds.get('m|1|0'), { piece: 'cofre', rot: 2, bag: { hierro: 50 } });
+  assert.ok(again.world.land.gone.has(3));
+  assert.deepEqual(again.world.drops[0].bag, { madera: 7 });
+  for (const bad of [null, 5, {}, { game: 'ocaso', v: 2 }, { ...save, seed: 'x' }, { ...save, id: '<b>' }]) assert.equal(readSave(bad), null);
+  const odd = readSave({ ...save, land: { b: [['x|1|1', 'muro', 0], ['m|0|0', 'nada', 0], ['h|0|0', 'muro', 0]], g: [[1e9, 1]] }, players: { anfitrion: { bag: { oro: 5, madera: -3 }, up: [9, 9] } } })!;
+  const mended = new HostSession(odd, 'x').world;
+  assert.equal(mended.land.builds.size, 1);
+  assert.deepEqual([mended.players[0].bag, mended.players[0].up], [{}, [3, 3, 0]]);
+  assert.ok(packSave({ id: 'a', name: 'b' }, mended, {}).land.b.length === 1);
 });
 
 // --- Red ---
@@ -167,9 +343,9 @@ function wire(delay: () => number) {
 }
 function pair(delay: () => number) {
   const { a, b, tick } = wire(delay);
-  const host = new HostSession(5, 'Ana'), guest = new GuestSession(b, '  Beto   el  Largo de más ');
+  const host = new HostSession({ id: 'mundo-1', name: 'M', seed: 5 }, 'Ana'), guest = new GuestSession(b, '  Beto   el  Largo de más ', 'clave-de-beto');
   host.accept(a);
-  host.world.rest = 1e9;
+  host.world.wild = 1e9;
   const go = (steps: number, g: Partial<Cmd> = {}) => {
     for (let i = 0; i < steps; i++) { host.step(still); guest.step({ ...still, ...g }); tick(); }
   };
@@ -205,7 +381,7 @@ test('el invitado ve enemigos y sus golpes cuentan', () => {
 });
 
 test('caben cuatro, al irse uno queda sitio y otra versión no entra', () => {
-  const host = new HostSession(1, 'A');
+  const host = new HostSession({ id: 'mundo-1', name: 'M', seed: 1 }, 'A');
   const join = (v?: number) => {
     const { a, b, tick } = wire(() => 0);
     const guest = new GuestSession(b, 'x');
@@ -239,4 +415,38 @@ test('quien deja de dar señales sale de la partida', () => {
 test('las órdenes inválidas de la red se descartan y las exageradas se recortan', () => {
   for (const bad of [null, 'x', [1, 2], [1, NaN, 0, 0, 0, 0, 0], [1, 0, 0, 0, 0, 7, 0], [1, 0, 0, 0, 0, 0.5, 0], [1, null, 0, 0, 0, 0, 0]]) assert.equal(readCmd(bad), null);
   assert.deepEqual(readCmd([1, 50, -50, 1, 255, 2, 9]), { n: 1, x: 1, z: -1, a: 1, b: 7, w: 2, l: 1 });
+});
+
+test('el invitado construye, ve lo de los demás y al volver conserva lo suyo', () => {
+  let i = 0;
+  const { host, guest, go } = pair(() => 3 + ((i++ * 5) % 7));
+  go(60);
+  const beto = () => host.world.players[1];
+  beto().bag = { ...rich };
+  go(20);
+  const at = spot(keyAt('suelo', beto().x, beto().z));
+  assert.equal(guest.act(['poner', 'suelo', `s|${at.i}|${at.j}`, 0]), null);
+  assert.equal(guest.act(['poner', 'suelo', 's|40|0', 0]), 'Demasiado lejos');
+  host.world.players[0].bag = { ...rich };
+  for (let k = 0; k < 6; k++) host.act(['poner', 'antorcha', `m|${k - 3}|-3`, 0]);
+  go(40);
+  assert.deepEqual([...guest.land.builds.keys()].sort(), [...host.land.builds.keys()].sort());
+  assert.ok(guest.land.builds.size >= 5);
+  const wood = beto().bag.madera;
+  guest.close();
+  host.guests[0].link.onClose();
+  // Entra otra vez con la misma clave, con la isla ya cambiada.
+  const { a, b, tick } = wire(() => 2), back = new GuestSession(b, 'Beto', 'clave-de-beto');
+  host.accept(a);
+  for (let k = 0; k < 30; k++) { host.step(still); back.step(still); tick(); }
+  assert.equal(host.world.players[1].bag.madera, wood);
+  assert.deepEqual([...back.land.builds.keys()].sort(), [...host.land.builds.keys()].sort());
+});
+
+test('las acciones que manda la red se comprueban', () => {
+  const w = arena(), p = w.players[0];
+  p.bag = { ...rich };
+  for (const bad of [null, 5, [], ['poner'], ['poner', 'muro', 'h|999|0', 0], ['poner', 'constructor', 'm|0|0', 0], ['meter', 'm|0|0', '__proto__'], ['usar', 'arca|99'], ['usar', 7], ['hacer', 'x', 'y'], ['comer', 'toString']])
+    assert.equal(typeof act(w, p, bad as any), 'string', JSON.stringify(bad));
+  assert.deepEqual(p.bag, rich);
 });

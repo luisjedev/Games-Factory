@@ -15,30 +15,53 @@ export const bump = (fn: string, at: string, amount: string) => `{
     normal = normalize(abs(det) * normal - sign(det) * (hx * r1 + hy * r2) * ${amount});
   }`;
 
+/** Abre un hueco en lo que queda entre la cámara y el jugador: copas, muros y columnas. `uHero`, en ejes de la cámara. */
+export const veil = { uHero: { value: new THREE.Vector3(0, 0, -28) }, uVeil: { value: 0 } };
+// Se compara la base de cada pieza, no cada punto: si no, a un árbol que está detrás se le abriría la copa y se le vería el interior.
+const NEAR = `#ifdef USE_INSTANCING
+  vNear = -(modelViewMatrix * vec4(instanceMatrix[3].xyz + vec3(0.0, 1.0, 0.0), 1.0)).z;
+#else
+  vNear = -mvPosition.z;
+#endif`;
+const VEIL = (height: string) => `
+  if (uVeil > 0.0 && ${height} > 0.9) {
+    float far = -uHero.z;
+    vec2 off = -vViewPosition.xy / vViewPosition.z * far - uHero.xy;
+    float open = smoothstep(2.7, 1.5, length(off * vec2(1.0, off.y > 0.0 ? 0.5 : 0.85))) * smoothstep(0.15, 0.7, far - vNear) * uVeil;
+    if (open > fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715)))) * 0.98 + 0.01) discard;
+  }`;
+
 export type LifeUniforms = { uTint: { value: THREE.Color }; uFlash: { value: number }; uFade: { value: number } };
 const RIM = new THREE.Color('#ffb27a');
 
-/** Personajes y armas; con `stone`, grano y poros de piedra por píxel. */
-export function lifeMaterial(tint = '#ffffff', rim = 0.42, stone = false): THREE.MeshStandardMaterial & { u: LifeUniforms } {
+/** Personajes y armas; `piedra` añade grano y poros por píxel. La piedra y la madera se abren para dejar ver al jugador. */
+export function lifeMaterial(tint = '#ffffff', rim = 0.42, kind: 'vida' | 'piedra' | 'madera' = 'vida'): THREE.MeshStandardMaterial & { u: LifeUniforms } {
   const u: LifeUniforms = { uTint: { value: new THREE.Color(tint) }, uFlash: { value: 0 }, uFade: { value: 0 } };
   const m = new THREE.MeshStandardMaterial({ vertexColors: true, side: THREE.DoubleSide });
   m.onBeforeCompile = (s) => {
-    Object.assign(s.uniforms, u, { uRim: { value: RIM }, uRimPower: { value: rim } });
+    Object.assign(s.uniforms, u, veil, { uRim: { value: RIM }, uRimPower: { value: rim } });
     s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nvarying vec2 vData;')
       .replace('#include <begin_vertex>', `#include <begin_vertex>
         vData = vec2(uv.x, 1.0 - uv.y); // glTF guarda la V al revés que Blender
-        #ifdef STONE
+        #ifdef STATIC
           vec4 sp = vec4(transformed, 1.0);
           #ifdef USE_INSTANCING
             sp = instanceMatrix * sp;
           #endif
           vStone = (modelMatrix * sp).xyz;
         #endif`)
-      .replace('#include <common>', '#include <common>\n#ifdef STONE\nvarying vec3 vStone;\n#endif');
+      .replace('#include <common>', '#include <common>\n#ifdef STATIC\nvarying vec3 vStone; varying float vNear;\n#endif')
+      .replace('#include <project_vertex>', `#include <project_vertex>
+        #ifdef STATIC
+          ${NEAR}
+        #endif`);
     s.fragmentShader = s.fragmentShader.replace('#include <common>', `#include <common>
       varying vec2 vData; uniform vec3 uTint, uRim; uniform float uFlash, uFade, uRimPower;
+      #ifdef STATIC
+        varying vec3 vStone; varying float vNear; uniform vec3 uHero; uniform float uVeil;
+      #endif
       #ifdef STONE
-        varying vec3 vStone; ${NOISE}
+        ${NOISE}
         float pores(vec3 p){ return noise(p * 8.0) * 0.6 + smoothstep(0.75, 0.45, noise(p * 17.0 + 7.0)) * 0.45; }
       #endif`)
       .replace('#include <normal_fragment_maps>', `
@@ -46,6 +69,9 @@ export function lifeMaterial(tint = '#ffffff', rim = 0.42, stone = false): THREE
           ${bump('pores', 'vStone', '0.02')}
         #endif`)
       .replace('#include <color_fragment>', `#include <color_fragment>
+        #ifdef STATIC
+          ${VEIL('vStone.y')}
+        #endif
         diffuseColor.rgb = max(diffuseColor.rgb, 0.0) * mix(vec3(1.0), uTint, clamp(vData.y, 0.0, 1.0));
         #ifdef STONE
           float st = noise(vStone * 3.1) * 0.55 + noise(vStone * 13.0) * 0.45;
@@ -59,19 +85,22 @@ export function lifeMaterial(tint = '#ffffff', rim = 0.42, stone = false): THREE
         float rim = pow(1.0 - clamp(dot(normal, normalize(vViewPosition)), 0.0, 1.0), 3.0);
         totalEmissiveRadiance += uRim * rim * uRimPower + vec3(1.0, 0.5, 0.22) * uFlash * (0.14 + rim);`);
   };
-  if (stone) m.defines = { ...m.defines, STONE: '' };
-  m.customProgramCacheKey = () => (stone ? 'piedra' : 'vida');
+  if (kind !== 'vida') m.defines = { ...m.defines, STATIC: '' };
+  if (kind === 'piedra') m.defines = { ...m.defines, STONE: '' };
+  m.customProgramCacheKey = () => kind;
   return Object.assign(m, { u });
 }
 
+/** Celdas con suelo construido: ahí no asoma la hierba. Una casilla por píxel, de la -64 a la 63. */
+export const floors = new THREE.DataTexture(new Uint8Array(128 * 128), 128, 128, THREE.RedFormat);
 /** Compartido por todas las plantas: el tiempo y los personajes que apartan la hierba. */
-export const wind = { uTime: { value: 0 }, uPush: { value: Array.from({ length: 4 }, () => new THREE.Vector3(999, 0, 0)) } };
+export const wind = { uFloors: { value: floors }, uTime: { value: 0 }, uPush: { value: Array.from({ length: 4 }, () => new THREE.Vector3(999, 0, 0)) } };
 
 export function leafMaterial(bend = 0): THREE.MeshStandardMaterial {
   const m = new THREE.MeshStandardMaterial({ vertexColors: true, side: THREE.DoubleSide, roughness: 0.9 });
   m.onBeforeCompile = (s) => {
-    Object.assign(s.uniforms, wind, { uBend: { value: bend } });
-    s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nuniform float uTime, uBend; uniform vec3 uPush[4];')
+    Object.assign(s.uniforms, wind, veil, { uBend: { value: bend } });
+    s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nuniform float uTime, uBend; uniform vec3 uPush[4]; uniform sampler2D uFloors; varying float vHigh, vNear;')
       .replace('#include <project_vertex>', `
         vec4 mvPosition = vec4(transformed, 1.0);
         #ifdef USE_INSTANCING
@@ -80,6 +109,10 @@ export function leafMaterial(bend = 0): THREE.MeshStandardMaterial {
         float sway = 1.0 - uv.y; // glTF guarda la V al revés que Blender
         float gust = sin(uTime * 1.1 + mvPosition.x * 0.22 + mvPosition.z * 0.17) * 0.5 + 0.5;
         mvPosition.xz += sway * (0.03 + 0.09 * gust) * vec2(sin(uTime * 2.6 + mvPosition.x * 1.7 + mvPosition.y), cos(uTime * 2.1 + mvPosition.z * 1.9) * 0.6 + 0.5);
+        vHigh = mvPosition.y;
+        #ifdef USE_INSTANCING
+          if (uBend > 0.0 && texelFetch(uFloors, ivec2(floor(instanceMatrix[3].xz / 2.0)) + 64, 0).r > 0.5) mvPosition.y -= 5.0;
+        #endif
         if (uBend > 0.0) for (int i = 0; i < 4; i++) {
           vec2 d = mvPosition.xz - uPush[i].xz;
           float k = uBend * sway * smoothstep(0.95, 0.1, length(d));
@@ -87,11 +120,14 @@ export function leafMaterial(bend = 0): THREE.MeshStandardMaterial {
           mvPosition.y -= k * 0.16;
         }
         mvPosition = modelViewMatrix * mvPosition;
-        gl_Position = projectionMatrix * mvPosition;`);
+        gl_Position = projectionMatrix * mvPosition;
+        ${NEAR}`);
+    if (!bend) s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\nvarying float vHigh, vNear; uniform vec3 uHero; uniform float uVeil;')
+      .replace('#include <color_fragment>', `#include <color_fragment>${VEIL('vHigh')}`);
     // Las dos caras de la hoja usan la normal de la copa: sin esto, la mitad saldría negra.
     s.fragmentShader = s.fragmentShader.replace('#include <normal_fragment_begin>',
       THREE.ShaderChunk.normal_fragment_begin.replace(/gl_FrontFacing \? 1\.0 : ?- ?1\.0/, '1.0'));
   };
-  m.customProgramCacheKey = () => 'hoja';
+  m.customProgramCacheKey = () => (bend ? 'hierba' : 'hoja');
   return m;
 }

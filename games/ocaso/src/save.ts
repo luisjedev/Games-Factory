@@ -1,0 +1,43 @@
+// Formato de una partida guardada. Un archivo importado no es de fiar: `readSave` solo deja pasar lo que entiende.
+import { FOOD, MAX_FOOD, MAX_LEVEL, isItem, type Bag } from './items.ts';
+import { COAST, cleanBag, type LandState } from './land.ts';
+import type { SavedPlayer, World } from './sim.ts';
+
+export type Save = {
+  game: 'ocaso'; v: 1; id: string; name: string; date: number; seed: number; time: number;
+  land: LandState; clear: [number, number][]; sacks: { x: number; z: number; name: string; bag: Bag }[];
+  players: Record<string, SavedPlayer>;
+};
+
+export function packSave(info: Pick<Save, 'id' | 'name'>, w: World, players: Record<string, SavedPlayer>): Save {
+  return {
+    game: 'ocaso', v: 1, ...info, date: Date.now(), seed: w.seed, time: Math.round(w.time), land: w.land.save(), clear: [...w.clear],
+    sacks: w.drops.filter((d) => d.k === 'saco').map((d) => ({ x: d.x, z: d.z, name: d.name ?? '', bag: d.bag ?? {} })), players,
+  };
+}
+
+const num = (v: unknown, min: number, max: number, or = min) => (typeof v === 'number' && Number.isFinite(v) ? Math.max(min, Math.min(max, v)) : or);
+const int = (v: unknown, min: number, max: number, or = min) => Math.round(num(v, min, max, or));
+const text = (v: unknown, max: number) => (typeof v === 'string' ? v.slice(0, max) : '');
+const list = (v: unknown): any[] => (Array.isArray(v) ? v : []);
+
+function readPlayer(p: any): SavedPlayer {
+  return {
+    x: num(p?.x, -COAST, COAST, 0), z: num(p?.z, -COAST, COAST, 0), hp: num(p?.hp, 0, 300, 100), w: int(p?.w, 0, 2), kills: int(p?.kills, 0, 1e9),
+    bag: cleanBag(p?.bag), up: [1, 0, 0].map((least, i) => int(p?.up?.[i], least, MAX_LEVEL)), armor: int(p?.armor, 0, 2), bed: text(p?.bed, 12),
+    food: list(p?.food).filter((f) => isItem(f?.k) && FOOD[f.k as keyof typeof FOOD]).slice(0, MAX_FOOD).map((f) => ({ k: f.k, t: num(f.t, 0, 3600) })),
+  };
+}
+
+/** Devuelve la partida limpia, o null si eso no es una partida de Ocaso. */
+export function readSave(raw: unknown): Save | null {
+  const s = raw as any;
+  if (!s || s.game !== 'ocaso' || s.v !== 1 || !Number.isInteger(s.seed) || typeof s.id !== 'string' || !/^[\w-]{4,40}$/.test(s.id)) return null;
+  return {
+    game: 'ocaso', v: 1, id: s.id, name: text(s.name, 30) || 'Mundo', date: num(s.date, 0, 1e14), seed: s.seed | 0, time: num(s.time, 0, 1e9),
+    land: { g: list(s.land?.g), b: list(s.land?.b), l: list(s.land?.l), e: list(s.land?.e) }, // `Land` descarta lo que no encaja
+    clear: list(s.clear).filter((c) => Number.isInteger(c?.[0]) && Number.isFinite(c?.[1])).map((c) => [c[0], c[1]]),
+    sacks: list(s.sacks).slice(0, 200).map((d) => ({ x: num(d?.x, -COAST, COAST, 0), z: num(d?.z, -COAST, COAST, 0), name: text(d?.name, 14), bag: cleanBag(d?.bag) })),
+    players: Object.fromEntries(Object.entries(s.players ?? {}).slice(0, 100).filter(([k]) => /^[a-z0-9-]{8,40}$/.test(k)).map(([k, p]) => [k, readPlayer(p)])),
+  };
+}

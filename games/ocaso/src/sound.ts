@@ -54,7 +54,15 @@ const bank = {
   die: () => { tone(240, 45, 0.32, 0.45, 'sawtooth'); hiss(800, 150, 0.3, 0.5); },
   hurt: () => { tone(150, 55, 0.22, 0.7, 'triangle'); hiss(600, 200, 0.16, 0.6); },
   roll: () => hiss(500, 1100, 0.2, 0.25),
-  wave: () => { tone(110, 108, 1.3, 0.35, 'sawtooth'); tone(165, 163, 1.3, 0.25, 'sawtooth', 0.12); },
+  chop: () => { tone(210, 90, 0.08, 0.55, 'triangle'); hiss(1300, 500, 0.07, 0.6, 2); },
+  pick: () => { tone(1700, 1300, 0.07, 0.14, 'square'); hiss(3400, 1500, 0.09, 0.5, 2); },
+  fell: () => { hiss(500, 160, 0.9, 0.5); tone(90, 34, 0.35, 0.9, 'sine', 0.85); },
+  got: () => { tone(620, 930, 0.07, 0.13, 'triangle'); tone(930, 1240, 0.09, 0.1, 'triangle', 0.05); },
+  build: () => { tone(170, 80, 0.1, 0.6, 'triangle'); hiss(900, 300, 0.08, 0.5); tone(230, 110, 0.08, 0.4, 'triangle', 0.09); },
+  craft: () => [0, 0.16, 0.32].forEach((d, i) => { tone(980 + i * 130, 900 + i * 130, 0.22, 0.13, 'square', d); tone(2400, 2300, 0.12, 0.06, 'sine', d); }),
+  eat: () => [0, 0.13, 0.26].forEach((d) => tone(330, 160, 0.07, 0.3, 'triangle', d)),
+  alert: () => { tone(320, 480, 0.16, 0.16, 'sawtooth'); tone(480, 430, 0.2, 0.12, 'sawtooth', 0.14); },
+  no: () => tone(170, 130, 0.14, 0.3, 'square'),
   clear: () => [392, 494, 587].forEach((f, i) => tone(f, f, 0.45, 0.2, 'triangle', i * 0.11)),
 };
 export function play(name: keyof typeof bank) {

@@ -140,7 +140,7 @@ function arm(a: Actor, w: number) {
 export function createPlayer(id: number): Actor {
   const a = shell('heroe', COLORS[id], ghosts[id]);
   const ring = new THREE.Mesh(flat(new THREE.RingGeometry(0.5, 0.57, 40)), new THREE.MeshBasicMaterial({ color: COLORS[id], transparent: true, opacity: 0.7, depthWrite: false }));
-  ring.position.y = 0.06;
+  ring.position.y = 0.09;
   a.root.add(ring);
   return a;
 }
@@ -151,7 +151,7 @@ export function createEnemy(k: Kind): Actor {
   if (k === 'satiro') a.held.right = item('jabalina', a);
   a.root.traverse((o) => { if (o instanceof THREE.SkinnedMesh && o.name.endsWith('_ojos')) { o.material = eyeGlow; o.castShadow = false; } });
   a.warn = new THREE.Mesh(telegraphs[k], telegraphMat(k));
-  a.warn.position.y = 0.06;
+  a.warn.position.y = 0.09;
   a.warn.visible = false;
   a.root.add(a.warn);
   if (k === 'legionario') { a.root.scale.setScalar(1.12); a.warn.scale.setScalar(1 / 1.12); } // más corpulento, con la marca a su tamaño real

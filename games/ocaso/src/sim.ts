@@ -1,13 +1,14 @@
 // Reglas del juego, sin three.js ni DOM. El anfitrión ejecuta `step`; los invitados solo `stepPlayer`, para predecirse.
+import { ARMOR, FOOD, MAX_FOOD, POWER, finish, give, has, isItem, isPiece, move, pay, pieceInfo, recipes, type Bag, type Item, type Piece } from './items.ts';
+import { Land, NODES, REACH, dist, fits, rand, seenAt, spot, type Change, type LandState, type Vec } from './land.ts';
 
-export type Vec = { x: number; z: number };
+export { rand, type Vec };
 /** Orden de un jugador para un paso. `a`: ángulo al que apunta, con dirección (sin a, cos a). `b`: botones.
  * `l`: parte del avance del golpe que se usa (0-1), para llegar al enemigo sin pasarse de largo. */
 export type Cmd = { n: number; x: number; z: number; a: number; b: number; w: number; l: number };
 export const ATTACK = 1, SPECIAL = 2, DODGE = 4;
 
 export const STEP = 1 / 60;
-export const ARENA = 20; // radio del claro
 export const MAX_PLAYERS = 4;
 export const MAX_HP = 100;
 export const MAX_ST = 100;
@@ -17,7 +18,7 @@ const GRIP = 0.24; // cuánto se acerca la velocidad a la pedida en cada paso: a
 export const ROLL = { dur: 0.34, speed: 14, safe: 0.28, cost: 22 };
 const QUEUE = 0.25; // un botón pulsado un poco antes de tiempo se guarda
 const COMBO_GAP = 0.45;
-const RESPAWN = 8;
+export const RESPAWN = 6;
 
 export type Move = {
   /** `free`: desde aquí se puede encadenar otro golpe o salir andando; `lunge`: metros de avance hasta el golpe. */
@@ -61,23 +62,35 @@ export type Player = Vec & {
   id: number; name: string; a: number; hp: number; st: number; w: number;
   act: PlayerAct; t: number; combo: number; gap: number; inv: number;
   q: number; qt: number; dx: number; dz: number; mx: number; mz: number; vx: number; vz: number; go: number; kills: number;
+  bag: Bag; up: number[]; armor: number; food: { k: Item; t: number }[]; bed: string; calm: number;
 };
+const KEEP = ['x', 'z', 'hp', 'w', 'kills', 'bag', 'up', 'armor', 'food', 'bed'] as const;
+/** Lo que se guarda de un jugador entre partidas. */
+export type SavedPlayer = Pick<Player, (typeof KEEP)[number]>;
 export type Kind = 'lobo' | 'satiro' | 'legionario';
 export type EnemyAct = 'move' | 'wind' | 'atk' | 'rest' | 'stun';
 export type Enemy = Vec & {
   id: number; k: Kind; a: number; hp: number; act: EnemyAct; t: number;
   hit: boolean; side: number; vx: number; vz: number;
+  /** Enfadado: persigue. `home`: por donde ronda. `site`: ruina que guarda, o -1. */
+  mad: boolean; home: Vec; site: number;
 };
 export type Shot = Vec & { id: number; a: number; v: number; own: number; dmg: number; push: number; heavy: boolean; life: number };
 export type Ev = {
-  id: number; tick: number; k: 'hit' | 'block' | 'die' | 'hurt' | 'down' | 'wave' | 'clear' | 'spawn';
+  id: number; tick: number;
+  k: 'hit' | 'block' | 'die' | 'hurt' | 'down' | 'spawn' | 'alert' | 'chip' | 'fell' | 'got' | 'build' | 'unbuild' | 'craft' | 'eat' | 'loot' | 'bed' | 'clear';
   x: number; z: number; n: number; who: string; by: number;
 };
-export type Obstacle = Vec & { r: number; kind: 'columna' | 'bloque' };
+/** Botín en el suelo. Con `bag`, es el saco de quien cayó. */
+export type Drop = Vec & { id: number; k: Item | 'saco'; n: number; t: number; v: number; bag?: Bag; name?: string };
 export type World = {
-  seed: number; rng: number; tick: number; nextId: number; nextEv: number;
-  players: Player[]; enemies: Enemy[]; shots: Shot[]; events: Ev[];
-  obstacles: Obstacle[]; wave: number; rest: number; queue: Kind[]; spawnIn: number; over: boolean;
+  seed: number; rng: number; tick: number; time: number; nextId: number; nextEv: number;
+  players: Player[]; enemies: Enemy[]; shots: Shot[]; events: Ev[]; drops: Drop[];
+  land: Land; changes: Change[];
+  hurt: Map<number, number>; // vida que les queda a los recursos tocados
+  clear: Map<number, number>; // ruina despejada -> segundo en que vuelven sus guardianes
+  guards: Set<number>; // ruinas con los guardianes fuera
+  wild: number; // segundos hasta que puede aparecer otra manada
 };
 
 export const KINDS: Record<Kind, {
@@ -89,73 +102,39 @@ export const KINDS: Record<Kind, {
 };
 const SHOT_SPEED = 13;
 
-/** Mulberry32 con el estado en el mundo, para poder guardarlo y repetirlo. */
-export function rand(s: { rng: number }) {
-  s.rng = (s.rng + 0x6d2b79f5) | 0;
-  let t = Math.imul(s.rng ^ (s.rng >>> 15), 1 | s.rng);
-  t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
-  return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
-}
-const dist = (a: Vec, b: Vec) => Math.hypot(a.x - b.x, a.z - b.z);
 export const angleTo = (a: Vec, b: Vec) => Math.atan2(b.x - a.x, b.z - a.z);
 export const angleDiff = (a: number, b: number) => Math.atan2(Math.sin(a - b), Math.cos(a - b));
 
-export function makeObstacles(seed: number): Obstacle[] {
-  const s = { rng: seed ^ 0x5eed };
-  const list: Obstacle[] = [];
-  for (let tries = 0; list.length < 12 && tries < 500; tries++) {
-    const a = rand(s) * TAU, d = 6 + rand(s) * (ARENA - 9);
-    const kind = list.length < 8 ? 'columna' : 'bloque';
-    const o: Obstacle = { x: Math.sin(a) * d, z: Math.cos(a) * d, r: kind === 'columna' ? 0.7 : 1.05, kind };
-    if (list.every((p) => dist(p, o) > p.r + o.r + 2.6)) list.push(o); // siempre se cabe entre dos
-  }
-  return list;
-}
-
-export function newWorld(seed: number): World {
+export function newWorld(seed: number, land?: LandState): World {
   return {
-    seed, rng: seed, tick: 0, nextId: 1, nextEv: 1, players: [], enemies: [], shots: [], events: [],
-    obstacles: makeObstacles(seed), wave: 0, rest: 2, queue: [], spawnIn: 0, over: false,
+    seed, rng: seed, tick: 0, time: 0, nextId: 1, nextEv: 1, players: [], enemies: [], shots: [], events: [], drops: [],
+    land: new Land(seed, land), changes: [], hurt: new Map(), clear: new Map(), guards: new Set(), wild: 5,
   };
 }
+/** Todo cambio de la isla pasa por aquí: se aplica y queda apuntado para los invitados. */
+function change(w: World, c: Change) {
+  w.land.apply(c);
+  w.changes.push(c);
+}
 
-export function addPlayer(w: World, id: number, name: string): Player {
-  const a = (id * TAU) / MAX_PLAYERS;
+export const maxHp = (p: Pick<Player, 'food'>) => p.food.reduce((n, f) => n + FOOD[f.k]!.hp, MAX_HP);
+export const maxSt = (p: Pick<Player, 'food'>) => p.food.reduce((n, f) => n + FOOD[f.k]!.st, MAX_ST);
+
+export function addPlayer(w: World, id: number, name: string, saved?: SavedPlayer): Player {
+  const a = Math.PI * 0.75 + (id * TAU) / MAX_PLAYERS;
   const p: Player = {
     id, name, x: Math.sin(a) * 1.5, z: Math.cos(a) * 1.5, a: Math.PI / 4, hp: MAX_HP, st: MAX_ST, w: 0, act: 'idle', t: 0,
     combo: 0, gap: 0, inv: 2, q: 0, qt: 0, dx: 0, dz: 0, mx: 0, mz: 0, vx: 0, vz: 0, go: 0, kills: 0,
+    bag: {}, up: [1, 0, 0], armor: 0, food: [], bed: '', calm: 0, ...structuredClone(saved),
   };
+  if (p.hp <= 0) revive(w, p); // se fue estando caído
   w.players.push(p);
   return p;
 }
-
-/** Empieza otra vez en el mismo mapa y con los mismos jugadores. */
-export function restart(w: World) {
-  const players = w.players;
-  Object.assign(w, { players: [], enemies: [], shots: [], queue: [], wave: 0, rest: 2, over: false });
-  for (const p of players) addPlayer(w, p.id, p.name).w = p.w;
-}
+export const packPlayer = (p: Player) => structuredClone(Object.fromEntries(KEEP.map((k) => [k, p[k]]))) as SavedPlayer;
 
 function emit(w: World, k: Ev['k'], at: Vec, n = 0, who = '', by = -1) {
   w.events.push({ id: w.nextEv++, tick: w.tick, k, x: at.x, z: at.z, n, who, by });
-}
-
-/** Saca un cuerpo de los obstáculos y del borde. Devuelve la normal del último choque. */
-function collide(b: Vec, r: number, obstacles: Obstacle[]): Vec | null {
-  let normal: Vec | null = null;
-  for (const o of obstacles) {
-    const d = dist(b, o), min = r + o.r;
-    if (d >= min) continue;
-    normal = d > 1e-6 ? { x: (b.x - o.x) / d, z: (b.z - o.z) / d } : { x: 1, z: 0 };
-    b.x = o.x + normal.x * min;
-    b.z = o.z + normal.z * min;
-  }
-  const d = Math.hypot(b.x, b.z);
-  if (d > ARENA - r) {
-    b.x *= (ARENA - r) / d;
-    b.z *= (ARENA - r) / d;
-  }
-  return normal;
 }
 
 export const moveOf = (p: Pick<Player, 'w' | 'act' | 'combo'>): Move =>
@@ -170,11 +149,11 @@ function begin(p: Player, act: PlayerAct, cmd: Cmd) {
 }
 
 /** Avanza a un jugador un paso y devuelve los golpes que suelta. Solo modifica `p`. */
-export function stepPlayer(p: Player, cmd: Cmd, obstacles: Obstacle[]): Move[] {
+export function stepPlayer(p: Player, cmd: Cmd, land: Land): Move[] {
   const out: Move[] = [];
   p.inv = Math.max(0, p.inv - STEP);
   if (p.act === 'down') return out;
-  p.st = Math.min(MAX_ST, p.st + 30 * STEP);
+  p.st = Math.min(maxSt(p), p.st + 30 * STEP);
   p.gap = Math.max(0, p.gap - STEP);
 
   const len = Math.hypot(cmd.x, cmd.z);
@@ -187,7 +166,7 @@ export function stepPlayer(p: Player, cmd: Cmd, obstacles: Obstacle[]): Move[] {
 
   // Antes que los botones: con el ataque mantenido también se cambia de arma, entre golpe y golpe.
   const free = p.act === 'idle' || ((p.act === 'atk' || p.act === 'esp') && p.t >= moveOf(p).free);
-  if (free && cmd.w !== p.w) {
+  if (free && cmd.w !== p.w && p.up[cmd.w]) {
     p.act = 'idle';
     p.t = 0;
     p.w = cmd.w;
@@ -244,14 +223,16 @@ export function stepPlayer(p: Player, cmd: Cmd, obstacles: Obstacle[]): Move[] {
   p.z += (vz + p.vz) * STEP;
   p.vx *= 0.88;
   p.vz *= 0.88;
-  collide(p, PLAYER_R, obstacles);
+  land.collide(p, PLAYER_R, true);
   return out;
 }
 
 export function hurtPlayer(w: World, p: Player, dmg: number, a: number) {
   if (p.act === 'down' || p.inv > 0 || (p.act === 'roll' && p.t < ROLL.safe)) return false;
+  dmg = Math.max(1, Math.round(dmg * ARMOR[p.armor]));
   p.hp = Math.max(0, p.hp - dmg);
   p.inv = 0.45;
+  p.calm = 0;
   p.vx = Math.sin(a) * 7;
   p.vz = Math.cos(a) * 7;
   emit(w, 'hurt', p, dmg, String(p.id));
@@ -259,8 +240,46 @@ export function hurtPlayer(w: World, p: Player, dmg: number, a: number) {
     p.act = 'down';
     p.t = 0;
     emit(w, 'down', p, 0, String(p.id));
+    if (Object.keys(p.bag).length) { // lo que llevaba se queda donde ha caído
+      const sack = drop(w, p, 'saco', 1);
+      sack.bag = p.bag;
+      sack.name = p.name;
+      p.bag = {};
+    }
+    p.food = [];
   }
   return true;
+}
+
+const LOOT: Record<Kind, [Item, number][]> = {
+  lobo: [['cuero', 1], ['carne', 1]], satiro: [['carne', 1], ['higo', 1], ['cuero', 1]], legionario: [['hierro', 2]],
+};
+export function drop(w: World, at: Vec, k: Drop['k'], n: number): Drop {
+  const a = rand(w) * TAU, d: Drop = { id: w.nextId++, x: at.x + Math.sin(a) * 0.7, z: at.z + Math.cos(a) * 0.7, k, n, t: 0, v: 0 };
+  w.drops.push(d);
+  return d;
+}
+
+/** Un recurso recibe un golpe. */
+function hitNode(w: World, i: number, dmg: number, a: number, p: Player) {
+  const node = w.land.nodes[i], info = NODES[node.k], left = (w.hurt.get(i) ?? info.hp) - dmg;
+  if (left > 0) {
+    w.hurt.set(i, left);
+    emit(w, 'chip', node, i, node.k, p.id);
+    return;
+  }
+  w.hurt.delete(i);
+  change(w, ['t', i]);
+  w.land.gone.set(i, w.time + info.back);
+  emit(w, 'fell', { x: a, z: 0 }, i, node.k, p.id); // en `x` va hacia dónde cae
+  for (const [k, n] of info.gives) for (let left = n; left > 0; left -= 2) drop(w, node, k, Math.min(2, left));
+}
+
+/** Avisa a los suyos: quien ataca a uno se las ve con el grupo. */
+function anger(w: World, e: Enemy) {
+  if (e.mad) return;
+  emit(w, 'alert', e, 0, e.k);
+  for (const o of w.enemies) if (dist(o, e) < 9) o.mad = true;
 }
 
 export function hurtEnemy(w: World, e: Enemy, hit: { dmg: number; push: number; heavy?: boolean }, a: number, p?: Player) {
@@ -269,6 +288,7 @@ export function hurtEnemy(w: World, e: Enemy, hit: { dmg: number; push: number; 
     && Math.abs(angleDiff(a + Math.PI, e.a)) < 1.1;
   const dmg = shielded ? Math.ceil(hit.dmg * 0.2) : hit.dmg;
   e.hp -= dmg;
+  anger(w, e);
   emit(w, shielded ? 'block' : 'hit', e, dmg, e.k, p?.id);
   const push = hit.push * (e.k === 'legionario' ? 0.5 : 1) * (shielded ? 0.3 : 1);
   e.vx += Math.sin(a) * push;
@@ -276,13 +296,15 @@ export function hurtEnemy(w: World, e: Enemy, hit: { dmg: number; push: number; 
   if (e.hp <= 0) {
     emit(w, 'die', e, a, e.k, p?.id);
     if (p) p.kills++;
+    for (const [k, n] of LOOT[e.k]) drop(w, e, k, n);
   } else if (!shielded && (hit.heavy || e.k !== 'legionario')) {
     e.act = 'stun';
     e.t = hit.heavy ? -0.1 : -0.06; // hasta 0 se queda clavado: es la micropausa del impacto
   }
 }
 
-function strike(w: World, p: Player, m: Move) {
+function strike(w: World, p: Player, move: Move) {
+  const m = { ...move, dmg: Math.round(move.dmg * POWER[p.up[p.w]]) };
   if (m.arrows) {
     for (let i = 0; i < m.arrows; i++) {
       const a = p.a + (m.arrows > 1 ? (i / (m.arrows - 1) - 0.5) * m.arc : 0);
@@ -295,10 +317,15 @@ function strike(w: World, p: Player, m: Move) {
   }
   for (const e of w.enemies) {
     const d = dist(p, e), r = KINDS[e.k].r;
-    if (e.hp <= 0 || d > m.range + r) continue;
+    if (e.hp <= 0 || d > m.range + r || w.land.walled(p, e)) continue;
     const slack = Math.asin(Math.min(1, r / Math.max(d, r)));
     if (Math.abs(angleDiff(angleTo(p, e), p.a)) > m.arc / 2 + slack) continue;
     hurtEnemy(w, e, m, d > 0.01 ? angleTo(p, e) : p.a, p);
+  }
+  for (const i of w.land.nodesNear(p.x, p.z, m.range - 0.1)) {
+    const node = w.land.nodes[i], d = dist(p, node), r = NODES[node.k].r;
+    if (Math.abs(angleDiff(angleTo(p, node), p.a)) > m.arc / 2 + Math.asin(Math.min(1, r / Math.max(d, r)))) continue;
+    hitNode(w, i, m.dmg, angleTo(p, node), p);
   }
 }
 
@@ -312,6 +339,12 @@ function stepEnemy(w: World, e: Enemy) {
   const K = KINDS[e.k];
   let target: Player | null = null;
   for (const p of w.players) if (p.act !== 'down' && (!target || dist(p, e) < dist(target, e))) target = p;
+  const far = target ? dist(target, e) : Infinity;
+  if (e.act === 'move') {
+    if (!e.mad && far < NOTICE) anger(w, e);
+    else if (e.mad && (far > LOSE || (e.site >= 0 && dist(e, e.home) > LOSE))) { e.mad = false; e.t = 0; }
+    if (!e.mad) target = null;
+  }
   e.t += STEP;
   let vx = 0, vz = 0;
 
@@ -339,7 +372,7 @@ function stepEnemy(w: World, e: Enemy) {
     }
     if (K.range && !e.hit) {
       for (const p of w.players) {
-        if (dist(p, e) > K.range + PLAYER_R || Math.abs(angleDiff(angleTo(e, p), e.a)) > K.arc / 2 + 0.2) continue;
+        if (dist(p, e) > K.range + PLAYER_R || Math.abs(angleDiff(angleTo(e, p), e.a)) > K.arc / 2 + 0.2 || w.land.walled(e, p)) continue;
         if (hurtPlayer(w, p, K.dmg, angleTo(e, p))) e.hit = true;
       }
     }
@@ -347,8 +380,7 @@ function stepEnemy(w: World, e: Enemy) {
   } else if (target) {
     const d = dist(e, target), a = angleTo(e, target);
     // Como mucho dos atacan a la vez por jugador; el resto rodea, para que se pueda leer la pelea.
-    const busy = w.enemies.filter((o) => o.act === 'wind' || o.act === 'atk').length;
-    const free = busy < 2 * w.players.filter((p) => p.act !== 'down').length;
+    const free = w.enemies.filter((o) => (o.act === 'wind' || o.act === 'atk') && dist(o, target) < 13).length < 2;
     const ring = K.near * (free ? 0.85 : 1.15);
     const away = e.k === 'satiro' && d < 5.5;
     const along = away ? -1 : d > ring ? 1 : 0;
@@ -359,6 +391,14 @@ function stepEnemy(w: World, e: Enemy) {
     const run = e.k === 'lobo' && !(free && d < K.near);
     e.a += angleDiff(run && (vx || vz) ? Math.atan2(vx, vz) : a, e.a) * 0.14;
     if (free && d < K.near && e.t > 0.35 && Math.abs(angleDiff(a, e.a)) < 0.6) setAct(e, 'wind');
+  } else if (e.t > 0) { // ronda: anda un rato, se para otro
+    const turn = Math.floor(e.t / 3), a = turn % 2 ? angleTo(e, e.home) + e.side * 0.9 : e.a;
+    if (turn % 2 && dist(e, e.home) > 1.5) {
+      e.a += angleDiff(a, e.a) * 0.05;
+      const v = dist(e, e.home) > 12 ? K.speed * 0.8 : K.speed * 0.28;
+      vx = Math.sin(e.a) * v;
+      vz = Math.cos(e.a) * v;
+    }
   }
 
   for (const o of w.enemies) {
@@ -380,67 +420,216 @@ function stepEnemy(w: World, e: Enemy) {
   e.z += (vz + e.vz) * STEP;
   e.vx *= 0.88;
   e.vz *= 0.88;
-  const n = collide(e, K.r, w.obstacles);
+  const n = w.land.collide(e, K.r, false);
   if (n && e.act === 'move') { // rodea el obstáculo en vez de empujarlo
     e.x += n.z * e.side * K.speed * STEP;
     e.z -= n.x * e.side * K.speed * STEP;
   }
 }
 
-/** Enemigos de una oleada según su número y cuántos jugadores hay. */
-export function waveOf(wave: number, players: number): Kind[] {
-  const n = Math.round((2 + wave * 1.4) * (1 + 0.6 * (players - 1)));
-  return Array.from({ length: n }, (_, i): Kind =>
-    wave >= 3 && i % 4 === 3 ? 'legionario' : wave >= 2 && i % 3 === 2 ? 'satiro' : 'lobo');
-}
-
-export function spawnEnemy(w: World, k: Kind, at?: Vec): Enemy {
-  const a = rand(w) * TAU;
-  const p = at ?? { x: Math.sin(a) * (ARENA - 1), z: Math.cos(a) * (ARENA - 1) };
+export function spawnEnemy(w: World, k: Kind, at: Vec, site = -1): Enemy {
   const e: Enemy = {
-    id: w.nextId++, k, x: p.x, z: p.z, a: angleTo(p, { x: 0, z: 0 }), hp: KINDS[k].hp, act: 'move', t: 0,
-    hit: false, side: rand(w) < 0.5 ? -1 : 1, vx: 0, vz: 0,
+    id: w.nextId++, k, x: at.x, z: at.z, a: rand(w) * TAU, hp: KINDS[k].hp, act: 'move', t: rand(w) * 3,
+    hit: false, side: rand(w) < 0.5 ? -1 : 1, vx: 0, vz: 0, mad: false, home: { x: at.x, z: at.z }, site,
   };
   w.enemies.push(e);
-  emit(w, 'spawn', e, 0, k);
   return e;
 }
 
-function stepWaves(w: World) {
-  if (w.queue.length) {
-    if ((w.spawnIn -= STEP) <= 0 && w.enemies.length < 14) {
-      spawnEnemy(w, w.queue.shift()!);
-      w.spawnIn = 0.45;
-    }
-  } else if (!w.enemies.length) {
-    if (w.rest <= 0) {
-      w.rest = 4;
-      emit(w, 'clear', { x: 0, z: 0 }, w.wave);
-      for (const p of w.players) {
-        if (p.act === 'down') revive(p);
-        else p.hp = Math.min(MAX_HP, p.hp + 35);
-      }
-    } else if ((w.rest -= STEP) <= 0) {
-      w.rest = 0;
-      w.queue = waveOf(++w.wave, w.players.length);
-      emit(w, 'wave', { x: 0, z: 0 }, w.wave);
-    }
+const NOTICE = 10, LOSE = 22; // metros a los que te ven y a los que te pierden
+const FORGET = 46; // más lejos de todos, un enemigo deja de existir
+const BACK = 900; // segundos que una ruina sigue despejada
+
+function guardsOf(ring: number, players: number): Kind[] {
+  const base: Kind[] = ring === 1 ? ['legionario', 'satiro', 'lobo'] : ['legionario', 'legionario', 'satiro', 'satiro', 'lobo'];
+  return [...base, ...base.slice(0, players - 1)];
+}
+function freeSpot(w: World, c: Vec, from: number, to: number): Vec | null {
+  for (let i = 0; i < 12; i++) {
+    const a = rand(w) * TAU, d = from + rand(w) * (to - from), p = { x: c.x + Math.sin(a) * d, z: c.z + Math.cos(a) * d };
+    if (w.land.free(p, 0.7)) return p;
   }
+  return null;
 }
 
-function revive(p: Player) {
-  Object.assign(p, { x: 0, z: 0, act: 'idle', t: 0, hp: MAX_HP * 0.6, st: MAX_ST, inv: 2, mx: 0, mz: 0, vx: 0, vz: 0, q: 0, qt: 0 });
+/** Puebla lo que rodea a los jugadores y olvida lo que queda lejos. Dos veces por segundo. */
+function populate(w: World) {
+  const { land } = w, alive = w.players.filter((p) => p.act !== 'down');
+  const close = (c: Vec, d: number) => w.players.some((p) => dist(p, c) < d);
+  w.enemies = w.enemies.filter((e) => close(e, FORGET) || (e.site >= 0 && close(land.sites[e.site], FORGET + 6)));
+  land.sites.forEach((site, i) => {
+    if (w.guards.has(i)) {
+      if (!close(site, FORGET + 6)) { w.guards.delete(i); w.enemies = w.enemies.filter((e) => e.site !== i); }
+      else if (!w.enemies.some((e) => e.site === i)) {
+        w.guards.delete(i);
+        w.clear.set(i, w.time + BACK);
+        emit(w, 'clear', site, i);
+      }
+    } else if ((w.clear.get(i) ?? 0) < w.time && close(site, 34)) {
+      w.clear.delete(i);
+      if (close(site, site.r + 6)) return; // no aparecen delante de nadie
+      w.guards.add(i);
+      for (const k of guardsOf(site.ring, w.players.length)) spawnEnemy(w, k, freeSpot(w, site, 1.5, site.r - 1) ?? site, i);
+    }
+  });
+  for (const p of alive) for (const dx of [-8, 0, 8]) for (const dz of [-8, 0, 8]) { // lo que ha visto el grupo
+    const cell = seenAt(p.x + dx, p.z + dz);
+    if (!land.seen.has(cell)) change(w, ['e', cell]);
+  }
+  // Recursos que vuelven a crecer, si no hay nadie mirando ni se ha construido encima.
+  for (const [i, at] of land.gone) if (at < w.time && !close(land.nodes[i], 26)) {
+    const n = land.nodes[i];
+    if ([...land.builds.keys()].some((k) => dist(spot(k), n) < 3.5)) land.gone.set(i, w.time + 300);
+    else change(w, ['r', i]);
+  }
+  if ((w.wild -= 0.5) > 0 || !alive.length) return;
+  w.wild = 6 + rand(w) * 6;
+  const p = alive[Math.floor(rand(w) * alive.length)], far = Math.hypot(p.x, p.z);
+  const at = freeSpot(w, p, 20, 27), wild = w.enemies.filter((e) => e.site < 0 && dist(e, p) < 40).length;
+  if (!at || Math.hypot(at.x, at.z) < 26 || wild >= 3 + Math.floor(far / 40) || alive.some((o) => dist(o, at) < 18)) return;
+  if (land.sites.some((o) => dist(o, at) < o.r + 6) || [...land.builds.keys()].some((k) => dist(spot(k), at) < 14)) return;
+  const k = rand(w), kind: Kind = far > 70 && k < 0.2 ? 'legionario' : far > 40 && k < 0.5 ? 'satiro' : 'lobo';
+  for (let n = kind === 'lobo' ? 1 + Math.floor(rand(w) * (far > 45 ? 3 : 2)) : 1; n > 0; n--) spawnEnemy(w, kind, freeSpot(w, at, 0, 2.5) ?? at);
+}
+
+function revive(w: World, p: Player) {
+  const bed = w.land.builds.get(p.bed)?.piece === 'cama' ? spot(p.bed) : null;
+  if (!bed) p.bed = '';
+  Object.assign(p, { x: bed ? bed.x : 0, z: bed ? bed.z + 1.3 : 0, act: 'idle', t: 0, hp: MAX_HP, st: MAX_ST, inv: 3, mx: 0, mz: 0, vx: 0, vz: 0, q: 0, qt: 0 });
+}
+
+/** Lo que hace un jugador fuera del combate. */
+export type Act =
+  | ['poner', Piece, string, number] | ['quitar', string] | ['hacer', string, string] | ['comer', Item]
+  | ['meter' | 'sacar', string, Item] | ['usar', string];
+
+/** Lo que tiene a mano para usar: su clave de construcción, o `arca|n` en una ruina sin saquear. */
+export function reachable(land: Land, p: Vec): string | null {
+  let best = 2.3, found: string | null = null;
+  for (const [i, site] of land.sites.entries()) if (!land.looted.has(i) && dist(site.arca, p) < best) { best = dist(site.arca, p); found = `arca|${i}`; }
+  for (const o of land.near(p.x, p.z)) {
+    const b = o.build && land.builds.get(o.build);
+    if (b && pieceInfo(b.piece).use && dist(o, p) < best) { best = dist(o, p); found = o.build!; }
+  }
+  return found;
+}
+const isNear = (key: string, p: Vec) => { const c = spot(key); return Math.hypot(c.x - p.x, c.z - p.z) < 3.4; };
+
+/** Ejecuta una acción o explica por qué no se puede. Los datos pueden venir de la red: se comprueba todo.
+ * Con `dry` solo se comprueba: el invitado lo usa para avisar al momento. */
+export function act(w: Pick<World, 'land'> & Partial<World>, p: Player, a: Act, dry = false): string | null {
+  const { land } = w, real = w as World;
+  if (!Array.isArray(a) || p.act === 'down') return 'Ahora no';
+  const [kind, x, y, z] = a as [string, unknown, unknown, unknown];
+  if (kind === 'poner') {
+    if (!isPiece(x) || !fits(x, y)) return 'Ahí no';
+    const c = spot(y), cost = pieceInfo(x).cost;
+    if (Math.hypot(c.x - p.x, c.z - p.z) > REACH) return 'Demasiado lejos';
+    const why = land.problem(x, y, [...(w.players ?? [p]), ...(w.enemies ?? [])]);
+    if (why) return why;
+    if (!has(p.bag, cost)) return 'Faltan materiales';
+    if (dry) return null;
+    pay(p.bag, cost);
+    change(real, ['b', y, x, Math.abs(Math.trunc(Number(z) || 0)) % 4]);
+    emit(real, 'build', c, 0, x, p.id);
+  } else if (kind === 'quitar') {
+    const b = typeof x === 'string' ? land.builds.get(x) : undefined;
+    if (!b) return 'No hay nada que quitar';
+    const c = spot(x as string);
+    if (Math.hypot(c.x - p.x, c.z - p.z) > REACH) return 'Demasiado lejos';
+    if (b.bag && Object.keys(b.bag).length) return 'Vacía el cofre antes';
+    if (dry) return null;
+    for (const [k, n] of Object.entries(pieceInfo(b.piece).cost)) give(p.bag, k as Item, n);
+    change(real, ['x', x as string]);
+    emit(real, 'unbuild', c, 0, b.piece, p.id);
+  } else if (kind === 'hacer') {
+    const at = typeof x === 'string' ? land.builds.get(x)?.piece : undefined;
+    if ((at !== 'taller' && at !== 'hoguera') || !isNear(x as string, p)) return 'Acércate más';
+    const recipe = recipes(at, p).find((o) => o.id === y);
+    if (!recipe?.cost) return 'Ya está al máximo';
+    if (!has(p.bag, recipe.cost)) return 'Faltan materiales';
+    if (dry) return null;
+    pay(p.bag, recipe.cost);
+    finish(p, recipe.id);
+    emit(real, 'craft', p, 0, recipe.id, p.id);
+  } else if (kind === 'comer') {
+    const food = isItem(x) ? FOOD[x] : undefined;
+    if (!food || !p.bag[x as Item]) return 'No tienes nada que comer';
+    const same = p.food.find((f) => f.k === x);
+    if (!same && p.food.length >= MAX_FOOD) return 'Ya no puedes comer más';
+    if (same && same.t > food.time * 0.5 && p.hp >= maxHp(p)) return 'Aún te dura';
+    if (dry) return null;
+    give(p.bag, x as Item, -1);
+    if (same) same.t = food.time;
+    else p.food.push({ k: x as Item, t: food.time });
+    p.hp = Math.min(maxHp(p), p.hp + food.heal);
+    emit(real, 'eat', p, food.heal, x as string, p.id);
+  } else if (kind === 'meter' || kind === 'sacar') {
+    const b = typeof x === 'string' ? land.builds.get(x) : undefined;
+    if (!b?.bag || !isNear(x as string, p) || !isItem(y)) return 'Acércate más';
+    const bag = { ...b.bag }, [from, to] = kind === 'meter' ? [p.bag, bag] : [bag, p.bag], n = from[y] ?? 0;
+    if (!n) return 'No queda';
+    if (dry) return null;
+    give(to, y, n);
+    give(from, y, -n);
+    change(real, ['c', x as string, bag]);
+  } else if (kind === 'usar') {
+    if (typeof x !== 'string') return 'Acércate más';
+    if (x.startsWith('arca|')) {
+      const i = Number(x.slice(5)), site = land.sites[i];
+      if (!site || land.looted.has(i) || dist(site.arca, p) > 3.4) return 'Acércate más';
+      if (w.enemies?.some((e) => e.site === i)) return 'Acaba antes con sus guardianes';
+      if (dry) return null;
+      change(real, ['l', i]);
+      for (const [k, n] of [['hierro', 4 + site.ring * 3], ['cuero', 2 + site.ring], ['asado', 1]] as [Item, number][]) for (let left = n; left > 0; left -= 3) drop(real, site.arca, k, Math.min(3, left));
+      emit(real, 'loot', site.arca, i, site.name, p.id);
+    } else {
+      if (land.builds.get(x)?.piece !== 'cama' || !isNear(x, p)) return 'Acércate más';
+      if (dry) return null;
+      p.bed = x;
+      emit(real, 'bed', p, 0, '', p.id);
+    }
+  } else return 'Ahora no';
+  return null;
+}
+
+function stepDrops(w: World) {
+  for (const d of w.drops) {
+    d.t += STEP;
+    if (d.t < 0.5) continue; // un momento para verlo caer
+    let who: Player | null = null;
+    for (const p of w.players) if (p.act !== 'down' && dist(p, d) < (who ? dist(who, d) : 2.8)) who = p;
+    if (!who) { d.v = 0; continue; }
+    const gap = dist(who, d);
+    d.v = Math.min(16, d.v + 40 * STEP);
+    if (gap > 0.55) {
+      const k = Math.min(1, (d.v * STEP) / gap);
+      d.x += (who.x - d.x) * k;
+      d.z += (who.z - d.z) * k;
+      continue;
+    }
+    d.n = -d.n; // recogido
+    if (d.bag) move(d.bag, who.bag);
+    else give(who.bag, d.k as Item, -d.n);
+    emit(w, 'got', who, -d.n, d.k, who.id);
+  }
+  w.drops = w.drops.filter((d) => d.n > 0 && (d.k === 'saco' || d.t < 300));
 }
 
 /** Avanza el mundo un paso. `cmds` trae las órdenes de cada jugador; puede traer varias o ninguna. */
 export function step(w: World, cmds: Map<number, Cmd[]>) {
   w.tick++;
   while (w.events.length && w.tick - w.events[0].tick > 40) w.events.shift();
-  if (w.over || !w.players.length) return;
+  w.time += STEP;
+  if (!w.players.length) return;
 
   for (const p of w.players) {
-    for (const cmd of cmds.get(p.id) ?? []) for (const m of stepPlayer(p, cmd, w.obstacles)) strike(w, p, m);
-    if (p.act === 'down' && (p.t += STEP) > RESPAWN) revive(p);
+    for (const cmd of cmds.get(p.id) ?? []) for (const m of stepPlayer(p, cmd, w.land)) strike(w, p, m);
+    if (p.act === 'down') { if ((p.t += STEP) > RESPAWN) revive(w, p); continue; }
+    for (const f of p.food) f.t -= STEP;
+    p.food = p.food.filter((f) => f.t > 0);
+    p.calm += STEP;
+    p.hp = Math.min(maxHp(p), p.hp + (p.calm > 6 ? 2 * STEP : 0)); // lejos del peligro se recupera poco a poco
   }
   for (const e of w.enemies) if (e.hp > 0) stepEnemy(w, e);
 
@@ -448,7 +637,7 @@ export function step(w: World, cmds: Map<number, Cmd[]>) {
     s.x += Math.sin(s.a) * s.v * STEP;
     s.z += Math.cos(s.a) * s.v * STEP;
     s.life -= STEP;
-    if (w.obstacles.some((o) => dist(o, s) < o.r)) s.life = 0;
+    if (w.land.blocks(s)) s.life = 0;
     if (s.life <= 0) continue;
     if (s.own < 0) {
       for (const p of w.players) if (s.life > 0 && dist(p, s) < PLAYER_R + 0.2 && hurtPlayer(w, p, s.dmg, s.a)) s.life = 0;
@@ -462,6 +651,6 @@ export function step(w: World, cmds: Map<number, Cmd[]>) {
   }
   w.shots = w.shots.filter((s) => s.life > 0);
   w.enemies = w.enemies.filter((e) => e.hp > 0);
-  stepWaves(w);
-  if (w.players.every((p) => p.act === 'down')) w.over = true;
+  stepDrops(w);
+  if (w.tick % 30 === 0) populate(w);
 }

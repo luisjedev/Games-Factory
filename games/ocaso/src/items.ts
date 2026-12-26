@@ -1,0 +1,93 @@
+// Objetos, piezas de construcción y recetas. Solo datos y cuentas, sin estado.
+export const ITEMS = {
+  madera: 'Madera', piedra: 'Piedra', fibra: 'Fibra', hierro: 'Hierro', cuero: 'Cuero',
+  higo: 'Higos', carne: 'Carne cruda', asado: 'Carne asada', guiso: 'Guiso',
+} as const;
+export type Item = keyof typeof ITEMS;
+export type Bag = Partial<Record<Item, number>>;
+export const isItem = (k: unknown): k is Item => typeof k === 'string' && Object.hasOwn(ITEMS, k);
+
+/** Lo que se puede comer: cura al momento y sube los máximos durante `time` segundos. */
+export const FOOD: Partial<Record<Item, { heal: number; hp: number; st: number; time: number }>> = {
+  higo: { heal: 12, hp: 10, st: 0, time: 240 },
+  asado: { heal: 30, hp: 30, st: 10, time: 600 },
+  guiso: { heal: 45, hp: 35, st: 40, time: 900 },
+};
+export const MAX_FOOD = 2; // comidas distintas a la vez
+
+export const has = (bag: Bag, cost: Bag) => Object.entries(cost).every(([k, n]) => (bag[k as Item] ?? 0) >= n);
+export function give(bag: Bag, k: Item, n: number) {
+  const left = (bag[k] ?? 0) + n;
+  if (left > 0) bag[k] = left;
+  else delete bag[k];
+}
+export function move(from: Bag, to: Bag) {
+  for (const [k, n] of Object.entries(from)) { give(to, k as Item, n); delete from[k as Item]; }
+}
+export function pay(bag: Bag, cost: Bag) {
+  for (const [k, n] of Object.entries(cost)) give(bag, k as Item, -n);
+}
+
+/** Dónde encaja cada pieza: ocupa una celda (suelo, techo, mueble) o el borde entre dos. */
+export type Slot = 'suelo' | 'techo' | 'mueble' | 'borde';
+export type PieceInfo = { name: string; slot: Slot; cost: Bag; r?: number; use?: string; note: string };
+export const PIECES = {
+  suelo: { name: 'Suelo', slot: 'suelo', cost: { madera: 2 }, note: 'Tarima de madera.' },
+  muro: { name: 'Muro', slot: 'borde', cost: { madera: 3, piedra: 1 }, note: 'Cierra el paso a los enemigos.' },
+  puerta: { name: 'Puerta', slot: 'borde', cost: { madera: 5 }, note: 'Se abre sola para vosotros, no para ellos.' },
+  tejado: { name: 'Tejado', slot: 'techo', cost: { madera: 2, fibra: 2 }, note: 'Se apoya en un muro o en otro tejado.' },
+  estacas: { name: 'Estacas', slot: 'borde', cost: { madera: 3 }, note: 'Empalizada baja: se dispara por encima.' },
+  antorcha: { name: 'Antorcha', slot: 'mueble', cost: { madera: 1, fibra: 1 }, r: 0.16, note: 'Da luz.' },
+  taller: { name: 'Taller', slot: 'mueble', cost: { madera: 10, piedra: 4 }, r: 0.8, use: 'Usar el taller', note: 'Para hacer y mejorar armas.' },
+  hoguera: { name: 'Hoguera', slot: 'mueble', cost: { piedra: 5, madera: 3 }, r: 0.6, use: 'Cocinar', note: 'Para cocinar.' },
+  cofre: { name: 'Cofre', slot: 'mueble', cost: { madera: 8 }, r: 0.55, use: 'Abrir el cofre', note: 'Lo guardado no se pierde al caer.' },
+  cama: { name: 'Cama', slot: 'mueble', cost: { madera: 6, fibra: 6 }, r: 0.75, use: 'Volver aquí al caer', note: 'Elige dónde reapareces.' },
+} satisfies Record<string, PieceInfo>;
+export type Piece = keyof typeof PIECES;
+export const PIECE_LIST = Object.keys(PIECES) as Piece[];
+export const pieceInfo = (k: Piece): PieceInfo => PIECES[k];
+export const isPiece = (k: unknown): k is Piece => typeof k === 'string' && Object.hasOwn(PIECES, k);
+
+export const MAX_LEVEL = 3;
+export const POWER = [0, 1, 1.3, 1.65]; // daño según el nivel del arma
+export const ARMOR = [1, 0.8, 0.65]; // parte del daño que pasa
+
+type Gear = { up: number[]; armor: number };
+export type Recipe = { id: string; name: string; note: string; icon: string; cost: Bag | null };
+const WEAPON_COSTS: (Bag | null)[][] = [
+  [null, null, { hierro: 4, cuero: 2 }, { hierro: 10, cuero: 5 }],
+  [null, { madera: 8, cuero: 2, hierro: 1 }, { hierro: 5, madera: 6 }, { hierro: 11, cuero: 4 }],
+  [null, { madera: 10, fibra: 8, cuero: 2 }, { madera: 12, cuero: 4, hierro: 3 }, { hierro: 8, cuero: 8 }],
+];
+const WEAPON_IDS = ['gladius', 'lanza', 'arco'];
+const WEAPON_NAMES = ['Gladius', 'Lanza', 'Arco'];
+const ROMAN = ['', 'I', 'II', 'III'];
+
+/** Recetas de una estación para un jugador. Sin `cost`, ya está al máximo. */
+export function recipes(at: 'taller' | 'hoguera', p: Gear): Recipe[] {
+  if (at === 'hoguera') return [
+    { id: 'asado', name: 'Carne asada', note: '+30 de vida y +10 de energía durante 10 min', icon: 'asado', cost: { carne: 1 } },
+    { id: 'guiso', name: 'Guiso', note: '+35 de vida y +40 de energía durante 15 min', icon: 'guiso', cost: { carne: 2, higo: 2 } },
+  ];
+  return [
+    ...WEAPON_IDS.map((id, w): Recipe => {
+      const next = p.up[w] + 1, max = next > MAX_LEVEL;
+      return {
+        id, icon: id, cost: max ? null : WEAPON_COSTS[w][next],
+        name: max ? `${WEAPON_NAMES[w]} ${ROMAN[MAX_LEVEL]}` : next === 1 ? WEAPON_NAMES[w] : `${WEAPON_NAMES[w]} ${ROMAN[next]}`,
+        note: max ? 'Al máximo' : next === 1 ? 'Arma nueva' : `Daño +${Math.round((POWER[next] / POWER[next - 1] - 1) * 100)} %`,
+      };
+    }),
+    {
+      id: 'armadura', icon: 'cuero', cost: p.armor >= 2 ? null : p.armor ? { cuero: 8, hierro: 8 } : { cuero: 6, fibra: 6 },
+      name: p.armor ? 'Coraza reforzada' : 'Coraza de cuero', note: p.armor >= 2 ? 'Al máximo' : `Recibes un ${p.armor ? 35 : 20} % menos de daño`,
+    },
+  ];
+}
+/** Aplica una receta ya pagada. */
+export function finish(p: Gear & { bag: Bag }, id: string) {
+  const w = WEAPON_IDS.indexOf(id);
+  if (w >= 0) p.up[w]++;
+  else if (id === 'armadura') p.armor++;
+  else give(p.bag, id as Item, 1);
+}

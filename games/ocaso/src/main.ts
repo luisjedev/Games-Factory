@@ -1,13 +1,19 @@
 import * as THREE from 'three';
-import { COLORS, createEnemy, createPlayer, geometry, loadModels, poseEnemy, posePlayer, type Actor } from './actors.ts';
+import { createEnemy, createPlayer, geometry, loadModels, poseEnemy, posePlayer, type Actor } from './actors.ts';
 import { createFx } from './fx.ts';
-import { createInput, gamepads } from './input.ts';
+import { createBase } from './base.ts';
+import { createInput, gamepads, type Press } from './input.ts';
+import { PIECE_LIST, FOOD, pieceInfo, type Item } from './items.ts';
+import { Land, keyAt, spot } from './land.ts';
 import { CODE_CHARS, CODE_LENGTH, cleanCode, joinRoom, openRoom, type Room } from './link.ts';
-import { GuestSession, HostSession, cleanName, type Session, type View } from './net.ts';
-import { lifeMaterial, wind } from './material.ts';
+import { EMPTY, GuestSession, HostSession, cleanName, type Session } from './net.ts';
+import { lifeMaterial, veil, wind } from './material.ts';
+import { readSave, type Save } from './save.ts';
 import { createStage } from './scene.ts';
 import { mute, play, wake } from './sound.ts';
-import { ARENA, KINDS, MAX_HP, MAX_ST, STEP, WEAPONS, addPlayer, makeObstacles, newWorld, spawnEnemy, type Cmd, type Ev, type Kind } from './sim.ts';
+import { KINDS, STEP, addPlayer, hurtPlayer, maxHp, newWorld, reachable, spawnEnemy, type Act, type Cmd, type Ev, type Kind } from './sim.ts';
+import { createTerrain } from './terrain.ts';
+import { createUi } from './ui.ts';
 
 const $ = <T extends HTMLElement = HTMLElement>(s: string) => document.querySelector<T>(s)!;
 const canvas = $<HTMLCanvasElement>('canvas'), menu = $('#menu'), hud = $('#hud'), labels = $('#labels');
@@ -27,8 +33,10 @@ try {
 const stage = createStage(canvas);
 const fx = createFx(stage, labels);
 const input = createInput(canvas);
-const TITLE_SEED = 11;
-const EMPTY: View = { me: undefined, players: [], enemies: [], shots: [], events: [], wave: 0, rest: 0, over: false };
+const terrain = createTerrain(stage), base = createBase(stage, terrain);
+const TITLE = new Land(11);
+let land = TITLE; // la isla que se está dibujando
+const ui = createUi((name) => stage.icon(name), (p) => base.icon(p), terrain, (a) => doAct(a));
 
 let session: Session | null = null;
 let room: Room | null = null;
@@ -49,10 +57,35 @@ function store(key: string, value?: string) {
 }
 nameInput.value = store('ocaso-nombre') ?? '';
 codeInput.value = cleanCode(query.get('sala') ?? '');
+/** Clave secreta de este navegador: con ella el anfitrión reconoce a quien vuelve y le devuelve lo suyo. */
+const myKey = store('ocaso-clave') ?? crypto.randomUUID();
+store('ocaso-clave', myKey);
+
+// --- Mundos guardados en este navegador ---
+const SAVE = 'ocaso-mundo-';
+function readWorld(id: string): Save | null {
+  try { return readSave(JSON.parse(store(SAVE + id) ?? 'null')); } catch { return null; }
+}
+function worldList(): Save[] {
+  let ids: string[] = [];
+  try { ids = Object.keys(localStorage).filter((k) => k.startsWith(SAVE)).map((k) => k.slice(SAVE.length)); } catch { /* sin almacenamiento */ }
+  return ids.map(readWorld).filter((w) => w !== null).sort((a, b) => b.date - a.date);
+}
+/** Devuelve false si el navegador no deja guardar. */
+function writeWorld(w: Save) {
+  try { localStorage.setItem(SAVE + w.id, JSON.stringify(w)); return true; } catch { return false; }
+}
+let chosen: string | null = worldList()[0]?.id ?? null; // el que abre el botón principal; null: uno nuevo
+let sinceSave = 0;
+function saveNow() {
+  sinceSave = 0;
+  if (session instanceof HostSession && !writeWorld(session.save())) ui.say('No se ha podido guardar: descarga una copia desde el menú', 6);
+}
+const since = (seconds: number) => (seconds < 3600 ? `${Math.max(1, Math.round(seconds / 60))} min` : `${Math.floor(seconds / 3600)} h ${Math.round((seconds % 3600) / 60)} min`);
 
 const HELP = {
-  teclado: [['WASD', 'moverte'], ['Ratón', 'apuntar'], ['Clic izquierdo', 'atacar (mantén para encadenar)'], ['Clic derecho', 'ataque especial'], ['Espacio', 'rodar, corta cualquier ataque'], ['1 2 3 o rueda', 'cambiar de arma'], ['Esc', 'menú']],
-  mando: [['Stick izquierdo', 'moverte'], ['Stick derecho', 'apuntar (opcional)'], ['X o RT', 'atacar (mantén para encadenar)'], ['Y o LT', 'ataque especial'], ['A o B', 'rodar, corta cualquier ataque'], ['LB y RB', 'cambiar de arma'], ['Menú', 'abrir el menú']],
+  teclado: [['WASD', 'moverte'], ['Ratón', 'apuntar'], ['Clic izquierdo', 'atacar, talar y picar'], ['Clic derecho', 'ataque especial'], ['Espacio', 'rodar'], ['1 2 3 o rueda', 'cambiar de arma'], ['E', 'usar lo que tengas al lado'], ['F', 'comer'], ['B', 'construir'], ['Tab', 'bolsa y mapa'], ['Esc', 'menú']],
+  mando: [['Stick izquierdo', 'moverte'], ['Stick derecho', 'apuntar (opcional)'], ['X o RT', 'atacar, talar y picar'], ['Y o LT', 'ataque especial'], ['B', 'rodar'], ['A', 'usar lo que tengas al lado, o rodar'], ['LB y RB', 'cambiar de arma'], ['Cruceta ↑', 'construir'], ['Cruceta ↓', 'comer'], ['Vista', 'bolsa y mapa'], ['Menú', 'abrir el menú']],
 };
 let helpFor = '';
 function showHelp() {
@@ -68,54 +101,133 @@ function showHelp() {
 }
 
 function showMenu(title: string, message: string) {
-  const playing = session !== null, over = view.over && playing;
+  const playing = session !== null, next = chosen && readWorld(chosen);
   $('#title').textContent = title;
   $('#message').textContent = message;
   menu.hidden = false;
-  $('#who').hidden = joinForm.hidden = playing;
+  worldsBox.hidden = true;
+  for (const id of ['#play', '#mute', '#help']) $(id).hidden = false;
+  $('#who').hidden = joinForm.hidden = worldsButton.hidden = playing;
   $('#invite').hidden = !room;
   $('#invite b').textContent = room?.code ?? '';
   leaveButton.hidden = !playing;
+  leaveButton.textContent = session?.host ? 'Guardar y salir' : 'Salir de la partida';
+  exportButton.hidden = !(session?.host);
   openButton.hidden = playing && (!session!.host || room !== null);
-  openButton.textContent = playing ? 'Invitar amigos' : 'Crear partida en línea';
-  playButton.hidden = over && !session!.host;
-  playButton.textContent = over ? 'Otra vez' : playing ? 'Seguir' : 'Jugar';
+  openButton.textContent = playing ? 'Invitar amigos' : 'Jugar en línea con amigos';
+  playButton.textContent = playing ? 'Seguir' : next ? `Continuar «${next.name}»` : 'Jugar';
   input.clear();
-  if (!playButton.hidden) playButton.focus();
+  playButton.focus();
 }
-const home = (message = 'Roma ha caído. Lo que queda entre sus ruinas tiene hambre.') => showMenu('Ocaso', message);
-const pauseMenu = () => showMenu('Ocaso', room || !session?.host ? 'La partida sigue mientras lees esto.' : 'En pausa.');
+const home = (message = 'Roma ha caído. Entre sus ruinas aún se puede empezar de nuevo.') => showMenu('Ocaso', message);
+const pauseMenu = () => { saveNow(); showMenu('Ocaso', room || !session?.host ? 'La partida sigue mientras lees esto.' : 'En pausa. Partida guardada.'); };
 function hideMenu() {
   menu.hidden = true;
   (document.activeElement as HTMLElement | null)?.blur();
   input.clear();
 }
+
+// --- Pantalla de mundos ---
+const worldsBox = $('#worlds'), worldsButton = $<HTMLButtonElement>('#manage'), exportButton = $<HTMLButtonElement>('#export'), file = $<HTMLInputElement>('#file');
+function download(w: Save) {
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(new Blob([JSON.stringify(w)], { type: 'application/json' }));
+  a.download = `ocaso-${w.name.toLowerCase().replace(/[^a-z0-9áéíóúñ]+/g, '-')}.json`;
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 10_000);
+}
+exportButton.addEventListener('click', () => { if (session instanceof HostSession) download(session.save()); });
+function showWorlds(message = 'Elige con cuál seguir. Se guardan solo en este navegador: descarga una copia si te importan.') {
+  showMenu('Mundos', message);
+  for (const e of ['#play', '#open', '#who', '#join', '#manage', '#mute', '#help']) $(e).hidden = true;
+  worldsBox.hidden = false;
+  const button = (label: string, cls: string, click: (b: HTMLButtonElement) => void) => {
+    const b = document.createElement('button');
+    b.className = cls;
+    b.textContent = label;
+    b.addEventListener('click', () => click(b));
+    return b;
+  };
+  const list = worldList(), now = list.find((w) => w.id === chosen);
+  worldsBox.replaceChildren(
+    ...list.map((w) => {
+      const b = button(w.name, w.id === chosen ? 'soft world on' : 'soft world', () => { chosen = w.id; showWorlds(); });
+      const small = document.createElement('small');
+      small.textContent = `${since(w.time)} de juego · ${new Date(w.date).toLocaleDateString('es', { day: 'numeric', month: 'long' })} · ${Object.keys(w.players).length === 1 ? '1 jugador' : `${Object.keys(w.players).length} jugadores`}`;
+      b.append(small);
+      return b;
+    }),
+    button('Mundo nuevo', chosen ? 'soft' : 'soft on', () => { chosen = null; home('Se creará un mundo nuevo al empezar.'); }),
+    button('Importar una copia', 'soft', () => file.click()),
+  );
+  if (now) {
+    let sure = false;
+    worldsBox.append(
+      button(`Descargar copia de «${now.name}»`, 'soft', () => download(now)),
+      button(`Borrar «${now.name}»`, 'soft', (b) => {
+        if (!sure) { sure = true; b.textContent = '¿Borrarlo para siempre? Pulsa otra vez'; b.classList.add('danger'); return; }
+        try { localStorage.removeItem(SAVE + now.id); } catch { /* nada que borrar */ }
+        chosen = worldList()[0]?.id ?? null;
+        showWorlds('Mundo borrado.');
+      }),
+    );
+  }
+  worldsBox.append(button('Volver', '', () => home()));
+  (worldsBox.querySelector<HTMLElement>('.on') ?? worldsBox.querySelector('button'))!.focus();
+}
+worldsButton.addEventListener('click', () => showWorlds());
+file.addEventListener('change', async () => {
+  const picked = file.files?.[0];
+  file.value = '';
+  if (!picked) return;
+  let save: Save | null = null;
+  try { save = picked.size < 5e6 ? readSave(JSON.parse(await picked.text())) : null; } catch { /* no es JSON */ }
+  if (!save) return showWorlds('Ese archivo no es una partida de Ocaso.');
+  if (readWorld(save.id)) save = { ...save, id: crypto.randomUUID(), name: `${save.name.slice(0, 22)} (copia)` }; // nunca pisa lo que ya hay
+  save.date = Date.now();
+  if (!writeWorld(save)) return showWorlds('El navegador no deja guardar más datos.');
+  chosen = save.id;
+  showWorlds(`«${save.name}» importado.`);
+});
 function setBusy(on: boolean, message?: string) {
   busy = on;
-  for (const b of [playButton, openButton, ...joinForm.querySelectorAll('button')]) b.disabled = on;
+  for (const b of [playButton, openButton, worldsButton, ...joinForm.querySelectorAll('button')]) b.disabled = on;
   if (message) $('#message').textContent = message;
 }
 
-function enter(next: Session, seed: number) {
+function setLand(next: Land) {
+  land = next;
+  terrain.setLand(next);
+  base.setLand(next);
+  goneSize = next.gone.size;
+  goneSeen = new Set(next.gone.keys());
+  snapCamera = true;
+}
+function enter(next: Session) {
   session = next;
   seenEvent = 0;
   clearActors();
-  stage.setMap(seed, next.obstacles);
+  setLand(next.land);
+  ui.setLand(next.land);
+  input.mode = 'lucha';
   hud.hidden = false;
-  snapCamera = true;
   hideMenu();
 }
 function leave(message?: string) {
   attempt++;
+  if (session?.host) saveNow();
+  if (session instanceof HostSession) chosen = session.save().id;
   session?.close();
   room?.close();
   session = null;
   room = null;
   view = EMPTY;
   hud.hidden = true;
-  snapCamera = true;
+  ui.show(null);
+  setBuilding(false);
   setBusy(false);
   clearActors();
+  setLand(TITLE);
   home(message);
 }
 const playerName = () => {
@@ -124,18 +236,19 @@ const playerName = () => {
 };
 const newSeed = () => fixedSeed ?? crypto.getRandomValues(new Uint32Array(1))[0] >>> 1;
 
-function startHost() {
-  const host = new HostSession(newSeed(), playerName());
-  enter(host, host.world.seed);
+function startHost(fresh = false) {
+  const save = !fresh && chosen ? readWorld(chosen) : null, name = playerName();
+  const used = worldList().map((w) => w.name);
+  let title = `Mundo de ${name}`;
+  for (let i = 2; used.includes(title); i++) title = `Mundo de ${name} ${i}`;
+  const host = new HostSession(save ?? { id: crypto.randomUUID(), name: title, seed: newSeed() }, name);
+  enter(host);
   return host;
 }
 playButton.addEventListener('click', () => {
   wake();
   if (!session) startHost();
-  else {
-    if (view.over && session instanceof HostSession) session.restart();
-    hideMenu();
-  }
+  else hideMenu();
 });
 
 const PROBLEMS: Record<string, string> = {
@@ -180,12 +293,12 @@ joinForm.addEventListener('submit', async (e) => {
   try {
     const link = await joinRoom(code);
     if (mine !== attempt) return link.close();
-    const guest = new GuestSession(link, playerName());
+    const guest = new GuestSession(link, playerName(), myKey);
     session = guest;
     guest.onReady = () => {
       setBusy(false);
       $('#room b').textContent = code;
-      enter(guest, guest.seed);
+      enter(guest);
     };
     guest.onLost = (why) => leave(PROBLEMS[why]);
   } catch (err) {
@@ -212,10 +325,21 @@ copyButton.addEventListener('click', async () => {
   setTimeout(() => { copyButton.textContent = 'Copiar enlace'; }, 2500);
 });
 addEventListener('keydown', (e) => {
-  if (e.code === 'Escape' && !e.repeat) toggleMenu();
+  if (e.code === 'Escape' && !e.repeat) back();
 });
+/** Cierra lo que haya abierto, y si no hay nada, abre el menú. */
+function back() {
+  if (!worldsBox.hidden) home();
+  else if (ui.open) closePanel();
+  else if (input.mode === 'obra') setBuilding(false);
+  else toggleMenu();
+}
+function closePanel() {
+  ui.show(null);
+  input.clear();
+}
 function toggleMenu() {
-  if (!session || busy || view.over) return;
+  if (!session || busy) return;
   if (menu.hidden) pauseMenu();
   else hideMenu();
 }
@@ -235,9 +359,10 @@ function menuPad() {
     if (on(9)) now.add('menu');
   }
   const hit = (k: string) => now.has(k) && !padBefore.has(k);
+  const box = menu.hidden ? $('#panel') : menu;
   if (hit('menu') && session) toggleMenu();
-  else if (!menu.hidden) {
-    const items = [...menu.querySelectorAll<HTMLElement>('button, input')].filter((el) => el.offsetParent && !(el as HTMLButtonElement).disabled);
+  else if (!box.hidden) {
+    const items = [...box.querySelectorAll<HTMLElement>('button, input')].filter((el) => el.offsetParent && el !== file && !(el as HTMLButtonElement).disabled);
     const at = items.indexOf(document.activeElement as HTMLElement);
     const editing = document.activeElement === codeInput && codeInput.value.length > 0;
     if (editing && (hit('up') || hit('down'))) {
@@ -251,8 +376,8 @@ function menuPad() {
       const el = document.activeElement;
       if (el === codeInput) joinForm.requestSubmit();
       else if (el instanceof HTMLButtonElement) el.click();
-      else playButton.click();
-    } else if (hit('back') && session) toggleMenu();
+      else if (box === menu) playButton.click();
+    } else if (hit('back') && (session || !worldsBox.hidden)) back();
   }
   padBefore = now;
 }
@@ -271,7 +396,7 @@ const arrows = ['flecha', 'jabalina'].map((name) => {
 });
 const dummy = new THREE.Object3D();
 const HERO = 99, hero = addPlayer(newWorld(1), 0, '');
-Object.assign(hero, { x: -11.5, z: -11.5, a: Math.PI / 4 + 0.35, inv: 0 });
+Object.assign(hero, { x: -2.3, z: -2.3, a: Math.PI / 4 + 0.35, inv: 0 });
 let snapCamera = true, far = 28;
 let lastAct = 'idle';
 
@@ -286,10 +411,48 @@ function clearActors() {
   actors.clear();
   foes.clear();
   names.clear();
+  for (const m of loot.values()) m.removeFromParent();
+  loot.clear();
   arrows.forEach((m) => { m.count = 0; });
 }
 
+const CHIPS: Record<string, string> = { cipres: '#a9764a', olivo: '#a9764a', roca: '#b7aa98', veta: '#e08a4a', mata: '#8fa04a', higuera: '#93b04e' };
 function react(e: Ev) {
+  const mine = e.by === view.me?.id;
+  if (e.k === 'chip' || e.k === 'fell') {
+    const o = land.nodes[e.n], by = view.players.find((p) => p.id === e.by), dir = by ? Math.atan2(o.x - by.x, o.z - by.z) : 0;
+    const hard = e.who === 'roca' || e.who === 'veta', soft = e.who === 'mata' || e.who === 'higuera';
+    const x = o.x - Math.sin(dir) * 0.45, z = o.z - Math.cos(dir) * 0.45, hitter = actors.get(e.by);
+    fx.burst(x, soft ? 0.5 : 0.95, z, soft ? 12 : 9, CHIPS[e.who], 5, soft ? 1.2 : 1.5, 1, dir + Math.PI);
+    if (hard) fx.burst(x, 0.9, z, 5, '#ffd9a0', 7, 0.7, 3, dir + Math.PI);
+    if (hitter && !soft) hitter.hold = Math.max(hitter.hold, 0.055);
+    if (mine && !soft) stage.kick(dir, 0.12);
+    if (e.k === 'chip') terrain.shake(e.n);
+    else {
+      terrain.fell(e.n, e.x);
+      if (hard || soft) fx.dust(o.x, o.z, hard ? 9 : 3, hard ? 1.5 : 0.8);
+      else setTimeout(() => { fx.dust(o.x + Math.sin(e.x) * 3, o.z + Math.cos(e.x) * 3, 12, 1.6); if (view.me && Math.hypot(view.me.x - o.x, view.me.z - o.z) < 14) stage.shake(0.12); }, 900);
+    }
+    play(hard ? 'pick' : 'chop');
+    if (e.k === 'fell' && !hard && !soft) play('fell');
+    return;
+  }
+  if (e.k === 'got') { if (mine) { ui.got(e.who, e.n); play('got'); } return; }
+  if (e.k === 'build' || e.k === 'unbuild') { fx.dust(e.x, e.z, 7, 1.1); play('build'); return; }
+  if (e.k === 'craft' || e.k === 'eat') {
+    if (mine) play(e.k);
+    if (e.k === 'eat') fx.burst(e.x, 1.2, e.z, 10, '#9dff8a', 2.5, 0.8, 1.6);
+    if (mine && e.k === 'craft') ui.say('Hecho');
+    return;
+  }
+  if (e.k === 'alert') {
+    fx.number(e.x, e.z, '!', 'alert');
+    if (view.me && Math.hypot(view.me.x - e.x, view.me.z - e.z) < 16) play('alert');
+    return;
+  }
+  if (e.k === 'loot') { fx.burst(e.x, 0.8, e.z, 24, '#ffcf5a', 6, 1.1, 2.5); ui.title(e.who, 'Arca abierta'); play('clear'); return; }
+  if (e.k === 'clear') { if (view.me && Math.hypot(view.me.x - e.x, view.me.z - e.z) < 30) { if (!land.looted.has(e.n)) ui.title('Ruina despejada', 'Ya puedes abrir su arca'); play('clear'); } return; }
+  if (e.k === 'bed') { if (mine) { ui.say('Volverás aquí cuando caigas'); play('clear'); } return; }
   if (e.k === 'hit' || e.k === 'block') {
     let near: Actor | undefined, best = 1.5;
     for (const f of foes.values()) { const d = Math.hypot(f.x - e.x, f.z - e.z); if (d < best) { best = d; near = f; } }
@@ -307,54 +470,114 @@ function react(e: Ev) {
     fx.dust(e.x, e.z, 5);
     play('die');
   } else if (e.k === 'hurt') {
-    const mine = Number(e.who) === view.me?.id, a = actors.get(Number(e.who));
+    const own = Number(e.who) === view.me?.id, a = actors.get(Number(e.who));
     if (a) a.flash = a.flinch = 1;
     fx.burst(e.x, 1.1, e.z, 9, '#ff3a25', 6);
-    if (mine) { fx.number(e.x, e.z, `-${e.n}`, 'mine'); stage.shake(0.3); play('hurt'); }
-  } else if (e.k === 'spawn') fx.dust(e.x, e.z, 6, 1.4);
-  else if (e.k === 'wave' || e.k === 'clear') play(e.k);
+    if (own) { fx.number(e.x, e.z, `-${e.n}`, 'mine'); stage.shake(0.3); play('hurt'); }
+  }
 }
 
-const text = (el: Element, value: string) => { if (el.textContent !== value) el.textContent = value; };
-const weaponEls = WEAPONS.map((w, i) => {
-  const el = document.createElement('span');
-  el.textContent = `${i + 1} ${w.name}`;
-  $('#weapons').append(el);
-  return el;
-});
-const hpBar = $('#me .hp'), stBar = $('#me .st');
-const fill = (bar: Element, k: number) => { (bar.firstElementChild as HTMLElement).style.transform = `scaleX(${Math.max(0, k).toFixed(3)})`; };
-const party = new Map<number, HTMLElement>();
-
-function drawHud() {
-  const { me, players, wave, rest, enemies, over } = view;
-  if (me) {
-    fill(hpBar, me.hp / MAX_HP);
-    text(hpBar.lastElementChild!, String(Math.ceil(me.hp)));
-    fill(stBar, me.st / MAX_ST);
-    stBar.classList.toggle('low', me.st < WEAPONS[me.w].cost);
-    weaponEls.forEach((el, i) => el.classList.toggle('on', i === me.w));
-    $('#down').hidden = me.act !== 'down' || over;
-    text($('#down small'), `Vuelves en ${Math.max(0, Math.ceil(8 - me.t))}`);
-  }
-  text($('#wave b'), wave ? `Oleada ${wave}` : 'Prepárate');
-  text($('#wave small'), rest > 0 ? `Llegan en ${Math.ceil(rest)}` : enemies.length ? `${enemies.length} en pie` : '');
-  $('#room').hidden = !room && session?.host !== false;
-  const others = players.filter((p) => p.id !== me?.id);
-  for (const [id, el] of party) if (!others.some((p) => p.id === id)) { el.remove(); party.delete(id); }
-  for (const p of others) {
-    let el = party.get(p.id);
-    if (!el) {
-      el = document.createElement('div');
-      el.innerHTML = '<span></span><div class="bar"><i></i></div>';
-      (el.querySelector('i') as HTMLElement).style.background = COLORS[p.id];
-      $('#party').append(el);
-      party.set(p.id, el);
+// --- Botín en el suelo ---
+const loot = new Map<number, THREE.Mesh>(), lootMat = lifeMaterial('#ffffff', 0.7);
+function drawLoot(dt: number) {
+  for (const [id, m] of loot) if (!view.drops.some((d) => d.id === id)) { m.removeFromParent(); loot.delete(id); }
+  for (const d of view.drops) {
+    let m = loot.get(d.id);
+    if (!m) {
+      m = new THREE.Mesh(geometry(d.k === 'saco' ? 'saco' : `item_${d.k}`), lootMat);
+      m.castShadow = true;
+      m.userData.t = 0;
+      m.rotation.y = d.id * 2.4;
+      m.position.set(d.x, 0, d.z);
+      stage.scene.add(m);
+      loot.set(d.id, m);
     }
-    text(el.firstElementChild!, p.name);
-    fill(el.lastElementChild!, p.hp / MAX_HP);
-    el.classList.toggle('out', p.act === 'down');
+    const t = (m.userData.t += dt), k = 1 - Math.exp(-dt * 25);
+    m.position.x += (d.x - m.position.x) * k;
+    m.position.z += (d.z - m.position.z) * k;
+    m.position.y = t < 0.45 ? Math.sin((t / 0.45) * Math.PI) * 0.9 : d.k === 'saco' ? 0 : 0.1 + Math.sin(t * 3 + d.id) * 0.05;
+    m.scale.setScalar(Math.min(1, t * 6) * (d.k === 'saco' ? 1.15 : 1.1));
+    if (d.k !== 'saco') m.rotation.y += dt * 1.6;
   }
+}
+
+// --- Construir ---
+let piece = 0, rot = 0, target: string | null = null, placed = '';
+function setBuilding(on: boolean) {
+  input.mode = on ? 'obra' : 'lucha';
+  if (!on) base.preview(PIECE_LIST[piece], null, 0, false);
+  input.clear();
+}
+/** Pide una acción y dice por qué no se puede. */
+function doAct(a: Act) {
+  const why = session?.act(a) ?? null;
+  if (why) { ui.say(why); play('no'); }
+  return !why;
+}
+function aimAt() {
+  const m = input.mouse && stage.pick(input.mouse.x, input.mouse.y, 0), me = view.me!;
+  if (m) return { x: m.x, z: m.z };
+  // Sin ratón se construye delante: un paso más allá de lo que ocupa el cuerpo.
+  return { x: me.x + Math.sin(input.facing) * 1.7, z: me.z + Math.cos(input.facing) * 1.7 };
+}
+function building() {
+  const me = view.me, kind = PIECE_LIST[piece];
+  if (input.mode !== 'obra' || !me || !session) { ui.building(null, me, null, input.device); return; }
+  const p = aimAt(), key = keyAt(kind, p.x, p.z);
+  if (key !== target) target = key;
+  const c = spot(key), near = Math.hypot(c.x - me.x, c.z - me.z) <= 9;
+  const why = near ? land.problem(kind, key, [...view.players, ...view.enemies]) : 'Demasiado lejos';
+  const poor = Object.entries(pieceInfo(kind).cost).some(([k, n]) => (me.bag[k as Item] ?? 0) < n);
+  base.preview(kind, key, rot, !why && !poor);
+  ui.building(kind, me, land.builds.get(key)?.piece === kind ? '' : why ?? (poor ? 'Faltan materiales' : ''), input.device);
+  // Con el botón pulsado se van poniendo piezas al pasar.
+  if (input.holding && placed && key !== placed && !why && !poor) put();
+  if (!input.holding) placed = '';
+}
+function put() {
+  if (!target || !doAct(['poner', PIECE_LIST[piece], target, rot])) return;
+  placed = target;
+}
+
+/** Qué hay a mano y qué dice el aviso. */
+function handy(): [string, string] | null {
+  const me = view.me;
+  if (!me || me.act === 'down' || input.mode === 'obra' || !session) return null;
+  const key = reachable(land, me);
+  if (!key) return null;
+  if (key.startsWith('arca|')) return [key, 'Abrir el arca'];
+  return key === me.bed ? null : [key, pieceInfo(land.builds.get(key)!.piece).use!];
+}
+function press(k: Press) {
+  const me = view.me;
+  if (!me || me.act === 'down') return;
+  if (ui.open) { if (k === 'bolsa' || k === 'usar') closePanel(); return; }
+  if (k === 'obra') return setBuilding(input.mode !== 'obra');
+  if (k === 'bolsa') { setBuilding(false); return ui.show('bolsa'); }
+  if (k === 'comer') {
+    // Lo que más alimente y aún no se haya comido; si no, lo que haga falta reponer.
+    const foods = (Object.keys(FOOD) as Item[]).filter((f) => me.bag[f]).sort((a, b) => FOOD[b]!.hp - FOOD[a]!.hp);
+    const pick = foods.find((f) => !me.food.some((o) => o.k === f) && me.food.length < 2) ?? foods.find((f) => me.food.some((o) => o.k === f)) ?? foods[0];
+    if (pick) doAct(['comer', pick]); else ui.say('No tienes comida: busca higos o asa carne');
+    return;
+  }
+  if (input.mode === 'obra') {
+    if (typeof k === 'number') piece = Math.min(PIECE_LIST.length - 1, k);
+    else if (k === 'sig') piece = (piece + 1) % PIECE_LIST.length;
+    else if (k === 'ant') piece = (piece + PIECE_LIST.length - 1) % PIECE_LIST.length;
+    else if (k === 'girar') rot = (rot + 1) % 4;
+    else if (k === 'poner') put();
+    else if (k === 'quitar') {
+      const p = aimAt(), key = land.pieceAt(p.x, p.z, PIECE_LIST[piece]);
+      if (key) doAct(['quitar', key]); else ui.say('No hay nada que quitar');
+    }
+    return;
+  }
+  const use = handy();
+  if (k !== 'usar' || !use) return;
+  const kind = land.builds.get(use[0])?.piece;
+  if (kind === 'taller' || kind === 'hoguera' || kind === 'cofre') ui.show(use[0]);
+  else doAct(['usar', use[0]]);
 }
 
 function draw(dt: number) {
@@ -424,7 +647,10 @@ function draw(dt: number) {
     m.instanceMatrix.needsUpdate = true;
   }
   for (const e of view.events) if (e.id > seenEvent) { seenEvent = e.id; react(e); }
-  if (session) drawHud();
+  drawLoot(dt);
+  terrain.update(me?.x ?? hero.x, me?.z ?? hero.z, dt, snapCamera);
+  base.update(me, players, dt);
+  veil.uVeil.value = me ? 1 : 0;
   wind.uPush.value.forEach((v, i) => { const p = players[i]; v.set(p?.x ?? 999, 0, p?.z ?? 0); });
   if (me) stage.follow(me.x, me.z, dt, snapCamera, far);
   else { // portada: el héroe junto al fuego
@@ -446,17 +672,19 @@ const paused = () => frozen || (!menu.hidden && session?.host === true && !room)
 
 function advance(forced?: Omit<Cmd, 'n'>) {
   if (!session) return;
-  const idle = !menu.hidden || document.hidden;
-  const cmd = forced ?? (idle ? { ...neutral, a: view.me?.a ?? 0, w: view.me?.w ?? 0 } : input.read(view, mouseAim));
+  const idle = !menu.hidden || ui.open !== null || document.hidden;
+  const cmd = forced ?? (idle ? { ...neutral, a: view.me?.a ?? 0, w: view.me?.w ?? 0 } : input.read(view, mouseAim, land));
   session.step(cmd);
 }
 let pending = 0;
 let last = performance.now();
-let ended = false;
 function tick(now: number, render: boolean) {
   const dt = Math.min((now - last) / 1000, 0.25);
   last = now;
-  if (render) menuPad();
+  if (render) {
+    menuPad();
+    for (const k of input.poll()) if (menu.hidden && session && !frozen) press(k);
+  }
   if (!paused()) {
     pending += dt;
     for (; pending >= STEP; pending -= STEP) advance();
@@ -464,10 +692,14 @@ function tick(now: number, render: boolean) {
   if (!render) return;
   if (session) view = session.view(frozen ? 1 : pending / STEP);
   draw(frozen ? 0 : dt);
-  if (view.over !== ended) {
-    ended = view.over;
-    if (ended) showMenu(`Habéis resistido ${view.wave - 1} oleadas`.replace(' 1 oleadas', ' 1 oleada'), session!.host ? 'Las ruinas siguen ahí.' : 'El anfitrión puede empezar otra vez.');
-    else if (session && !menu.hidden) hideMenu();
+  if (session) {
+    // Un cambio de la isla se nota aquí: lo talado cae con su evento y lo que vuelve a crecer reaparece.
+    if (land.gone.size !== goneSize) { goneSize = land.gone.size; for (let i = 0; i < land.nodes.length; i++) if (land.gone.has(i) !== goneSeen.has(i)) { if (land.gone.has(i)) goneSeen.add(i); else goneSeen.delete(i); terrain.show(i); } }
+    building();
+    const use = handy();
+    input.usable = use !== null && !ui.open; // con un panel abierto, la A es de sus botones
+    ui.update(view, frozen ? 0 : dt, use?.[1] ?? null, input.device);
+    if (!frozen && (sinceSave += dt) > 20) saveNow();
   }
   if (!menu.hidden) showHelp();
   fx.update(frozen ? 0 : dt);
@@ -476,7 +708,8 @@ function tick(now: number, render: boolean) {
   stage.render();
   frame++;
 }
-let frame = 0;
+let frame = 0, goneSize = 0;
+let goneSeen = new Set<number>();
 stage.renderer.setAnimationLoop((now) => { if (!document.hidden) tick(Math.max(now, last), true); });
 
 // Con la pestaña oculta el navegador para el dibujo, y con él pararía la partida de todos si es la del anfitrión.
@@ -484,9 +717,9 @@ stage.renderer.setAnimationLoop((now) => { if (!document.hidden) tick(Math.max(n
 const ticker = new Worker(URL.createObjectURL(new Blob(['setInterval(() => postMessage(0), 33)'], { type: 'text/javascript' })));
 ticker.onmessage = () => { if (document.hidden && session && (room || !session.host)) tick(performance.now(), false); };
 document.addEventListener('visibilitychange', () => { if (document.hidden && session?.host && !room && menu.hidden && !testing) pauseMenu(); });
-addEventListener('pagehide', () => { session?.close(); room?.close(); });
+addEventListener('pagehide', () => { if (session?.host) saveNow(); session?.close(); room?.close(); });
 
-stage.setMap(TITLE_SEED, makeObstacles(TITLE_SEED));
+setLand(TITLE);
 setBusy(false); // antes de home(): un botón desactivado no recibe el foco
 home();
 // Compila de antemano los shaders de la pelea: si no, el primer enemigo da un tirón. No se liberan a propósito.
@@ -511,24 +744,42 @@ if (testing) {
     if (!(session instanceof HostSession)) throw new Error('Solo en la partida del anfitrión');
     return session;
   };
-  const begin = () => { if (session) leave(); return startHost(); };
+  const begin = () => { if (session) leave(); return startHost(true); };
   const states: Record<string, () => void> = {
     'active-play': begin,
     /** Pelea con los tres enemigos preparando el golpe y el jugador atacando: para revisar el aspecto. */
     combat: () => {
       const h = begin(), w = h.world;
-      w.rest = 1e9;
-      w.wave = 3;
+      w.wild = 1e9;
       Object.assign(w.players[0], { x: 0, z: 0, inv: 0, a: 0.5 });
       const at: [Kind, number, number][] = [['lobo', 2.2, 3], ['legionario', -1.6, 2.6], ['satiro', 6, -3], ['lobo', -5, -2], ['satiro', -4, 6], ['legionario', 5, 5]];
-      for (const [k, x, z] of at) Object.assign(spawnEnemy(w, k, { x, z }), { a: Math.atan2(-x, -z), act: 'wind', t: KINDS[k].wind * 0.3 });
+      for (const [k, x, z] of at) Object.assign(spawnEnemy(w, k, { x, z }), { a: Math.atan2(-x, -z), act: 'wind', mad: true, t: KINDS[k].wind * 0.3 });
       for (let i = 0; i < 8; i++) advance({ x: 0, z: 0, a: 0.5, b: 1, w: 0, l: 0 });
     },
     'game-over': () => {
-      const h = begin();
-      h.world.wave = 4;
-      Object.assign(h.world.players[0], { act: 'down', hp: 0 });
+      const w = begin().world, p = w.players[0];
+      w.wild = 1e9;
+      Object.assign(p, { inv: 0, bag: { madera: 12, piedra: 5 } });
+      hurtPlayer(w, p, 999, 0);
       advance(neutral);
+    },
+    /** Una casa hecha, con todos los muebles y la bolsa llena. */
+    base: () => {
+      const h = begin(), w = h.world, p = w.players[0];
+      w.wild = 1e9;
+      Object.assign(p, { x: 13, z: 15, bag: { madera: 900, piedra: 200, fibra: 200, hierro: 40, cuero: 30, carne: 6, higo: 9, asado: 3 } });
+      w.land.nodes.forEach((o, i) => { if (Math.hypot(o.x - 13, o.z - 14) < 12) w.land.gone.set(i, Infinity); });
+      const go = (k: (typeof PIECE_LIST)[number], key: string, turn = 0) => { const why = h.act(['poner', k, key, turn]); if (why) console.info(k, key, why); };
+      for (let i = 5; i < 8; i++) for (let j = 5; j < 7; j++) go('suelo', `s|${i}|${j}`);
+      for (let i = 5; i < 8; i++) { go('muro', `h|${i}|5`); go(i === 6 ? 'puerta' : 'muro', `h|${i}|7`); }
+      for (let j = 5; j < 7; j++) { go('muro', `v|5|${j}`); go('muro', `v|8|${j}`); }
+      for (let i = 5; i < 8; i++) for (let j = 5; j < 7; j++) go('tejado', `t|${i}|${j}`);
+      go('cama', 'm|5|5', 1); go('cofre', 'm|7|5', 3); go('hoguera', 'm|4|8'); go('taller', 'm|8|8', 3);
+      go('antorcha', 'm|5|7'); go('antorcha', 'm|7|7');
+      for (let i = 3; i < 9; i++) go('estacas', `h|${i}|10`);
+      for (let j = 7; j < 10; j++) go('estacas', `v|3|${j}`);
+      p.z = 17;
+      snapCamera = true;
     },
   };
   Object.assign(window, {
@@ -555,16 +806,23 @@ if (testing) {
       },
       place: (x: number, z: number) => { Object.assign(host().world.players[0], { x, z }); snapCamera = true; },
       zoom: (distance = 28) => { far = distance; snapCamera = true; },
-      /** Quita oleadas y enemigos, para probar controles sin sobresaltos. */
-      calm: () => { Object.assign(host().world, { enemies: [], queue: [], rest: 1e9 }); },
-      spawn: (k: Kind, x: number, z: number) => { spawnEnemy(host().world, k, { x, z }); },
+      /** Quita los enemigos y no deja que vengan más, para probar sin sobresaltos. */
+      calm: () => { Object.assign(host().world, { enemies: [], wild: 1e9 }); },
+      spawn: (k: Kind, x: number, z: number) => { spawnEnemy(host().world, k, { x, z }).mad = true; },
+      give: (bag: Record<string, number>, id = 0) => { const p = host().world.players.find((o) => o.id === id)!; p.bag = { ...p.bag, ...bag } as typeof p.bag; },
+      gear: (up: number[], armor = 0) => { Object.assign(host().world.players[0], { up, armor }); },
+      sites: () => land.sites.map((s) => ({ name: s.name, x: s.x, z: s.z, arca: s.arca })),
+      node: (k: string) => { const i = land.nodes.findIndex((n) => n.k === k && !land.gone.has(land.nodes.indexOf(n))); return { i, ...land.nodes[i] }; },
+      /** Píxel de la pantalla donde se ve un punto del suelo. */
+      pixel: (x: number, z: number) => { const v = new THREE.Vector3(x, 0, z).project(stage.camera); return [((v.x + 1) / 2) * innerWidth, ((1 - v.y) / 2) * innerHeight]; },
     },
   });
   Object.defineProperty(window, '__THREE_GAME_DIAGNOSTICS__', {
     get: () => ({
-      frame, arena: ARENA,
-      wave: view.wave, over: view.over, host: session?.host ?? null, room: room?.code ?? null,
-      player: view.me && { ...view.me },
+      frame, host: session?.host ?? null, room: room?.code ?? null,
+      player: view.me && { ...view.me, top: maxHp(view.me) },
+      mode: input.mode, panel: ui.open, prompt: $('#prompt').hidden ? null : $('#prompt span').textContent,
+      builds: session ? [...land.builds].map(([k, b]) => [k, b.piece]) : [], gone: session ? [...land.gone.keys()] : [], drops: view.drops.map((d) => ({ k: d.k, x: d.x, z: d.z })),
       players: view.players.map((p) => ({ id: p.id, name: p.name, x: p.x, z: p.z, w: p.w, hp: p.hp })),
       enemies: view.enemies.map((e) => ({ id: e.id, k: e.k, x: e.x, z: e.z, hp: e.hp, act: e.act })),
       renderer: { ...stage.renderer.info.render, ...stage.renderer.info.memory },

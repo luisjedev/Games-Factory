@@ -1,0 +1,356 @@
+// El mundo: isla generada por semilla, lo que ha cambiado en ella y sus choques. Sin three.js ni DOM.
+// Anfitrión e invitados generan la misma isla; por la red solo viajan los cambios (`Change`).
+import { PIECES, isItem, isPiece, pieceInfo, type Bag, type Item, type Piece } from './items.ts';
+
+export type Vec = { x: number; z: number };
+export const COAST = 112; // radio medio de la isla
+export const CELL = 2; // lado de la cuadrícula de construcción
+export const REACH = 9; // hasta dónde se construye
+const GRID = 4; // lado de las casillas donde se buscan choques
+const PAD = 0.7; // más que el radio del cuerpo más grande
+export const SEEN = 8; // lado de las casillas exploradas
+const TAU = Math.PI * 2;
+
+/** Mulberry32 con el estado fuera, para poder guardarlo y repetirlo. */
+export function rand(s: { rng: number }) {
+  s.rng = (s.rng + 0x6d2b79f5) | 0;
+  let t = Math.imul(s.rng ^ (s.rng >>> 15), 1 | s.rng);
+  t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+  return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+}
+export const dist = (a: Vec, b: Vec) => Math.hypot(a.x - b.x, a.z - b.z);
+export const smooth = (a: number, b: number, x: number) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
+
+/** Ruido de valor suave y repetible, entre 0 y 1. */
+export function noise(seed: number) {
+  const h = (x: number, y: number) => {
+    let n = Math.imul(x, 374761393) + Math.imul(y, 668265263) + Math.imul(seed, 1274126177);
+    n = Math.imul(n ^ (n >>> 13), 1274126177);
+    return ((n ^ (n >>> 16)) >>> 0) / 4294967296;
+  };
+  const one = (x: number, y: number) => {
+    const i = Math.floor(x), j = Math.floor(y), f = x - i, g = y - j, u = f * f * (3 - 2 * f), v = g * g * (3 - 2 * g);
+    return (h(i, j) * (1 - u) + h(i + 1, j) * u) * (1 - v) + (h(i, j + 1) * (1 - u) + h(i + 1, j + 1) * u) * v;
+  };
+  return (x: number, y: number) => one(x, y) * 0.55 + one(x * 2.1 + 9, y * 2.1) * 0.3 + one(x * 4.3, y * 4.3 + 5) * 0.15;
+}
+
+export type NodeKind = 'cipres' | 'olivo' | 'roca' | 'veta' | 'mata' | 'higuera';
+/** `r`: radio de choque; `soft`: no estorba el paso; `back`: segundos hasta que vuelve a crecer. */
+export const NODES: Record<NodeKind, { hp: number; r: number; soft?: boolean; back: number; gives: [Item, number][] }> = {
+  cipres: { hp: 66, r: 0.42, back: 900, gives: [['madera', 5]] },
+  olivo: { hp: 80, r: 0.5, back: 900, gives: [['madera', 6], ['fibra', 1]] },
+  roca: { hp: 90, r: 0.85, back: 1200, gives: [['piedra', 5]] },
+  veta: { hp: 120, r: 0.9, back: 1500, gives: [['hierro', 3], ['piedra', 2]] },
+  mata: { hp: 1, r: 0.5, soft: true, back: 600, gives: [['fibra', 2]] },
+  higuera: { hp: 1, r: 0.6, soft: true, back: 480, gives: [['higo', 3], ['fibra', 1]] },
+};
+export type Node = Vec & { k: NodeKind; s: number; a: number };
+export type Prop = Vec & { name: string; a: number; r: number };
+export type Site = Vec & { name: string; r: number; ring: number; arca: Vec; fires: Vec[] };
+export type Solid = Vec & { r: number; hx?: number; hz?: number; node?: number; build?: string; soft?: boolean; door?: boolean; low?: boolean };
+export type Build = { piece: Piece; rot: number; bag?: Bag };
+
+export type Change =
+  | ['t', number] | ['r', number] // recurso agotado, recurso de vuelta
+  | ['b', string, Piece, number] | ['x', string] | ['c', string, Bag] // pieza puesta, quitada, contenido de un cofre
+  | ['l', number] | ['e', number]; // arca vaciada, casilla explorada
+export type LandState = { g: [number, number][]; b: [string, Piece, number, Bag?][]; l: number[]; e: number[] };
+
+const NAMES = ['Foro hundido', 'Templo de Vesta', 'Termas viejas', 'Villa de Druso', 'Mausoleo sin nombre', 'Puesto de la Séptima', 'Santuario de Pan'];
+
+/** Centro y forma de una casilla. `s|i|j` suelo, `t` techo, `m` mueble, `h` borde a lo largo de x, `v` a lo largo de z. */
+export function spot(key: string) {
+  const [layer, a, b] = key.split('|'), i = Number(a), j = Number(b);
+  return {
+    layer, i, j,
+    x: (i + (layer === 'v' ? 0 : 0.5)) * CELL, z: (j + (layer === 'h' ? 0 : 0.5)) * CELL,
+    hx: layer === 'v' ? 0.13 : CELL / 2, hz: layer === 'h' ? 0.13 : CELL / 2,
+  };
+}
+const LAYER = { suelo: 's', techo: 't', mueble: 'm' } as const;
+/** Casilla de una pieza al señalar un punto del suelo: la celda, o su borde más cercano. */
+export function keyAt(piece: Piece, x: number, z: number) {
+  const slot = PIECES[piece].slot, u = x / CELL, v = z / CELL;
+  if (slot !== 'borde') return `${LAYER[slot]}|${Math.floor(u)}|${Math.floor(v)}`;
+  return Math.abs(u - Math.round(u)) < Math.abs(v - Math.round(v)) ? `v|${Math.round(u)}|${Math.floor(v)}` : `h|${Math.floor(u)}|${Math.round(v)}`;
+}
+const KEY = /^[stmhv]\|-?\d{1,2}\|-?\d{1,2}$/;
+export const fits = (piece: Piece, key: unknown): key is string => {
+  if (typeof key !== 'string' || !KEY.test(key)) return false;
+  const slot = PIECES[piece].slot;
+  return slot === 'borde' ? key[0] === 'h' || key[0] === 'v' : key[0] === LAYER[slot];
+};
+export const ROOF_SIDES = (i: number, j: number) => ({
+  cells: [`t|${i - 1}|${j}`, `t|${i + 1}|${j}`, `t|${i}|${j - 1}`, `t|${i}|${j + 1}`],
+  edges: [`v|${i}|${j}`, `v|${i + 1}|${j}`, `h|${i}|${j}`, `h|${i}|${j + 1}`],
+});
+
+export class Land {
+  seed: number;
+  nodes: Node[] = [];
+  props: Prop[] = [];
+  sites: Site[] = [];
+  paths: [Vec, Vec][] = [];
+  gone = new Map<number, number>(); // recurso -> segundo en que vuelve
+  builds = new Map<string, Build>();
+  looted = new Set<number>();
+  seen = new Set<number>();
+  rev = 0; // cambia con las construcciones
+  private grid = new Map<number, Solid[]>();
+  private n: ReturnType<typeof noise>;
+
+  constructor(seed: number, state?: LandState) {
+    this.seed = seed;
+    this.n = noise(seed);
+    this.generate();
+    if (state) this.load(state);
+  }
+
+  // --- Forma de la isla ---
+  /** Metros hasta el agua: negativo dentro del mar. */
+  shore(x: number, z: number) {
+    const d = Math.hypot(x, z) || 1, a = x / d, b = z / d;
+    return COAST + (this.n(a * 2.2 + 50, b * 2.2 + 50) - 0.5) * 34 + (this.n(a * 7 + 90, b * 7) - 0.5) * 7 - d;
+  }
+  /** Cuánto hay de calzada en un punto, de 0 a 1. */
+  road(x: number, z: number) {
+    const w = (this.n(x * 0.35 + 40, z * 0.35) - 0.5) * 2.2;
+    let k = 1 - smooth(5, 6.8, Math.hypot(x, z) + w);
+    for (const s of this.sites) k = Math.max(k, 1 - smooth(s.r - 1.6, s.r, dist(s, { x, z }) + w));
+    for (const [a, b] of this.paths) {
+      const dx = b.x - a.x, dz = b.z - a.z, t = Math.max(0, Math.min(1, ((x - a.x) * dx + (z - a.z) * dz) / (dx * dx + dz * dz)));
+      const d = Math.hypot(a.x + dx * t - x, a.z + dz * t - z);
+      if (d > 5) continue;
+      k = Math.max(k, (1 - smooth(1.3, 2.5, d + w * 0.8)) * smooth(0.3, 0.52, this.n(x * 0.11, z * 0.11 + 70)) );
+    }
+    return k;
+  }
+  /** Tierra pisada o arena frente a hierba. */
+  bare(x: number, z: number, road = this.road(x, z), shore = this.shore(x, z)) {
+    let trail = 0;
+    for (const [a, b] of this.paths) {
+      const dx = b.x - a.x, dz = b.z - a.z, t = Math.max(0, Math.min(1, ((x - a.x) * dx + (z - a.z) * dz) / (dx * dx + dz * dz)));
+      trail = Math.max(trail, 1 - smooth(1.2, 3, Math.hypot(a.x + dx * t - x, a.z + dz * t - z)));
+    }
+    return Math.min(1, Math.max(road * 0.85, trail * 0.9, smooth(0.5, 0.74, this.n(x * 0.09, z * 0.09)) * 0.9, 1 - smooth(5, 10, shore)));
+  }
+
+  private generate() {
+    const s = { rng: this.seed ^ 0x5eed }, spin = rand(s) * TAU;
+    // Tres ruinas cerca y cuatro lejos, unidas por caminos.
+    for (let i = 0; i < 7; i++) {
+      const ring = i < 3 ? 1 : 2, a = spin + (ring === 1 ? (i / 3) * TAU : ((i - 3) / 4) * TAU + 0.5) + (rand(s) - 0.5) * 0.5;
+      const d = ring === 1 ? 42 + rand(s) * 10 : 74 + rand(s) * 10, x = Math.sin(a) * d, z = Math.cos(a) * d;
+      const from = ring === 1 ? { x: 0, z: 0 } : this.sites.slice(0, 3).reduce((p, q) => (dist(p, { x, z }) < dist(q, { x, z }) ? p : q));
+      this.paths.push([{ x: from.x, z: from.z }, { x, z }]);
+      this.sites.push({ x, z, name: '', r: 7.5 + ring, ring, arca: { x, z }, fires: [] });
+    }
+    const names = [...NAMES];
+    for (const site of this.sites) site.name = names.splice(Math.floor(rand(s) * names.length), 1)[0];
+
+    const prop = (name: string, x: number, z: number, a: number, r: number) => { this.props.push({ name, x, z, a, r }); if (r) this.add({ x, z, r }); };
+    const onPath = (x: number, z: number) => this.paths.some(([a, b]) => {
+      const dx = b.x - a.x, dz = b.z - a.z, t = Math.max(0, Math.min(1, ((x - a.x) * dx + (z - a.z) * dz) / (dx * dx + dz * dz)));
+      return Math.hypot(a.x + dx * t - x, a.z + dz * t - z) < 2.4;
+    });
+    const columns = (c: Vec, count: number, near: number, far: number) => {
+      const placed: Vec[] = [];
+      for (let tries = 0; placed.length < count && tries < 200; tries++) {
+        const a = rand(s) * TAU, d = near + rand(s) * (far - near), p = { x: c.x + Math.sin(a) * d, z: c.z + Math.cos(a) * d };
+        if (onPath(p.x, p.z) || placed.some((q) => dist(p, q) < 3.6)) continue; // siempre se cabe entre dos
+        placed.push(p);
+        const k = rand(s), square = Math.floor(rand(s) * 4) * (Math.PI / 2) + (rand(s) - 0.5) * 0.3;
+        if (k < 0.28) prop(`caida${1 + Math.floor(rand(s) * 2)}`, p.x, p.z, rand(s) * TAU, 1.05);
+        else prop(k < 0.55 ? 'columna' : `columna_rota${1 + Math.floor(rand(s) * 3)}`, p.x, p.z, square, 0.7);
+        if (rand(s) < 0.35) prop(rand(s) < 0.5 ? 'anfora' : 'anfora_rota', p.x + 1, p.z + 0.5, rand(s) * TAU, 0);
+      }
+    };
+    const fire = (x: number, z: number) => prop('brasero', x, z, 0, 0.5);
+    // Plaza de partida: despejada, con dos braseros.
+    columns({ x: 0, z: 0 }, 5, 6.5, 8.5);
+    for (const [x, z] of [[-3.6, -3.6], [3.6, 3.6]]) fire(x, z);
+    this.sites.forEach((site, i) => {
+      const a = Math.atan2(this.paths[i][0].x - site.x, this.paths[i][0].z - site.z); // hacia donde llega el camino
+      const back = { x: site.x - Math.sin(a) * 3.4, z: site.z - Math.cos(a) * 3.4 };
+      site.arca = back;
+      this.props.push({ name: 'arca', ...back, a: a - Math.PI / 2, r: 0 });
+      this.add({ ...back, r: 0.7 });
+      for (const side of [-1, 1]) {
+        const p = { x: back.x + side * 1.45, z: back.z - side * 1.45 }; // a izquierda y derecha en pantalla: si no, uno taparía el arca
+        site.fires.push(p);
+        fire(p.x, p.z);
+      }
+      // Arco por el que entra el camino: sus dos pilares chocan.
+      const g = { x: site.x + Math.sin(a) * site.r, z: site.z + Math.cos(a) * site.r };
+      this.props.push({ name: 'arco_ruina', ...g, a: a - Math.PI / 2, r: 0 });
+      for (const side of [-1, 1]) this.add({ x: g.x + Math.cos(a) * side * 1.75, z: g.z - Math.sin(a) * side * 1.75, r: 0.72 });
+      columns(site, 6 + site.ring * 2, 5.2, site.r + 1.5);
+    });
+
+    // --- Recursos: una rejilla con cada punto movido, más densa donde el ruido dice bosque ---
+    const S = 3.8, half = Math.ceil((COAST + 22) / S);
+    const put = (k: NodeKind, x: number, z: number) => {
+      const i = this.nodes.length;
+      this.nodes.push({ k, x, z, s: 0.85 + rand(s) * 0.35, a: rand(s) * TAU });
+      this.add({ x, z, r: NODES[k].r, node: i, soft: NODES[k].soft });
+    };
+    const clear = (x: number, z: number, gap: number) => !this.near(x, z).some((o) => dist(o, { x, z }) < o.r + gap);
+    for (const site of this.sites) for (let i = 0, tries = 0; i < 2 + site.ring && tries < 60; tries++) {
+      const a = rand(s) * TAU, d = site.r + 1 + rand(s) * 4, x = site.x + Math.sin(a) * d, z = site.z + Math.cos(a) * d;
+      if (onPath(x, z) || !clear(x, z, 1.4) || this.shore(x, z) < 6) continue;
+      put('veta', x, z);
+      i++;
+    }
+    for (let j = -half; j <= half; j++) for (let i = -half; i <= half; i++) {
+      const x = (i + 0.5 + (rand(s) - 0.5) * 0.6) * S, z = (j + 0.5 + (rand(s) - 0.5) * 0.6) * S, k = rand(s), t = rand(s), d = Math.hypot(x, z);
+      if (d < 11 || this.shore(x, z) < 7 || onPath(x, z) || this.sites.some((o) => dist(o, { x, z }) < o.r + 0.5) || !clear(x, z, 1)) continue;
+      const wood = this.n(x * 0.035 + 11, z * 0.035 + 23), dense = smooth(0.36, 0.6, wood) * smooth(12, 30, d);
+      if (k < 0.1 + dense * 0.62) put(t < 0.52 ? 'cipres' : 'olivo', x, z);
+      else if (k > 0.94) put('roca', x, z);
+      else if (k > 0.8) put(t < 0.24 ? 'higuera' : 'mata', x, z);
+    }
+  }
+
+  // --- Choques ---
+  private cells(o: Solid) {
+    const rx = (o.hx ?? o.r) + PAD, rz = (o.hz ?? o.r) + PAD, out: number[] = [];
+    for (let i = Math.floor((o.x - rx) / GRID); i <= Math.floor((o.x + rx) / GRID); i++)
+      for (let j = Math.floor((o.z - rz) / GRID); j <= Math.floor((o.z + rz) / GRID); j++) out.push(i * 1000 + j);
+    return out;
+  }
+  private add(o: Solid) {
+    for (const c of this.cells(o)) {
+      const list = this.grid.get(c);
+      if (list) list.push(o); else this.grid.set(c, [o]);
+    }
+  }
+  /** Lo que hay cerca de un punto, también lo que no estorba. No incluye recursos agotados. */
+  near(x: number, z: number): Solid[] {
+    const list = this.grid.get(Math.floor(x / GRID) * 1000 + Math.floor(z / GRID)) ?? [];
+    return this.gone.size ? list.filter((o) => o.node === undefined || !this.gone.has(o.node)) : list;
+  }
+  /** Recursos a menos de `r` metros de un punto. */
+  nodesNear(x: number, z: number, r: number) {
+    const found = new Set<number>();
+    for (let i = Math.floor((x - r) / GRID); i <= Math.floor((x + r) / GRID); i++) for (let j = Math.floor((z - r) / GRID); j <= Math.floor((z + r) / GRID); j++)
+      for (const o of this.grid.get(i * 1000 + j) ?? []) if (o.node !== undefined && !this.gone.has(o.node) && dist(o, { x, z }) < r + o.r) found.add(o.node);
+    return [...found];
+  }
+  /** Saca un cuerpo de los obstáculos y del agua. Devuelve la normal del último choque. */
+  collide(b: Vec, r: number, friend: boolean): Vec | null {
+    let normal: Vec | null = null;
+    for (let pass = 0; pass < 2; pass++) for (const o of this.near(b.x, b.z)) { // dos pasadas: las esquinas de un muro
+      if (o.soft || (o.door && friend)) continue;
+      const p = nearest(o, b), dx = b.x - p.x, dz = b.z - p.z, d = Math.hypot(dx, dz), min = r + (o.hx ? 0 : o.r);
+      if (d >= min) continue;
+      if (d > 1e-6) normal = { x: dx / d, z: dz / d };
+      else normal = o.hx && o.hx < o.hz! ? { x: Math.sign(b.x - o.x) || 1, z: 0 } : o.hx ? { x: 0, z: Math.sign(b.z - o.z) || 1 } : { x: 1, z: 0 };
+      b.x = p.x + normal.x * min;
+      b.z = p.z + normal.z * min;
+    }
+    const d = Math.hypot(b.x, b.z), out = 1.2 + r - (d > 80 ? this.shore(b.x, b.z) : 99);
+    if (out > 0) {
+      b.x -= (b.x / d) * out;
+      b.z -= (b.z / d) * out;
+    }
+    return normal;
+  }
+  /** ¿Choca ahí una flecha? Pasan por encima de las estacas y de las matas. */
+  blocks(p: Vec) {
+    return this.near(p.x, p.z).some((o) => !o.soft && !o.low && (dist(nearest(o, p), p) < (o.hx ? 0.05 : o.r)));
+  }
+  /** ¿Hay un muro entre dos cuerpos? Sin esto se pegaría a través de las paredes. */
+  walled(a: Vec, b: Vec) {
+    if (!this.builds.size) return false;
+    const steps = Math.ceil(dist(a, b) / 0.2);
+    for (let i = 1; i < steps; i++) {
+      const p = { x: a.x + ((b.x - a.x) * i) / steps, z: a.z + ((b.z - a.z) * i) / steps };
+      if (this.near(p.x, p.z).some((o) => o.hx && !o.low && Math.abs(p.x - o.x) < o.hx && Math.abs(p.z - o.z) < o.hz!)) return true;
+    }
+    return false;
+  }
+  /** ¿Cabe un cuerpo sin tocar nada? */
+  free(p: Vec, r: number) {
+    return this.shore(p.x, p.z) > 4 && !this.near(p.x, p.z).some((o) => !o.soft && dist(nearest(o, p), p) < r + (o.hx ? 0 : o.r));
+  }
+
+  // --- Construcción ---
+  /** Por qué no se puede poner una pieza ahí, o null si se puede. No mira el coste. */
+  problem(piece: Piece, key: string, bodies: Vec[]): string | null {
+    const c = spot(key), info = pieceInfo(piece);
+    if (this.builds.has(key)) return 'Ya hay algo ahí';
+    if (this.shore(c.x, c.z) < 4) return 'Demasiado cerca del agua';
+    const edge = info.slot === 'borde', box: Solid = { x: c.x, z: c.z, r: 0, hx: edge ? c.hx : CELL / 2 - 0.1, hz: edge ? c.hz : CELL / 2 - 0.1 };
+    const around = new Set([[-1, -1], [-1, 1], [1, -1], [1, 1]].flatMap(([i, j]) => this.near(c.x + i * 0.9, c.z + j * 0.9)));
+    if (info.slot !== 'techo') for (const o of around) {
+      if (o.build || (edge && o.soft)) continue;
+      const hit = info.slot === 'mueble' ? dist(o, c) < o.r + info.r! : dist(nearest(box, o), o) < o.r - 0.05;
+      if (hit) return o.node === undefined ? 'Hay una ruina en medio' : 'Hay que despejar el terreno antes';
+    }
+    if (info.slot === 'mueble' && bodies.some((b) => dist(b, c) < info.r! + 0.5)) return 'Hay alguien en medio';
+    if (info.slot === 'techo') {
+      const { cells, edges } = ROOF_SIDES(c.i, c.j);
+      if (!cells.some((k) => this.builds.has(k)) && !edges.some((k) => this.builds.has(k) && this.builds.get(k)!.piece !== 'estacas')) return 'Necesita un muro o un tejado al lado';
+    }
+    return null;
+  }
+  /** Pieza que se quitaría al señalar un punto: primero la del tipo elegido, luego lo que haya encima. */
+  pieceAt(x: number, z: number, piece: Piece) {
+    const cell = `${Math.floor(x / CELL)}|${Math.floor(z / CELL)}`;
+    return [keyAt(piece, x, z), `m|${cell}`, keyAt('muro', x, z), `t|${cell}`, `s|${cell}`].find((k) => this.builds.has(k)) ?? null;
+  }
+
+  // --- Cambios y guardado ---
+  apply(c: Change) {
+    switch (c[0]) {
+      case 't': this.gone.set(c[1], Infinity); break;
+      case 'r': this.gone.delete(c[1]); break;
+      case 'b': this.place(c[1], { piece: c[2], rot: c[3], bag: c[2] === 'cofre' ? {} : undefined }); break;
+      case 'x': {
+        this.builds.delete(c[1]);
+        for (const [cell, list] of this.grid) if (list.some((o) => o.build === c[1])) this.grid.set(cell, list.filter((o) => o.build !== c[1]));
+        this.rev++;
+        break;
+      }
+      case 'c': { const b = this.builds.get(c[1]); if (b) b.bag = c[2]; break; }
+      case 'l': this.looted.add(c[1]); break;
+      case 'e': this.seen.add(c[1]); break;
+    }
+  }
+  private place(key: string, b: Build) {
+    const c = spot(key), info = pieceInfo(b.piece);
+    this.builds.set(key, b);
+    this.rev++;
+    if (info.slot === 'borde') this.add({ x: c.x, z: c.z, r: 0, hx: c.hx, hz: c.hz, build: key, door: b.piece === 'puerta', low: b.piece === 'estacas' });
+    else if (info.slot === 'mueble') this.add({ x: c.x, z: c.z, r: info.r!, build: key });
+  }
+  save(): LandState {
+    return {
+      g: [...this.gone], l: [...this.looted], e: [...this.seen],
+      b: [...this.builds].map(([k, b]) => (b.bag ? [k, b.piece, b.rot, b.bag] : [k, b.piece, b.rot])),
+    };
+  }
+  /** Admite datos de un archivo o de la red: lo que no encaja se ignora. */
+  private load(s: LandState) {
+    const list = (v: unknown): any[] => (Array.isArray(v) ? v : []);
+    for (const g of list(s.g)) if (this.nodes[g?.[0]]) this.gone.set(g[0], Number.isFinite(g[1]) ? g[1] : Infinity);
+    for (const b of list(s.b)) if (isPiece(b?.[1]) && fits(b[1], b[0]) && !this.builds.has(b[0])) {
+      this.place(b[0], { piece: b[1], rot: Math.abs(Math.trunc(Number(b[2]) || 0)) % 4, bag: b[1] === 'cofre' ? cleanBag(b[3]) : undefined });
+    }
+    for (const i of list(s.l)) if (this.sites[i]) this.looted.add(i);
+    for (const i of list(s.e)) if (Number.isInteger(i)) this.seen.add(i);
+  }
+}
+
+export function cleanBag(raw: unknown): Bag {
+  const bag: Bag = {};
+  if (raw && typeof raw === 'object') for (const [k, n] of Object.entries(raw)) if (isItem(k) && Number.isInteger(n) && n > 0) bag[k] = Math.min(n, 9999);
+  return bag;
+}
+export const seenAt = (x: number, z: number) => (Math.floor(x / SEEN) + 50) * 100 + Math.floor(z / SEEN) + 50;
+
+function nearest(o: Solid, p: Vec): Vec {
+  if (!o.hx) return o;
+  return { x: Math.max(o.x - o.hx, Math.min(o.x + o.hx, p.x)), z: Math.max(o.z - o.hz!, Math.min(o.z + o.hz!, p.z)) };
+}

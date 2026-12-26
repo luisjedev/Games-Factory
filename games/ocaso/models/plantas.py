@@ -127,6 +127,17 @@ for i, (o, c) in enumerate(((rgb("#2f4a26"), rgb("#7d9a48")), (rgb("#4a5a2c"), r
     copa(p, rng, [((0, 0, 0.38), (0.62, 0.6, 0.46)), ((0.48, 0.25, 0.28), (0.42, 0.42, 0.34)), ((-0.4, -0.3, 0.27), (0.45, 0.42, 0.33))], 2300, 0.15, 0.042, o, c, np.array([0, 0, 0.2]), 0.6)
     p.objeto(f"mata{i + 1}")
 
+rng = np.random.default_rng(24)  # higuera: mata alta de hoja ancha con el fruto a la vista
+p = Planta()
+for a in (0.3, 2.4, 4.5):
+    p.tronco([(0, 0, -0.05), (0.14 * np.cos(a), 0.14 * np.sin(a), 0.35), (0.34 * np.cos(a), 0.34 * np.sin(a), 0.75)], [0.07, 0.05, 0.03])
+copa(p, rng, [((0, 0, 0.92), (0.6, 0.6, 0.46)), ((0.42, 0.25, 0.7), (0.42, 0.42, 0.34)), ((-0.38, -0.32, 0.72), (0.44, 0.42, 0.34)), ((0.05, -0.45, 0.62), (0.36, 0.36, 0.3))], 620, 0.26, 0.095, rgb("#35562c"), rgb("#93b04e"), np.array([0, 0, 0.6]), 0.8)
+for k in range(24):
+    d = esfera_azar(rng, 1)[0] * [1, 1, 0.5] + [0, 0, 0.35]
+    d = d / np.linalg.norm(d)
+    p.bola(np.array([0, 0, 0.8]) + d * [0.74, 0.74, 0.5], [0.062, 0.062, 0.075], mezcla(rgb("#5a2a5c")[None], rgb("#a85a86")[None], [rng.random()])[0], 0.4, n=8, m=10)
+p.objeto("higuera")
+
 rng = np.random.default_rng(31)  # lavanda
 p = Planta()
 for k in range(46):
