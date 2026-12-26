@@ -118,6 +118,8 @@ export type EnemyAct = 'move' | 'wind' | 'atk' | 'rest' | 'stun';
 export type Enemy = Vec & {
   id: number; k: Kind; a: number; hp: number; act: EnemyAct; t: number;
   hit: boolean; side: number; vx: number; vz: number;
+  /** Quienes ya han esquivado rodando el golpe en curso. */
+  miss?: number[];
   /** Enfadado: persigue. `home`: por donde ronda. `site`: ruina que guarda, o -1. */
   mad: boolean; home: Vec; site: number;
   /** Viene a por la base. `prey`: la pieza que ataca ahora. */
@@ -618,6 +620,7 @@ function setAct(e: Enemy, act: EnemyAct) {
   e.act = act;
   e.t = 0;
   e.hit = false;
+  e.miss = [];
 }
 
 function stepEnemy(w: World, e: Enemy) {
@@ -679,8 +682,9 @@ function stepEnemy(w: World, e: Enemy) {
     if (M.range && !e.hit) {
       let hit = false; // un mismo golpe alcanza a varios
       for (const p of w.players) {
-        if (dist(p, e) > M.range + PLAYER_R || Math.abs(angleDiff(angleTo(e, p), e.a)) > M.arc / 2 + 0.2 || apart(p)) continue;
-        if (hurtPlayer(w, p, M.dmg, angleTo(e, p), e)) hit = true;
+        if (dist(p, e) > M.range + PLAYER_R || Math.abs(angleDiff(angleTo(e, p), e.a)) > M.arc / 2 + 0.2 || apart(p) || e.miss?.includes(p.id)) continue;
+        if (p.act === 'roll' && p.t < ROLL.safe) (e.miss ??= []).push(p.id);
+        else if (hurtPlayer(w, p, M.dmg, angleTo(e, p), e)) hit = true;
       }
       if (hit) e.hit = true;
     }

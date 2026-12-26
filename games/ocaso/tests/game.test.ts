@@ -2,7 +2,7 @@ import { TOP_LEVEL, cleanTalents, levelOf } from '../src/talentos.ts';
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import {
-  AID, ATTACK, DODGE, GATHER, GUARD, MAX_HP, WEAPONS, maxSt, statsFor, RESPAWN, SPECIAL, STEP, act, addPlayer, angleTo, gatherTime, hurtEnemy, hurtPlayer, canSleep, damaged, maxHp, newWorld, reachable, ruined, waveOf, spawnEnemy, step,
+  AID, ATTACK, DODGE, GATHER, GUARD, KINDS, MAX_HP, WEAPONS, maxSt, statsFor, RESPAWN, SPECIAL, STEP, act, addPlayer, angleTo, gatherTime, hurtEnemy, hurtPlayer, canSleep, damaged, maxHp, newWorld, reachable, ruined, waveOf, spawnEnemy, step,
   type Cmd, type World,
 } from '../src/sim.ts';
 import { GEAR, SLOTS, bare as naked, make, wield } from '../src/equipo.ts';
@@ -109,6 +109,16 @@ test('rodar evita el daño y corta un ataque', () => {
   run(w, 0.5);
   assert.equal(hurtPlayer(w, p, 50, 0), true);
   assert.equal(p.hp, MAX_HP - 50);
+});
+
+test('rodar justo antes o durante el golpe lo esquiva entero', () => {
+  for (const k of ['minotauro', 'legionario'] as const) for (const early of [0.2, 0.1, 0.02]) {
+    const w = arena(), p = w.players[0];
+    const e = spawnEnemy(w, k, { x: 0, z: 2.4 });
+    Object.assign(e, { a: Math.PI, act: 'wind', mad: true, t: KINDS[k].wind - early });
+    run(w, 0.8, { x: 1, a: 0, b: DODGE });
+    assert.equal(p.hp, MAX_HP, `${k} ${early}`);
+  }
 });
 
 test('cada pulsación es un golpe, tres son el combo, y el especial de la lanza avanza poco', () => {
