@@ -52,7 +52,16 @@ export const MAX_LEVEL = 3;
 export const POWER = [0, 1, 1.3, 1.65]; // daño según el nivel del arma
 export const ARMOR = [1, 0.8, 0.65]; // parte del daño que pasa
 
-type Gear = { up: number[]; armor: number };
+/** Herramientas, en el orden de sus ranuras. No ocupan sitio en la bolsa y se usan solas. */
+export const TOOLS = [{ id: 'hacha', name: 'Hacha', use: 'Árboles y plantas' }, { id: 'pico', name: 'Pico', use: 'Piedra y hierro' }] as const;
+export const TOOL_SPEED = [0, 1, 1.45, 2.1];
+const TOOL_COSTS: (Bag | null)[][] = [
+  [null, { madera: 3, piedra: 2 }, { hierro: 3, madera: 6 }, { hierro: 8, cuero: 4 }],
+  [null, { madera: 3, piedra: 3 }, { hierro: 4, madera: 6 }, { hierro: 9, cuero: 4 }],
+];
+
+type Gear = { up: number[]; armor: number; tools: number[] };
+export type Station = 'taller' | 'hoguera' | 'mano';
 export type Recipe = { id: string; name: string; note: string; icon: string; cost: Bag | null };
 const WEAPON_COSTS: (Bag | null)[][] = [
   [null, null, { hierro: 4, cuero: 2 }, { hierro: 10, cuero: 5 }],
@@ -63,8 +72,16 @@ const WEAPON_IDS = ['gladius', 'lanza', 'arco'];
 const WEAPON_NAMES = ['Gladius', 'Lanza', 'Arco'];
 const ROMAN = ['', 'I', 'II', 'III'];
 
-/** Recetas de una estación para un jugador. Sin `cost`, ya está al máximo. */
-export function recipes(at: 'taller' | 'hoguera', p: Gear): Recipe[] {
+function toolRecipe(p: Gear, i: number): Recipe {
+  const { id, name, use } = TOOLS[i], next = p.tools[i] + 1, max = next > MAX_LEVEL;
+  return {
+    id, icon: id, cost: max ? null : TOOL_COSTS[i][next], name: next === 1 ? name : `${name} ${ROMAN[Math.min(next, MAX_LEVEL)]}`,
+    note: max ? 'Al máximo' : next === 1 ? `${use}` : `${Math.round((TOOL_SPEED[next] / TOOL_SPEED[next - 1] - 1) * 100)} % más rápido y +1 por recurso`,
+  };
+}
+/** Recetas de una estación para un jugador; `mano`: sin estación, las primeras herramientas. Sin `cost`, ya está al máximo. */
+export function recipes(at: Station, p: Gear): Recipe[] {
+  if (at === 'mano') return TOOLS.flatMap((_, i) => (p.tools[i] ? [] : [toolRecipe(p, i)]));
   if (at === 'hoguera') return [
     { id: 'asado', name: 'Carne asada', note: '+30 de vida y +10 de energía durante 10 min', icon: 'asado', cost: { carne: 1 } },
     { id: 'guiso', name: 'Guiso', note: '+35 de vida y +40 de energía durante 15 min', icon: 'guiso', cost: { carne: 2, higo: 2 } },
@@ -82,12 +99,14 @@ export function recipes(at: 'taller' | 'hoguera', p: Gear): Recipe[] {
       id: 'armadura', icon: 'cuero', cost: p.armor >= 2 ? null : p.armor ? { cuero: 8, hierro: 8 } : { cuero: 6, fibra: 6 },
       name: p.armor ? 'Coraza reforzada' : 'Coraza de cuero', note: p.armor >= 2 ? 'Al máximo' : `Recibes un ${p.armor ? 35 : 20} % menos de daño`,
     },
+    ...TOOLS.map((_, i) => toolRecipe(p, i)),
   ];
 }
 /** Aplica una receta ya pagada. */
 export function finish(p: Gear & { bag: Bag }, id: string) {
-  const w = WEAPON_IDS.indexOf(id);
-  if (w >= 0) p.up[w]++;
+  const w = WEAPON_IDS.indexOf(id), t = TOOLS.findIndex((o) => o.id === id);
+  if (t >= 0) p.tools[t]++;
+  else if (w >= 0) p.up[w]++;
   else if (id === 'armadura') p.armor++;
   else give(p.bag, id as Item, 1);
 }

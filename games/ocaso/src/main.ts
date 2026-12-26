@@ -4,16 +4,16 @@ import { createFx } from './fx.ts';
 import { createBase } from './base.ts';
 import { createInput, gamepads, type Press } from './input.ts';
 import { PIECE_LIST, FOOD, pieceInfo, type Item } from './items.ts';
-import { Land, keyAt, spot } from './land.ts';
+import { Land, NODES, keyAt, spot, type NodeKind } from './land.ts';
 import { CODE_CHARS, CODE_LENGTH, cleanCode, joinRoom, openRoom, type Room } from './link.ts';
 import { EMPTY, GuestSession, HostSession, cleanName, type Session } from './net.ts';
 import { lifeMaterial, veil, wind } from './material.ts';
 import { readSave, type Save } from './save.ts';
 import { QUALITY, createStage, type Quality } from './scene.ts';
 import { mute, play, wake } from './sound.ts';
-import { KINDS, STEP, addPlayer, hurtPlayer, maxHp, newWorld, reachable, spawnEnemy, type Act, type Cmd, type Ev, type Kind } from './sim.ts';
+import { KINDS, STEP, addPlayer, gatherTime, hurtPlayer, maxHp, newWorld, nodeAt, reachable, spawnEnemy, type Act, type Cmd, type Ev, type Kind } from './sim.ts';
 import { createTerrain } from './terrain.ts';
-import { createUi } from './ui.ts';
+import { createUi, type Prompt } from './ui.ts';
 
 const $ = <T extends HTMLElement = HTMLElement>(s: string) => document.querySelector<T>(s)!;
 const canvas = $<HTMLCanvasElement>('canvas'), menu = $('#menu'), hud = $('#hud'), labels = $('#labels');
@@ -106,8 +106,8 @@ function saveNow() {
 const since = (seconds: number) => (seconds < 3600 ? `${Math.max(1, Math.round(seconds / 60))} min` : `${Math.floor(seconds / 3600)} h ${Math.round((seconds % 3600) / 60)} min`);
 
 const HELP = {
-  teclado: [['WASD', 'moverte'], ['Ratón', 'apuntar'], ['Clic izquierdo', 'atacar, talar y picar'], ['Clic derecho', 'ataque especial'], ['Espacio', 'rodar'], ['1 2 3 o rueda', 'cambiar de arma'], ['E', 'usar lo que tengas al lado'], ['F', 'comer'], ['B', 'construir'], ['Tab', 'bolsa y mapa'], ['Esc', 'menú']],
-  mando: [['Stick izquierdo', 'moverte'], ['Stick derecho', 'apuntar (opcional)'], ['X o RT', 'atacar, talar y picar'], ['Y o LT', 'ataque especial'], ['B', 'rodar'], ['A', 'usar lo que tengas al lado, o rodar'], ['LB y RB', 'cambiar de arma'], ['Cruceta ↑', 'construir'], ['Cruceta ↓', 'comer'], ['Vista', 'bolsa y mapa'], ['Menú', 'abrir el menú']],
+  teclado: [['WASD', 'moverte'], ['Ratón', 'apuntar'], ['Clic izquierdo', 'atacar: 3 clics, 3 golpes'], ['Clic derecho', 'ataque especial'], ['Espacio', 'rodar'], ['1 2 3 o rueda', 'cambiar de arma'], ['E', 'usar, o mantener para recolectar'], ['F', 'comer'], ['B', 'construir'], ['Tab', 'bolsa y mapa'], ['Esc', 'menú']],
+  mando: [['Stick izquierdo', 'moverte'], ['Stick derecho', 'apuntar (opcional)'], ['X o RT', 'atacar: 3 pulsaciones, 3 golpes'], ['Y o LT', 'ataque especial'], ['B', 'rodar'], ['A', 'usar o rodar; mantener, recolectar'], ['LB y RB', 'cambiar de arma'], ['Cruceta ↑', 'construir'], ['Cruceta ↓', 'comer'], ['Vista', 'bolsa y mapa'], ['Menú', 'abrir el menú']],
 };
 let helpFor = '';
 function showHelp() {
@@ -448,12 +448,12 @@ function clearActors() {
   arrows.forEach((m) => { m.count = 0; });
 }
 
-const CHIPS: Record<string, string> = { cipres: '#a9764a', olivo: '#a9764a', roca: '#b7aa98', veta: '#e08a4a', mata: '#8fa04a', higuera: '#93b04e' };
+const CHIPS: Record<string, string> = { cipres: '#a9764a', olivo: '#a9764a', roca: '#b7aa98', veta: '#e08a4a', mata: '#8fa04a', higuera: '#93b04e', rama: '#a9764a', canto: '#b7aa98' };
 function react(e: Ev) {
   const mine = e.by === view.me?.id;
   if (e.k === 'chip' || e.k === 'fell') {
     const o = land.nodes[e.n], by = view.players.find((p) => p.id === e.by), dir = by ? Math.atan2(o.x - by.x, o.z - by.z) : 0;
-    const hard = e.who === 'roca' || e.who === 'veta', soft = e.who === 'mata' || e.who === 'higuera';
+    const hard = e.who === 'roca' || e.who === 'veta', soft = NODES[e.who as NodeKind].soft;
     const x = o.x - Math.sin(dir) * 0.45, z = o.z - Math.cos(dir) * 0.45, hitter = actors.get(e.by);
     fx.burst(x, soft ? 0.5 : 0.95, z, soft ? 12 : 9, CHIPS[e.who], 5, soft ? 1.2 : 1.5, 1, dir + Math.PI);
     if (hard) fx.burst(x, 0.9, z, 5, '#ffd9a0', 7, 0.7, 3, dir + Math.PI);
@@ -580,6 +580,18 @@ function handy(): [string, string] | null {
   if (key.startsWith('arca|')) return [key, 'Abrir el arca'];
   return key === me.bed ? null : [key, pieceInfo(land.builds.get(key)!.piece).use!];
 }
+/** Recurso que se puede sacar, o el que no por falta de herramienta. */
+function gatherable(): { i: number; ok: boolean; prompt: Prompt } | null {
+  const me = view.me;
+  if (!me || !['idle', 'rec'].includes(me.act) || input.mode === 'obra' || !session) return null;
+  const mine = nodeAt(land, me, me.tools), i = mine >= 0 ? mine : nodeAt(land, me);
+  if (i < 0) return null;
+  const { k } = land.nodes[i], { tool, label } = NODES[k], ok = mine >= 0;
+  return {
+    i, ok, prompt: ok ? { text: 'Recolectar', note: label, k: me.act === 'rec' ? me.t / gatherTime(k, me.tools) : 0 }
+      : { text: `${label}: necesitas ${tool ? 'un pico' : 'un hacha'}`, note: '' },
+  };
+}
 function press(k: Press) {
   const me = view.me;
   if (!me || me.act === 'down') return;
@@ -606,7 +618,8 @@ function press(k: Press) {
     return;
   }
   const use = handy();
-  if (k !== 'usar' || !use) return;
+  if (k !== 'usar') return;
+  if (!use) { if (gatherable()?.ok === false) { ui.say('Haz la herramienta en tu bolsa'); play('no'); } return; }
   const kind = land.builds.get(use[0])?.piece;
   if (kind === 'taller' || kind === 'hoguera' || kind === 'cofre') ui.show(use[0]);
   else doAct(['usar', use[0]]);
@@ -629,7 +642,7 @@ function draw(dt: number) {
       stage.scene.add(a.root);
       actors.set(p.id, a);
     }
-    if (posePlayer(a, p, dt)) {
+    if (posePlayer(a, p, dt, p.act === 'rec' ? NODES[land.nodes[p.node].k].tool : undefined)) {
       fx.swing(p, a.root, p.act === 'esp' || p.combo === 2 ? '#ff9a3c' : '#ffd9a0');
       if (p.w === 0 && p.act === 'atk' && p.combo === 2) fx.dust(p.x + Math.sin(p.a) * 1.6, p.z + Math.cos(p.a) * 1.6, 7, 1.2);
       play(p.w === 2 ? 'bow' : 'swing');
@@ -705,7 +718,7 @@ const paused = () => frozen || (!menu.hidden && session?.host === true && !room)
 function advance(forced?: Omit<Cmd, 'n'>) {
   if (!session) return;
   const idle = !menu.hidden || ui.open !== null || document.hidden;
-  const cmd = forced ?? (idle ? { ...neutral, a: view.me?.a ?? 0, w: view.me?.w ?? 0 } : input.read(view, mouseAim, land));
+  const cmd = forced ?? (idle ? { ...neutral, a: view.me?.a ?? 0, w: view.me?.w ?? 0 } : input.read(view, mouseAim));
   session.step(cmd);
 }
 let pending = 0;
@@ -731,7 +744,9 @@ function tick(now: number, render: boolean) {
     building();
     const use = handy();
     input.usable = use !== null && !ui.open; // con un panel abierto, la A es de sus botones
-    ui.update(view, frozen ? 0 : dt, use?.[1] ?? null, input.device);
+    const node = use ? null : gatherable();
+    input.gatherable = node?.ok === true && !ui.open;
+    ui.update(view, frozen ? 0 : dt, use ? { text: use[1], note: '' } : node?.prompt ?? null, input.device);
   }
   if (!menu.hidden) showHelp();
   fx.update(frozen ? 0 : dt);
@@ -842,7 +857,7 @@ if (testing) {
       calm: () => { Object.assign(host().world, { enemies: [], wild: 1e9 }); },
       spawn: (k: Kind, x: number, z: number) => { spawnEnemy(host().world, k, { x, z }).mad = true; },
       give: (bag: Record<string, number>, id = 0) => { const p = host().world.players.find((o) => o.id === id)!; p.bag = { ...p.bag, ...bag } as typeof p.bag; },
-      gear: (up: number[], armor = 0) => { Object.assign(host().world.players[0], { up, armor }); },
+      gear: (up: number[], armor = 0, tools = [1, 1]) => { Object.assign(host().world.players[0], { up, armor, tools }); },
       sites: () => land.sites.map((s) => ({ name: s.name, x: s.x, z: s.z, arca: s.arca })),
       node: (k: string) => { const i = land.nodes.findIndex((n) => n.k === k && !land.gone.has(land.nodes.indexOf(n))); return { i, ...land.nodes[i] }; },
       /** Píxel de la pantalla donde se ve un punto del suelo. */

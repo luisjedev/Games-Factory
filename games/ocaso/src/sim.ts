@@ -1,12 +1,12 @@
 // Reglas del juego, sin three.js ni DOM. El anfitrión ejecuta `step`; los invitados solo `stepPlayer`, para predecirse.
-import { ARMOR, FOOD, MAX_FOOD, POWER, finish, give, has, isItem, isPiece, move, pay, pieceInfo, recipes, type Bag, type Item, type Piece } from './items.ts';
-import { Land, NODES, REACH, dist, fits, rand, seenAt, spot, type Change, type LandState, type Vec } from './land.ts';
+import { ARMOR, FOOD, MAX_FOOD, POWER, TOOL_SPEED, finish, give, has, isItem, isPiece, move, pay, pieceInfo, recipes, type Bag, type Item, type Piece } from './items.ts';
+import { CELL, Land, NODES, REACH, dist, fits, rand, seenAt, spot, type Change, type LandState, type NodeKind, type Vec } from './land.ts';
 
 export { rand, type Vec };
 /** Orden de un jugador para un paso. `a`: ángulo al que apunta, con dirección (sin a, cos a). `b`: botones.
  * `l`: parte del avance del golpe que se usa (0-1), para llegar al enemigo sin pasarse de largo. */
 export type Cmd = { n: number; x: number; z: number; a: number; b: number; w: number; l: number };
-export const ATTACK = 1, SPECIAL = 2, DODGE = 4;
+export const ATTACK = 1, SPECIAL = 2, DODGE = 4, GATHER = 8;
 
 export const STEP = 1 / 60;
 export const MAX_PLAYERS = 4;
@@ -15,9 +15,12 @@ export const MAX_ST = 100;
 export const PLAYER_R = 0.45;
 const SPEED = 6.4;
 const GRIP = 0.24; // cuánto se acerca la velocidad a la pedida en cada paso: arranca y frena en unas centésimas
-export const ROLL = { dur: 0.34, speed: 14, safe: 0.28, cost: 22 };
-const QUEUE = 0.25; // un botón pulsado un poco antes de tiempo se guarda
+export const ROLL = { dur: 0.34, speed: 11.5, safe: 0.28, cost: 22 };
+const QUEUE = 0.3; // un botón pulsado un poco antes de tiempo se guarda
 const COMBO_GAP = 0.45;
+const REGEN = 13, WAIT = 0.9; // energía por segundo, y segundos sin recuperarla tras gastarla
+/** Segundos entre los golpes con que se recolecta. */
+export const SWING = 0.55, SWING_HIT = 0.55; // y en qué parte de cada uno llega el golpe
 export const RESPAWN = 6;
 
 export type Move = {
@@ -29,42 +32,44 @@ export type Weapon = { name: string; combo: Move[]; special: Move; cost: number 
 const TAU = Math.PI * 2;
 export const WEAPONS: Weapon[] = [
   {
-    name: 'Gladius', cost: 35,
+    name: 'Gladius', cost: 45,
     combo: [
-      { dur: 0.44, hits: [0.12], free: 0.25, dmg: 13, range: 2.3, arc: 2.2, lunge: 0.7, push: 3.5, walk: 0.3 },
-      { dur: 0.44, hits: [0.11], free: 0.25, dmg: 13, range: 2.3, arc: 2.2, lunge: 0.7, push: 3.5, walk: 0.3 },
-      { dur: 0.68, hits: [0.23], free: 0.46, dmg: 28, range: 2.6, arc: 2, lunge: 1.1, push: 11, heavy: true, walk: 0.1 },
+      { dur: 0.44, hits: [0.12], free: 0.25, dmg: 13, range: 2.3, arc: 2.2, lunge: 0.6, push: 2, walk: 0.3 },
+      { dur: 0.44, hits: [0.11], free: 0.25, dmg: 13, range: 2.3, arc: 2.2, lunge: 0.6, push: 2, walk: 0.3 },
+      { dur: 0.68, hits: [0.23], free: 0.46, dmg: 28, range: 2.6, arc: 2, lunge: 0.9, push: 6, heavy: true, walk: 0.1 },
     ],
-    special: { dur: 0.66, hits: [0.16, 0.38], free: 0.52, dmg: 22, range: 2.9, arc: TAU, lunge: 0, push: 9, heavy: true, walk: 0.6 },
+    special: { dur: 0.66, hits: [0.16, 0.38], free: 0.52, dmg: 22, range: 2.9, arc: TAU, lunge: 0, push: 5, heavy: true, walk: 0.5 },
   },
   {
-    name: 'Lanza', cost: 35,
+    name: 'Lanza', cost: 45,
     combo: [
-      { dur: 0.5, hits: [0.15], free: 0.31, dmg: 17, range: 3.5, arc: 0.7, lunge: 0.6, push: 5, walk: 0.25 },
-      { dur: 0.5, hits: [0.14], free: 0.31, dmg: 17, range: 3.5, arc: 0.7, lunge: 0.6, push: 5, walk: 0.25 },
-      { dur: 0.76, hits: [0.26], free: 0.54, dmg: 32, range: 3.4, arc: 3.4, lunge: 0.5, push: 12, heavy: true, walk: 0.1 },
+      { dur: 0.5, hits: [0.15], free: 0.31, dmg: 17, range: 3.5, arc: 0.7, lunge: 0.5, push: 2.5, walk: 0.25 },
+      { dur: 0.5, hits: [0.14], free: 0.31, dmg: 17, range: 3.5, arc: 0.7, lunge: 0.5, push: 2.5, walk: 0.25 },
+      { dur: 0.76, hits: [0.26], free: 0.54, dmg: 32, range: 3.4, arc: 3.4, lunge: 0.4, push: 6.5, heavy: true, walk: 0.1 },
     ],
-    special: { dur: 0.62, hits: [0.14, 0.23, 0.32, 0.41], free: 0.5, dmg: 15, range: 2.6, arc: 1.7, lunge: 6, push: 7, heavy: true, walk: 0 },
+    special: { dur: 0.66, hits: [0.16, 0.28, 0.4], free: 0.54, dmg: 19, range: 3.2, arc: 0.95, lunge: 2.2, push: 3, heavy: true, walk: 0 },
   },
   {
-    name: 'Arco', cost: 40,
+    name: 'Arco', cost: 45,
     combo: [
-      { dur: 0.52, hits: [0.18], free: 0.34, dmg: 15, range: 0, arc: 0, lunge: 0, push: 3, arrows: 1, walk: 0.5 },
-      { dur: 0.52, hits: [0.18], free: 0.34, dmg: 15, range: 0, arc: 0, lunge: 0, push: 3, arrows: 1, walk: 0.5 },
-      { dur: 0.7, hits: [0.28], free: 0.5, dmg: 28, range: 0, arc: 0, lunge: 0, push: 10, arrows: 1, heavy: true, walk: 0.35 },
+      { dur: 0.52, hits: [0.18], free: 0.34, dmg: 15, range: 0, arc: 0, lunge: 0, push: 2, arrows: 1, walk: 0.5 },
+      { dur: 0.52, hits: [0.18], free: 0.34, dmg: 15, range: 0, arc: 0, lunge: 0, push: 2, arrows: 1, walk: 0.5 },
+      { dur: 0.7, hits: [0.28], free: 0.5, dmg: 28, range: 0, arc: 0, lunge: 0, push: 5, arrows: 1, heavy: true, walk: 0.35 },
     ],
-    special: { dur: 0.78, hits: [0.3], free: 0.56, dmg: 15, range: 0, arc: 0.8, lunge: 0, push: 7, arrows: 5, heavy: true, walk: 0.15 },
+    special: { dur: 0.78, hits: [0.3], free: 0.56, dmg: 15, range: 0, arc: 0.8, lunge: 0, push: 4, arrows: 5, heavy: true, walk: 0.15 },
   },
 ];
 
-export type PlayerAct = 'idle' | 'atk' | 'esp' | 'roll' | 'down';
+export type PlayerAct = 'idle' | 'atk' | 'esp' | 'roll' | 'rec' | 'down';
 export type Player = Vec & {
   id: number; name: string; a: number; hp: number; st: number; w: number;
   act: PlayerAct; t: number; combo: number; gap: number; inv: number;
   q: number; qt: number; dx: number; dz: number; mx: number; mz: number; vx: number; vz: number; go: number; kills: number;
   bag: Bag; up: number[]; armor: number; food: { k: Item; t: number }[]; bed: string; calm: number;
+  /** Nivel del hacha y del pico; `node`: lo que está recolectando; `wait`: segundos hasta que vuelve la energía. */
+  tools: number[]; node: number; wait: number;
 };
-const KEEP = ['x', 'z', 'hp', 'w', 'kills', 'bag', 'up', 'armor', 'food', 'bed'] as const;
+const KEEP = ['x', 'z', 'hp', 'w', 'kills', 'bag', 'up', 'armor', 'food', 'bed', 'tools'] as const;
 /** Lo que se guarda de un jugador entre partidas. */
 export type SavedPlayer = Pick<Player, (typeof KEEP)[number]>;
 export type Kind = 'lobo' | 'satiro' | 'legionario';
@@ -87,7 +92,6 @@ export type World = {
   seed: number; rng: number; tick: number; time: number; nextId: number; nextEv: number;
   players: Player[]; enemies: Enemy[]; shots: Shot[]; events: Ev[]; drops: Drop[];
   land: Land; changes: Change[];
-  hurt: Map<number, number>; // vida que les queda a los recursos tocados
   clear: Map<number, number>; // ruina despejada -> segundo en que vuelven sus guardianes
   guards: Set<number>; // ruinas con los guardianes fuera
   wild: number; // segundos hasta que puede aparecer otra manada
@@ -108,7 +112,7 @@ export const angleDiff = (a: number, b: number) => Math.atan2(Math.sin(a - b), M
 export function newWorld(seed: number, land?: LandState): World {
   return {
     seed, rng: seed, tick: 0, time: 0, nextId: 1, nextEv: 1, players: [], enemies: [], shots: [], events: [], drops: [],
-    land: new Land(seed, land), changes: [], hurt: new Map(), clear: new Map(), guards: new Set(), wild: 5,
+    land: new Land(seed, land), changes: [], clear: new Map(), guards: new Set(), wild: 5,
   };
 }
 /** Todo cambio de la isla pasa por aquí: se aplica y queda apuntado para los invitados. */
@@ -125,7 +129,7 @@ export function addPlayer(w: World, id: number, name: string, saved?: SavedPlaye
   const p: Player = {
     id, name, x: Math.sin(a) * 1.5, z: Math.cos(a) * 1.5, a: Math.PI / 4, hp: MAX_HP, st: MAX_ST, w: 0, act: 'idle', t: 0,
     combo: 0, gap: 0, inv: 2, q: 0, qt: 0, dx: 0, dz: 0, mx: 0, mz: 0, vx: 0, vz: 0, go: 0, kills: 0,
-    bag: {}, up: [1, 0, 0], armor: 0, food: [], bed: '', calm: 0, ...structuredClone(saved),
+    bag: {}, up: [1, 0, 0], armor: 0, food: [], bed: '', calm: 0, tools: [0, 0], node: -1, wait: 0, ...structuredClone(saved),
   };
   if (p.hp <= 0) revive(w, p); // se fue estando caído
   w.players.push(p);
@@ -148,12 +152,31 @@ function begin(p: Player, act: PlayerAct, cmd: Cmd) {
   p.go = cmd.l;
 }
 
+/** Recurso al alcance de la mano: solo uno, el más cercano. Con `tools`, solo los que se pueden sacar. */
+export function nodeAt(land: Land, p: Vec, tools?: number[]): number {
+  let best = 1.35, found = -1;
+  for (const i of land.nodesNear(p.x, p.z, best)) {
+    const n = land.nodes[i], d = dist(n, p) - NODES[n.k].r;
+    if (d < best && (!tools || canGather(n.k, tools))) { best = d; found = i; }
+  }
+  return found;
+}
+export const canGather = (k: NodeKind, tools: number[]) => NODES[k].tool === undefined || tools[NODES[k].tool!] > 0;
+/** Segundos que se tarda en sacar un recurso: siempre un número entero de golpes. */
+export const gatherTime = (k: NodeKind, tools: number[]) => {
+  const { tool, time } = NODES[k], all = time / TOOL_SPEED[tool === undefined ? 1 : tools[tool]];
+  return Math.max(0, Math.round(all / SWING - SWING_HIT)) * SWING + SWING * SWING_HIT;
+};
+
+/** Lo que suelta un jugador en un paso: un golpe del arma, o uno a lo que está recolectando. */
+export type Blow = Move | { node: number; done: boolean };
+
 /** Avanza a un jugador un paso y devuelve los golpes que suelta. Solo modifica `p`. */
-export function stepPlayer(p: Player, cmd: Cmd, land: Land): Move[] {
-  const out: Move[] = [];
+export function stepPlayer(p: Player, cmd: Cmd, land: Land): Blow[] {
+  const out: Blow[] = [];
   p.inv = Math.max(0, p.inv - STEP);
   if (p.act === 'down') return out;
-  p.st = Math.min(maxSt(p), p.st + 30 * STEP);
+  if ((p.wait = Math.max(0, p.wait - STEP)) <= 0) p.st = Math.min(maxSt(p), p.st + REGEN * STEP);
   p.gap = Math.max(0, p.gap - STEP);
 
   const len = Math.hypot(cmd.x, cmd.z);
@@ -165,7 +188,7 @@ export function stepPlayer(p: Player, cmd: Cmd, land: Land): Move[] {
   else if ((p.qt -= STEP) <= 0) p.q = p.qt = 0;
 
   // Antes que los botones: con el ataque mantenido también se cambia de arma, entre golpe y golpe.
-  const free = p.act === 'idle' || ((p.act === 'atk' || p.act === 'esp') && p.t >= moveOf(p).free);
+  const free = p.act === 'idle' || p.act === 'rec' || ((p.act === 'atk' || p.act === 'esp') && p.t >= moveOf(p).free);
   if (free && cmd.w !== p.w && p.up[cmd.w]) {
     p.act = 'idle';
     p.t = 0;
@@ -176,16 +199,25 @@ export function stepPlayer(p: Player, cmd: Cmd, land: Land): Move[] {
   if (p.q === DODGE && p.act !== 'roll' && p.st >= ROLL.cost) {
     begin(p, 'roll', cmd);
     p.st -= ROLL.cost;
+    p.wait = WAIT;
     p.a = len > 0.2 ? Math.atan2(mx, mz) : cmd.a;
     p.dx = Math.sin(p.a);
     p.dz = Math.cos(p.a);
   } else if (free && p.q === SPECIAL && p.st >= WEAPONS[p.w].cost) {
     begin(p, 'esp', cmd);
     p.st -= WEAPONS[p.w].cost;
+    p.wait = WAIT;
   } else if (free && p.q & (ATTACK | SPECIAL)) {
     p.combo = p.act === 'atk' || p.gap > 0 ? (p.combo + 1) % 3 : 0;
     begin(p, 'atk', cmd);
   }
+
+  // Recolectar: hay que estarse quieto y mantener el botón. Moverse, golpear o rodar lo corta.
+  if (p.act === 'idle' || p.act === 'rec') {
+    // -2: acaba de sacar algo. Hay que soltar el botón antes de ir a por lo siguiente.
+    const hold = cmd.b & GATHER && len < 0.3, i = !hold ? -1 : p.node === -2 ? -2 : nodeAt(land, p, p.tools);
+    if (i !== p.node || i < 0) { p.act = i < 0 ? 'idle' : 'rec'; p.node = i; p.t = 0; }
+  } else p.node = -1;
 
   // La velocidad propia persigue a la pedida: da peso sin perder respuesta.
   const pace = SPEED * (p.act === 'atk' || p.act === 'esp' ? moveOf(p).walk : 1);
@@ -217,6 +249,16 @@ export function stepPlayer(p: Player, cmd: Cmd, land: Land): Move[] {
       p.act = 'idle';
       p.t = 0;
     }
+  } else if (p.act === 'rec') {
+    const o = land.nodes[p.node], before = p.t, all = gatherTime(o.k, p.tools);
+    p.a += angleDiff(angleTo(p, o), p.a) * 0.25;
+    p.t += STEP;
+    if (p.t >= all) {
+      out.push({ node: p.node, done: true });
+      p.act = 'idle';
+      p.node = -2;
+      p.t = 0;
+    } else if ((before + SWING * (1 - SWING_HIT)) % SWING > (p.t + SWING * (1 - SWING_HIT)) % SWING) out.push({ node: p.node, done: false });
   } else if (len > 0.1) {
     p.a += angleDiff(Math.atan2(mx, mz), p.a) * 0.3;
   }
@@ -234,8 +276,8 @@ export function hurtPlayer(w: World, p: Player, dmg: number, a: number) {
   p.hp = Math.max(0, p.hp - dmg);
   p.inv = 0.45;
   p.calm = 0;
-  p.vx = Math.sin(a) * 7;
-  p.vz = Math.cos(a) * 7;
+  p.vx = Math.sin(a) * 4.5;
+  p.vz = Math.cos(a) * 4.5;
   emit(w, 'hurt', p, dmg, String(p.id));
   if (p.hp === 0) {
     p.act = 'down';
@@ -261,19 +303,20 @@ export function drop(w: World, at: Vec, k: Drop['k'], n: number): Drop {
   return d;
 }
 
-/** Un recurso recibe un golpe. */
-function hitNode(w: World, i: number, dmg: number, a: number, p: Player) {
-  const node = w.land.nodes[i], info = NODES[node.k], left = (w.hurt.get(i) ?? info.hp) - dmg;
-  if (left > 0) {
-    w.hurt.set(i, left);
-    emit(w, 'chip', node, i, node.k, p.id);
-    return;
-  }
-  w.hurt.delete(i);
+/** Agota un recurso: no vuelve hasta dentro de un rato. */
+function exhaust(w: World, i: number) {
   change(w, ['t', i]);
-  w.land.gone.set(i, w.time + info.back);
-  emit(w, 'fell', { x: a, z: 0 }, i, node.k, p.id); // en `x` va hacia dónde cae
-  for (const [k, n] of info.gives) for (let left = n; left > 0; left -= 2) drop(w, node, k, Math.min(2, left));
+  w.land.gone.set(i, w.time + NODES[w.land.nodes[i].k].back);
+}
+/** Un golpe a lo que se está recolectando; el último lo rompe y suelta lo que da. */
+function gather(w: World, i: number, done: boolean, p: Player) {
+  const node = w.land.nodes[i], info = NODES[node.k];
+  if (w.land.gone.has(i)) return; // otro ha llegado antes
+  if (!done) { emit(w, 'chip', node, i, node.k, p.id); return; }
+  exhaust(w, i);
+  emit(w, 'fell', { x: angleTo(p, node), z: 0 }, i, node.k, p.id); // en `x` va hacia dónde cae
+  const extra = info.tool === undefined ? 0 : p.tools[info.tool] - 1; // una herramienta mejor saca más
+  for (const [k, n] of info.gives) for (let left = n + extra; left > 0; left -= 2) drop(w, node, k, Math.min(2, left));
 }
 
 /** Avisa a los suyos: quien ataca a uno se las ve con el grupo. */
@@ -322,11 +365,6 @@ function strike(w: World, p: Player, move: Move) {
     const slack = Math.asin(Math.min(1, r / Math.max(d, r)));
     if (Math.abs(angleDiff(angleTo(p, e), p.a)) > m.arc / 2 + slack) continue;
     hurtEnemy(w, e, m, d > 0.01 ? angleTo(p, e) : p.a, p);
-  }
-  for (const i of w.land.nodesNear(p.x, p.z, m.range - 0.1)) {
-    const node = w.land.nodes[i], d = dist(p, node), r = NODES[node.k].r;
-    if (Math.abs(angleDiff(angleTo(p, node), p.a)) > m.arc / 2 + Math.asin(Math.min(1, r / Math.max(d, r)))) continue;
-    hitNode(w, i, m.dmg, angleTo(p, node), p);
   }
 }
 
@@ -535,6 +573,10 @@ export function act(w: Pick<World, 'land'> & Partial<World>, p: Player, a: Act, 
     if (!has(p.bag, cost)) return 'Faltan materiales';
     if (dry) return null;
     pay(p.bag, cost);
+    if (y[0] !== 't') for (const i of land.nodesNear(c.x, c.z, CELL)) { // las plantas y ramas que quedan debajo
+      const n = land.nodes[i];
+      if (NODES[n.k].soft && Math.abs(n.x - c.x) < c.hx + 0.3 && Math.abs(n.z - c.z) < c.hz + 0.3) exhaust(real, i);
+    }
     change(real, ['b', y, x, Math.abs(Math.trunc(Number(z) || 0)) % 4]);
     emit(real, 'build', c, 0, x, p.id);
   } else if (kind === 'quitar') {
@@ -548,8 +590,8 @@ export function act(w: Pick<World, 'land'> & Partial<World>, p: Player, a: Act, 
     change(real, ['x', x as string]);
     emit(real, 'unbuild', c, 0, b.piece, p.id);
   } else if (kind === 'hacer') {
-    const at = typeof x === 'string' ? land.builds.get(x)?.piece : undefined;
-    if ((at !== 'taller' && at !== 'hoguera') || !isNear(x as string, p)) return 'Acércate más';
+    const at = x === 'mano' ? x : typeof x === 'string' ? land.builds.get(x)?.piece : undefined;
+    if ((at !== 'taller' && at !== 'hoguera' && at !== 'mano') || (at !== 'mano' && !isNear(x as string, p))) return 'Acércate más';
     const recipe = recipes(at, p).find((o) => o.id === y);
     if (!recipe?.cost) return 'Ya está al máximo';
     if (!has(p.bag, recipe.cost)) return 'Faltan materiales';
@@ -629,7 +671,7 @@ export function step(w: World, cmds: Map<number, Cmd[]>) {
   if (!w.players.length) return;
 
   for (const p of w.players) {
-    for (const cmd of cmds.get(p.id) ?? []) for (const m of stepPlayer(p, cmd, w.land)) strike(w, p, m);
+    for (const cmd of cmds.get(p.id) ?? []) for (const m of stepPlayer(p, cmd, w.land)) if ('node' in m) gather(w, m.node, m.done, p); else strike(w, p, m);
     if (p.act === 'down') { if ((p.t += STEP) > RESPAWN) revive(w, p); continue; }
     for (const f of p.food) f.t -= STEP;
     p.food = p.food.filter((f) => f.t > 0);

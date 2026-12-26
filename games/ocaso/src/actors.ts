@@ -3,9 +3,9 @@ import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { clone } from 'three/addons/utils/SkeletonUtils.js';
 import { lifeMaterial, type LifeUniforms } from './material.ts';
-import { ATTACKS, ENEMY, FALLEN, FLINCH, IDLE, TUCK } from './poses.ts';
+import { ATTACKS, ENEMY, FALLEN, FLINCH, GATHERING, IDLE, TUCK } from './poses.ts';
 import { Rig, add, applyPose, at, grip, mixPose, sample, set, type Grip, type Pose } from './rig.ts';
-import { KINDS, ROLL, angleDiff, moveOf, type Enemy, type Kind, type Player } from './sim.ts';
+import { KINDS, ROLL, SWING, angleDiff, moveOf, type Enemy, type Kind, type Player } from './sim.ts';
 
 export const COLORS = ['#c0261c', '#1f63b8', '#d99a1e', '#2f8a4c'];
 const files = import.meta.glob<string>('./assets/*.glb', { eager: true, query: '?url', import: 'default' });
@@ -120,13 +120,14 @@ function item(name: string, a: Actor, ghost = a.ghost) {
   return m;
 }
 
-const WEAPON_MODELS = ['gladius', 'lanza', 'arco'];
+const WEAPON_MODELS = ['gladius', 'lanza', 'arco', 'hacha', 'pico', '']; // y las herramientas; la última, manos libres
 function arm(a: Actor, w: number) {
   for (const o of [a.held.right, a.held.left, a.arrow, a.string]) o?.removeFromParent();
   a.string?.geometry.dispose();
   a.held = {};
   a.arrow = a.string = undefined;
   a.weapon = w;
+  if (!WEAPON_MODELS[w]) return;
   const m = item(WEAPON_MODELS[w], a);
   if (w !== 2) { a.held.right = m; return; }
   a.held.left = m;
@@ -244,9 +245,10 @@ function settle(a: Actor, rate: number, dt: number) {
 }
 
 const tip = new THREE.Vector3();
-/** Devuelve true en el instante en que arranca un golpe, para lanzar su estela y su sonido. */
-export function posePlayer(a: Actor, p: Player, dt: number): boolean {
-  if (a.weapon !== p.w) arm(a, p.w);
+/** Devuelve true en el instante en que arranca un golpe, para lanzar su estela y su sonido. `tool`: con qué recolecta (2: a mano). */
+export function posePlayer(a: Actor, p: Player, dt: number, tool = 2): boolean {
+  const w = p.act === 'rec' ? 3 + tool : p.w;
+  if (a.weapon !== w) arm(a, w);
   const attacking = p.act === 'atk' || p.act === 'esp';
   track(a, p.x, p.z, p.a, attacking ? 38 : p.act === 'roll' ? 60 : 17, dt);
   // Mientras no se le puede herir, late con luz.
@@ -281,6 +283,9 @@ export function posePlayer(a: Actor, p: Player, dt: number): boolean {
       const key = `${p.act}${p.combo}`;
       if (p.t >= m.hits[0] * 0.6 && a.swung !== key) { a.swung = key; started = true; }
       if (p.t < m.hits[0] * 0.4) a.swung = '';
+    } else if (p.act === 'rec') {
+      sample(a.goal, GATHERING[tool], Math.max(0, p.t - a.lag) % SWING);
+      rate = 30;
     } else {
       a.goal.set(IDLE[p.w]);
       stride(a, a.goal, dt);

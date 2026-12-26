@@ -82,13 +82,21 @@ test('se tala, se construye, se fabrica y al volver sigue todo ahí', async ({ p
   await hook(page, 'calm');
   const aim = async (x: number, z: number) => { await frames(page); const [u, v] = await hook(page, 'pixel', x, z); await page.mouse.move(u, v); };
 
-  // Un árbol cae a golpes y su madera acaba en la bolsa.
+  // Sin hacha no se tala. Se hace a mano, y manteniendo E el árbol cae y su madera acaba en la bolsa.
   const tree = await hook(page, 'node', 'cipres');
   await hook(page, 'place', tree.x + 1.1, tree.z + 1.1);
-  await aim(tree.x, tree.z);
-  await page.mouse.down();
+  await expect(page.locator('#prompt')).toContainText('necesitas un hacha');
+  await hook(page, 'give', { madera: 3, piedra: 2 });
+  await page.keyboard.press('Tab');
+  await page.getByRole('button', { name: /^Hacha/ }).click();
+  await expect.poll(async () => (await state(page)).player.tools).toEqual([1, 0]);
+  await page.keyboard.press('Tab');
+  await expect(page.locator('#prompt')).toContainText('Recolectar');
+  await page.keyboard.down('KeyE');
+  await expect.poll(async () => (await state(page)).player.act).toBe('rec');
+  await page.screenshot({ path: 'artifacts/talar.png' });
   await expect.poll(async () => (await state(page)).gone.includes(tree.i), { timeout: 15_000 }).toBe(true);
-  await page.mouse.up();
+  await page.keyboard.up('KeyE');
   await hook(page, 'place', tree.x + 0.3, tree.z + 0.3);
   await expect.poll(async () => (await state(page)).player.bag.madera ?? 0).toBeGreaterThan(0);
 
@@ -233,6 +241,7 @@ test('se maneja entero con un mando de Xbox', async ({ page }) => {
   const player = async () => (await state(page)).player;
 
   await page.goto('/?test');
+  await hook(page, 'seed', 42);
   await expect(page.locator('#help')).toContainText('Stick izquierdo');
 
   // Escribir un código: la cruceta mueve el foco y cambia letras.
@@ -251,7 +260,7 @@ test('se maneja entero con un mando de Xbox', async ({ page }) => {
   expect((await player()).act).toBe('idle'); // la A del menú no hace rodar
   await button(0, false);
   await hook(page, 'calm');
-  await hook(page, 'gear', [1, 1, 0]);
+  await hook(page, 'gear', [1, 1, 0], 0, [1, 0]);
   await frames(page);
 
   const start = await player();
@@ -269,6 +278,14 @@ test('se maneja entero con un mando de Xbox', async ({ page }) => {
   await button(1, true);
   await expect.poll(async () => (await player()).act).toBe('roll');
   await button(1, false);
+  await expect.poll(async () => (await player()).act).toBe('idle');
+  // Mantener la A junto a un árbol lo tala.
+  const tree = await hook(page, 'node', 'cipres');
+  await hook(page, 'place', tree.x + 0.6, tree.z - 0.6);
+  await expect(page.locator('#prompt')).toContainText('Recolectar');
+  await button(0, true);
+  await expect.poll(async () => (await state(page)).gone.includes(tree.i), { timeout: 15_000 }).toBe(true);
+  await button(0, false);
   await press(9);
   await expect(page.locator('#menu')).toBeVisible();
   await press(1);
@@ -290,6 +307,7 @@ test('se maneja entero con un mando de Xbox', async ({ page }) => {
   await press(1);
   await expect(page.locator('#build')).toBeHidden();
   await hook(page, 'place', 17, 15.4);
+  await expect(page.locator('#prompt')).toBeVisible();
   await expect(page.locator('#prompt kbd')).toHaveText('A');
   await press(0);
   await expect(page.locator('#panel')).toContainText('Gladius II');
@@ -349,9 +367,7 @@ async function playTogether(host: Page, guest: Page) {
   const beto = await at(host, 'Beto');
   await hook(host, 'spawn', 'lobo', beto.x + 5, beto.z);
   await expect.poll(async () => (await state(guest)).enemies.length).toBe(1);
-  await guest.keyboard.down('KeyJ');
-  await expect.poll(async () => (await state(host)).enemies.length, { timeout: 20_000 }).toBe(0);
-  await guest.keyboard.up('KeyJ');
+  await expect.poll(async () => { await guest.keyboard.press('KeyJ'); return (await state(host)).enemies.length; }, { timeout: 20_000, intervals: [150] }).toBe(0);
 }
 
 async function hostLeaves(host: Page, guest: Page) {
@@ -368,6 +384,7 @@ test('dos jugadores comparten partida y el invitado se entera si el anfitrión s
 
   // Con la pestaña del anfitrión oculta no hay dibujo, pero la partida sigue para los demás.
   await host.evaluate(() => Object.defineProperty(document, 'hidden', { value: true, configurable: true }));
+  await expect.poll(async () => (await state(guest)).player.act).toBe('idle'); // que acabe el último golpe
   const before = await state(guest);
   await guest.keyboard.down('KeyA');
   await guest.waitForTimeout(600);

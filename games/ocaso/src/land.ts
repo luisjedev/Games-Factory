@@ -40,15 +40,18 @@ export function noise(seed: number) {
   return (x: number, y: number) => one(x, y) * 0.55 + one(x * 2.1 + 9, y * 2.1) * 0.3 + one(x * 4.3, y * 4.3 + 5) * 0.15;
 }
 
-export type NodeKind = 'cipres' | 'olivo' | 'roca' | 'veta' | 'mata' | 'higuera';
-/** `r`: radio de choque; `soft`: no estorba el paso; `back`: segundos hasta que vuelve a crecer. */
-export const NODES: Record<NodeKind, { hp: number; r: number; soft?: boolean; back: number; gives: [Item, number][] }> = {
-  cipres: { hp: 66, r: 0.42, back: 900, gives: [['madera', 5]] },
-  olivo: { hp: 80, r: 0.5, back: 900, gives: [['madera', 6], ['fibra', 1]] },
-  roca: { hp: 90, r: 0.85, back: 1200, gives: [['piedra', 5]] },
-  veta: { hp: 120, r: 0.9, back: 1500, gives: [['hierro', 3], ['piedra', 2]] },
-  mata: { hp: 1, r: 0.5, soft: true, back: 600, gives: [['fibra', 2]] },
-  higuera: { hp: 1, r: 0.6, soft: true, back: 480, gives: [['higo', 3], ['fibra', 1]] },
+export type NodeKind = 'cipres' | 'olivo' | 'roca' | 'veta' | 'mata' | 'higuera' | 'rama' | 'canto';
+/** `r`: radio de choque; `soft`: no estorba el paso; `back`: segundos hasta que vuelve a crecer.
+ * `time`: segundos en sacarlo con la herramienta más simple; `tool`: 0 hacha, 1 pico; sin ella, a mano. */
+export const NODES: Record<NodeKind, { label: string; time: number; tool?: number; r: number; soft?: boolean; back: number; gives: [Item, number][] }> = {
+  cipres: { label: 'Ciprés', time: 2.2, tool: 0, r: 0.42, back: 900, gives: [['madera', 5]] },
+  olivo: { label: 'Olivo', time: 2.6, tool: 0, r: 0.5, back: 900, gives: [['madera', 6], ['fibra', 1]] },
+  roca: { label: 'Roca', time: 2.4, tool: 1, r: 0.85, back: 1200, gives: [['piedra', 5]] },
+  veta: { label: 'Veta de hierro', time: 3.3, tool: 1, r: 0.9, back: 1500, gives: [['hierro', 3], ['piedra', 2]] },
+  mata: { label: 'Mata de fibra', time: 0.6, tool: 0, r: 0.5, soft: true, back: 600, gives: [['fibra', 2]] },
+  higuera: { label: 'Higuera', time: 0.8, r: 0.6, soft: true, back: 480, gives: [['higo', 3], ['fibra', 1]] },
+  rama: { label: 'Ramas', time: 0.4, r: 0.35, soft: true, back: 420, gives: [['madera', 2]] },
+  canto: { label: 'Piedras sueltas', time: 0.4, r: 0.35, soft: true, back: 420, gives: [['piedra', 2]] },
 };
 export type Node = Vec & { k: NodeKind; s: number; a: number };
 export type Prop = Vec & { name: string; a: number; r: number };
@@ -207,6 +210,17 @@ export class Land {
       else if (k > 0.94) put('roca', x, z);
       else if (k > 0.8) put(t < 0.24 ? 'higuera' : 'mata', x, z);
     }
+    // Ramas y cantos sueltos, para las primeras herramientas. Al final: así no cambia el número de los demás en las partidas guardadas.
+    const loose = (count: number, from: number, to: number) => {
+      for (let i = 0, tries = 0; i < count && tries < count * 8; tries++) {
+        const a = rand(s) * TAU, d = from + rand(s) * (to - from), x = Math.sin(a) * d, z = Math.cos(a) * d;
+        if (this.shore(x, z) < 6 || !clear(x, z, 0.8)) continue;
+        put(i % 2 ? 'canto' : 'rama', x, z);
+        i++;
+      }
+    };
+    loose(14, 5, 17);
+    loose(130, 18, COAST);
   }
 
   // --- Choques ---
@@ -281,7 +295,7 @@ export class Land {
     const edge = info.slot === 'borde', box: Solid = { x: c.x, z: c.z, r: 0, hx: edge ? c.hx : CELL / 2 - 0.1, hz: edge ? c.hz : CELL / 2 - 0.1 };
     const around = new Set([[-1, -1], [-1, 1], [1, -1], [1, 1]].flatMap(([i, j]) => this.near(c.x + i * 0.9, c.z + j * 0.9)));
     if (info.slot !== 'techo') for (const o of around) {
-      if (o.build || (edge && o.soft)) continue;
+      if (o.build || o.soft) continue; // las plantas se quitan al construir
       const hit = info.slot === 'mueble' ? dist(o, c) < o.r + info.r! : dist(nearest(box, o), o) < o.r - 0.05;
       if (hit) return o.node === undefined ? 'Hay una ruina en medio' : 'Hay que despejar el terreno antes';
     }

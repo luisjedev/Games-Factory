@@ -168,11 +168,13 @@ export function createFx(stage: Stage, labels: HTMLElement) {
     swing(p: Player, parent: THREE.Object3D, tint: string) {
       const m = moveOf(p);
       if (m.arrows) return;
-      const spin = m.arc > 6, trail = new THREE.Mesh(ring(m.range, m.arc), trailMaterial()), u = trail.material.uniforms;
+      const spin = m.arc > 6, chop = p.act === 'atk' && p.w === 0 && p.combo === 2; // el tajo final va de arriba abajo
+      const trail = new THREE.Mesh(ring(m.range, chop ? 2.1 : m.arc), trailMaterial()), u = trail.material.uniforms;
       u.uDir.value = p.act === 'atk' && p.w === 0 && p.combo === 1 ? -1 : 1;
       u.uTurns.value = spin ? 2 : 1;
       u.uColor.value.set(tint);
       trail.position.y = 1.02;
+      if (chop) trail.rotation.set(0.55 - Math.PI / 2, 0, 0.35, 'ZXY');
       trail.frustumCulled = false;
       trail.renderOrder = 3;
       parent.add(trail);

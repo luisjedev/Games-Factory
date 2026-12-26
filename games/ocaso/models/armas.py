@@ -101,3 +101,34 @@ C = mezcla(C, np.broadcast_to(oro, P.shape), np.clip(np.maximum(borde, rayo), 0,
 m.lamina(P, 0.018, C, brillo=0.25)
 m.esfera((0.14, 0, 0), (0.07, 0.12, 0.12), oro, n=14, m=24, brillo=1.0)
 m.objeto("escudo", ao=0.5, alcance=0.2, lejos=0)
+
+# --- Herramientas: el filo mira a +Z, hacia donde va el golpe ---
+def cabeza(m, z0, z1, x, ancho, grueso, claro, oscuro, brillo=1.0):
+    """Pieza de hierro a lo largo de Z. ancho (en X) y grueso (en Y): (t, valor)."""
+    t = np.linspace(0, 1, 18)
+    a = (np.arange(16) + 0.5) / 16 * TAU
+    p = lambda v: np.sign(v) * np.abs(v) ** 0.45
+    w, g = np.interp(t, *np.array(ancho).T)[:, None], np.interp(t, *np.array(grueso).T)[:, None]
+    P = np.stack([x + p(np.cos(a))[None] * w, p(np.sin(a))[None] * g, np.broadcast_to((z0 + (z1 - z0) * t)[:, None], (18, 16)) - 0.35 * np.abs(p(np.cos(a)))[None] ** 2 * w * (t[:, None] > 0.7)], -1)
+    C = mezcla(np.broadcast_to(oscuro, P.shape), np.broadcast_to(claro, P.shape), suave(0.72, 0.86, t)[:, None])
+    P = np.concatenate([P[:1].mean(1, keepdims=True).repeat(16, 1), P, P[-1:].mean(1, keepdims=True).repeat(16, 1)])
+    m.rejilla(P, np.concatenate([C[:1], C, C[-1:]]), brillo, 0.0, cerrar=True)
+
+
+m = Figura()
+vara(m, -0.2, 0.66, [0.03, 0.026, 0.024, 0.024, 0.025, 0.025, 0.026, 0.026], MADERA)
+for x in (-0.1, -0.05, 0.0, 0.05):
+    vara(m, x - 0.018, x + 0.018, 0.032, CUERO, n=3)
+cabeza(m, -0.08, 0.27, 0.56, [(0, 0.045), (0.3, 0.05), (0.55, 0.075), (1, 0.16)], [(0, 0.045), (0.35, 0.045), (0.75, 0.018), (1, 0.003)], ACERO, rgb("#5d646e"))
+vara(m, 0.65, 0.68, 0.03, ORO, n=3, brillo=1.0)
+m.objeto("hacha", ao=0.4, alcance=0.1, lejos=0)
+
+m = Figura()
+vara(m, -0.2, 0.7, [0.03, 0.026, 0.024, 0.024, 0.025, 0.026, 0.028, 0.03], MADERA)
+for x in (-0.1, -0.05, 0.0, 0.05):
+    vara(m, x - 0.018, x + 0.018, 0.032, CUERO, n=3)
+t = np.linspace(-1, 1, 25)
+z = np.where(t > 0, t * 0.42, t * 0.3)
+m.tubo(np.stack([0.64 - 0.5 * z ** 2, 0 * t, z], 1), 0.05 * (1 - np.abs(t) ** 1.6) + 0.006, mezcla(np.broadcast_to(rgb("#5d646e"), (25, 3)), np.broadcast_to(ACERO, (25, 3)), suave(0.5, 0.9, np.abs(t))), seg=12, brillo=1.0)
+m.bloque((0.64, 0, 0), (0.06, 0.05, 0.06), rgb("#4b515a"), forma=0.5, brillo=0.9)
+m.objeto("pico", ao=0.4, alcance=0.1, lejos=0)

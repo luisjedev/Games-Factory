@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import {
-  ATTACK, DODGE, MAX_HP, RESPAWN, SPECIAL, STEP, act, addPlayer, angleTo, hurtPlayer, maxHp, newWorld, reachable, spawnEnemy, step,
+  ATTACK, DODGE, GATHER, MAX_HP, RESPAWN, SPECIAL, STEP, act, addPlayer, angleTo, gatherTime, hurtPlayer, maxHp, newWorld, reachable, spawnEnemy, step,
   type Cmd, type World,
 } from '../src/sim.ts';
 import { PIECES, PIECE_LIST } from '../src/items.ts';
@@ -101,6 +101,39 @@ test('rodar evita el daño y corta un ataque', () => {
   assert.equal(p.hp, MAX_HP - 50);
 });
 
+test('cada pulsación es un golpe, tres son el combo, y el especial de la lanza avanza poco', () => {
+  const swings = (presses: number[]) => {
+    const w = arena(), p = w.players[0], seen: number[] = [];
+    let was = '';
+    for (let i = 0; i < 120; i++) {
+      run(w, STEP, { b: presses.includes(i) ? ATTACK : 0, l: 0 });
+      const now = p.act === 'atk' ? String(p.combo) : '';
+      if (now && now !== was) seen.push(p.combo);
+      was = now;
+    }
+    return seen;
+  };
+  assert.deepEqual(swings([0]), [0]);
+  assert.deepEqual(swings([0, 9, 18]), [0, 1, 2]); // clics muy rápidos
+  assert.deepEqual(swings([0, 20, 40]), [0, 1, 2]);
+  const w = arena(), p = w.players[0];
+  run(w, STEP, { w: 1 });
+  run(w, STEP, { w: 1, b: SPECIAL, l: 1 });
+  run(w, 1, { w: 1, l: 1 });
+  assert.ok(p.z > 1 && p.z < 2.6, String(p.z));
+});
+
+test('la energía da para dos especiales y tarda en volver', () => {
+  const w = arena(), p = w.players[0];
+  let used = 0;
+  for (let t = 0; t < 10; t += STEP) {
+    const before = p.st;
+    run(w, STEP, { b: SPECIAL });
+    if (p.st < before - 5) used++;
+  }
+  assert.ok(used >= 3 && used <= 4, String(used));
+});
+
 test('un botón pulsado durante un ataque no se pierde', () => {
   const w = arena(), p = w.players[0];
   run(w, STEP, { b: ATTACK });
@@ -179,13 +212,30 @@ test('la isla se repite con su semilla y tiene de todo', () => {
   }
 });
 
-test('golpear un árbol lo tala, suelta madera y se recoge al acercarse', () => {
+test('recolectar pide la herramienta, mantener el botón y estarse quieto; las armas no talan', () => {
   const w = newWorld(5), p = addPlayer(w, 0, 'A');
   w.wild = 1e9;
   const i = w.land.nodes.findIndex((n) => n.k === 'cipres'), tree = w.land.nodes[i];
   Object.assign(p, { x: tree.x, z: tree.z + 1.3 });
-  for (let k = 0; k < 400 && !w.land.gone.has(i); k++) run(w, STEP, { b: ATTACK, a: angleTo(p, tree), l: 0 });
+  run(w, 4, { b: ATTACK, a: angleTo(p, tree), l: 0 });
+  run(w, 4, { b: GATHER });
+  assert.ok(!w.land.gone.has(i) && p.act !== 'rec');
+  p.tools = [1, 1];
+  const all = gatherTime('cipres', p.tools);
+  run(w, all - 0.1, { b: GATHER });
+  assert.equal(p.act, 'rec');
+  run(w, STEP); // soltar lo deja como estaba
+  assert.equal(p.act, 'idle');
+  run(w, all - 0.1, { b: GATHER });
+  assert.ok(!w.land.gone.has(i));
+  run(w, 0.2, { b: GATHER });
   assert.ok(w.land.gone.has(i));
+  const gone = w.land.gone.size;
+  const bush = w.land.nodes.find((n) => n.k === 'mata')!;
+  Object.assign(p, { x: bush.x, z: bush.z });
+  run(w, 2, { b: GATHER });
+  assert.equal(w.land.gone.size, gone, 'sin soltar el botón no se sigue con lo siguiente');
+  Object.assign(p, { x: tree.x, z: tree.z + 1.3 });
   run(w, 3);
   assert.ok((p.bag.madera ?? 0) >= 5);
   assert.ok(!w.land.near(tree.x, tree.z).some((o) => o.node === i));
@@ -233,6 +283,21 @@ test('no se pega a través de un muro', () => {
   run(w, 3, { b: ATTACK });
   assert.equal(e.hp, 105);
   assert.equal(p.hp, MAX_HP);
+});
+
+test('las primeras herramientas se hacen a mano, y construir quita las plantas de debajo', () => {
+  const w = newWorld(5), p = addPlayer(w, 0, 'A');
+  w.wild = 1e9;
+  p.bag = { madera: 5, piedra: 5 };
+  assert.equal(act(w, p, ['hacer', 'mano', 'lanza']), 'Ya está al máximo'); // a mano no hay armas
+  assert.equal(act(w, p, ['hacer', 'mano', 'hacha']), null);
+  assert.deepEqual([p.tools, p.bag], [[1, 0], { madera: 2, piedra: 3 }]);
+  assert.ok(act(w, p, ['hacer', 'mano', 'hacha']), 'la segunda ya es en el taller');
+  p.bag = { ...rich };
+  const i = w.land.nodes.findIndex((n) => n.k === 'mata' && !w.land.problem('suelo', keyAt('suelo', n.x, n.z), [])), bush = w.land.nodes[i];
+  Object.assign(p, { x: bush.x + 2, z: bush.z });
+  assert.equal(act(w, p, ['poner', 'suelo', keyAt('suelo', bush.x, bush.z), 0]), null);
+  assert.ok(w.land.gone.has(i));
 });
 
 test('todas las piezas se pueden poner en un sitio despejado', () => {
@@ -458,7 +523,7 @@ test('quien deja de dar señales sale de la partida', () => {
 
 test('las órdenes inválidas de la red se descartan y las exageradas se recortan', () => {
   for (const bad of [null, 'x', [1, 2], [1, NaN, 0, 0, 0, 0, 0], [1, 0, 0, 0, 0, 7, 0], [1, 0, 0, 0, 0, 0.5, 0], [1, null, 0, 0, 0, 0, 0]]) assert.equal(readCmd(bad), null);
-  assert.deepEqual(readCmd([1, 50, -50, 1, 255, 2, 9]), { n: 1, x: 1, z: -1, a: 1, b: 7, w: 2, l: 1 });
+  assert.deepEqual(readCmd([1, 50, -50, 1, 255, 2, 9]), { n: 1, x: 1, z: -1, a: 1, b: 15, w: 2, l: 1 });
 });
 
 test('el invitado construye, ve lo de los demás y al volver conserva lo suyo', () => {

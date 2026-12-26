@@ -1,5 +1,5 @@
 // Todas las poses y secuencias de las figuras a dos patas, jugador y enemigos.
-import { WEAPONS } from './sim.ts';
+import { SWING, SWING_HIT, WEAPONS } from './sim.ts';
 import { pose, type Key, type Pose, type PoseSpec } from './rig.ts';
 
 const P = (base: Pose, spec: PoseSpec) => pose(spec, base);
@@ -13,7 +13,7 @@ const stand = pose({
 
 export const IDLE: Pose[] = [
   P(stand, {}),
-  P(stand, { R: [0.02, 0.92, 0.34], Rd: [0.75, 0.62, 0.05], Ru: [-0.62, 0.75, 0], two: 0 }),
+  P(stand, { R: [0.1, 0.98, 0.4], Rd: [0.3, 0.95, 0.06], Ru: [-0.95, 0.3, 0], two: 0 }),
   P(stand, { L: [0.2, 0.92, -0.36], Ld: [0.95, -0.25, 0.1], Lu: [0.2, 0.9, 0.35], R: [0.1, 0.84, 0.34] }),
 ];
 
@@ -65,8 +65,8 @@ const aim = P(stand, {
   hip: [-0.03, -0.09, 0], hipR: [0, -0.55, 0], chest: [0, -0.55, 0], rf: [-0.22, 0.1, 0.14], lf: [0.2, 0.1, -0.1],
   L: [0.5, 1.18, -0.12], Ld: [1, 0.02, 0], Lu: [0, 1, 0.12], R: [0.34, 1.17, -0.05],
 });
-const drawn = P(aim, { hip: [-0.08, -0.1, 0], chest: [-0.03, -0.75, 0], R: [-0.06, 1.2, 0.2] });
-const loose = P(aim, { hip: [-0.1, -0.09, 0], chest: [-0.06, -0.8, 0], L: [0.48, 1.24, -0.14], R: [-0.32, 1.2, 0.42] });
+const drawn = P(aim, { hip: [-0.08, -0.1, 0], chest: [-0.03, -0.75, 0], R: [-0.1, 1.25, 0.17] });
+const loose = P(aim, { hip: [-0.1, -0.09, 0], chest: [-0.06, -0.8, 0], L: [0.48, 1.22, -0.14], R: [-0.2, 1.24, 0.26] }); // la mano se abre junto a la oreja, sin salir hacia fuera
 
 /** Extremo de la ventana de golpe: preparar, golpear, acompañar, aguantar y volver. */
 function hit(w: number, i: number, wind: Pose, mid: Pose, end: Pose, follow = 0.07): Key[] {
@@ -90,6 +90,24 @@ export const ATTACKS: { combo: Key[][]; special: Key[] }[] = [
     special: shot(bow.special.hits[0], bow.special.free, bow.special.dur),
   },
 ];
+
+// --- Recolectar: preparar, golpear y rebotar, en bucle ---
+const chopUp = P(stand, { // hacha: de lado, a la altura de la cintura
+  hip: [-0.03, -0.1, 0], hipR: [0, -0.45, 0], chest: [0, -0.7, -0.05], rf: [-0.24, 0.1, 0.18], lf: [0.2, 0.1, -0.13], two: 0.9,
+  R: [-0.08, 1.24, 0.42], Rd: [-0.3, 0.45, 0.85], Ru: [0, -1, 0.3],
+});
+const chopHit = P(chopUp, { hip: [0.1, -0.14, 0], hipR: [0.12, 0.1, 0], chest: [0.14, 0.25, 0], R: [0.44, 1.0, 0.14], Rd: [0.95, -0.05, 0.25], Ru: [0, -1, 0] });
+const mineUp = P(stand, { // pico: de arriba abajo
+  hip: [-0.05, 0, 0], hipR: [-0.12, -0.15, 0], chest: [-0.2, -0.2, 0], rf: [-0.24, 0.1, 0.18], lf: [0.22, 0.1, -0.13], two: 0.9,
+  R: [0.1, 1.55, 0.2], Rd: [-0.45, 0.85, 0.1], Ru: [0, 0, 1],
+});
+const mineHit = P(mineUp, { hip: [0.12, -0.2, 0], hipR: [0.35, 0, 0], chest: [0.3, 0.1, 0], head: [0.1, 0, 0], R: [0.48, 0.92, 0.1], Rd: [0.95, -0.25, 0] });
+const pickUp = P(stand, { // a mano: agachado
+  hip: [0.02, -0.34, 0], hipR: [0.5, 0, 0], chest: [0.35, 0.1, 0], head: [0.1, 0, 0], rf: [-0.24, 0.12, 0.17], rp: 0.6, lf: [0.24, 0.1, -0.15],
+  R: [0.5, 0.42, 0.14], Rd: [0.8, -0.5, 0], L: [0.46, 0.4, -0.14],
+});
+const swing = (up: Pose, down: Pose): Key[] => [[0, down], [SWING * 0.3, up, 'out'], [SWING * 0.36, up], [SWING * SWING_HIT, down, 'in'], [SWING * 0.7, down], [SWING, down]];
+export const GATHERING: Key[][] = [swing(chopUp, chopHit), swing(mineUp, mineHit), [[0, pickUp]]];
 
 export const TUCK = P(stand, {
   ball: 1, hip: [0, -0.2, 0], chest: [0.75, 0, 0], head: [0.7, 0, 0], rf: [0.26, 0.42, 0.13], lf: [0.2, 0.46, -0.13],

@@ -125,3 +125,24 @@ m.torno([(0.74, 0.02, 0.02), (0.72, 0.17, 0.16), (0.64, 0.12, 0.12), (0.57, 0.07
 for z in (0.555, 0.585):
     m.aro((0, 0, z), 0.085, 0.085, 0.017, rgb("#a3221c"), seg=24)
 m.objeto("saco", ao=0.6, alcance=0.25, lejos=0)
+
+# --- Lo que se recoge del suelo a mano ---
+m = Figura()
+corteza, clara = rgb("#7d5f42"), rgb("#a98660")
+eje = np.array([(-0.46, -0.05, 0.05), (-0.2, 0.04, 0.075), (0.08, 0.0, 0.07), (0.36, 0.1, 0.06), (0.55, 0.06, 0.05)])
+m.tubo(eje, [0.045, 0.05, 0.043, 0.032, 0.016], corteza, seg=12)
+for a, b, c, r in (((-0.05, 0.02, 0.08), (0.08, -0.16, 0.13), (0.24, -0.27, 0.08), 0.024), ((0.16, 0.03, 0.075), (0.26, 0.2, 0.14), (0.4, 0.31, 0.1), 0.02), ((-0.28, 0.02, 0.07), (-0.33, 0.17, 0.12), (-0.25, 0.3, 0.06), 0.02)):
+    m.tubo([a, b, c], [r, r * 0.8, r * 0.3], clara, seg=9)
+for x, y, z, g in ((0.24, -0.27, 0.09, 0.4), (0.4, 0.31, 0.11, 1.2), (0.55, 0.06, 0.07, 0.1), (0.3, 0.24, 0.13, 2.0), (-0.25, 0.3, 0.07, 1.9)):
+    u, v = np.meshgrid(np.linspace(0, 1, 7), np.linspace(-1, 1, 5), indexing="ij")
+    w = 0.055 * np.sin(np.pi * u ** 0.8) * v
+    P = np.stack([x + 0.17 * u * np.cos(g) - w * np.sin(g), y + 0.17 * u * np.sin(g) + w * np.cos(g), z + 0.03 * np.sin(np.pi * u) - 0.02 * np.abs(v)], -1)
+    m.lamina(P, 0.003, rgb("#86953f"), reves=0.8)
+m.objeto("rama", ao=0.5, alcance=0.2, lejos=0)
+
+m = Figura()
+claro, oscuro = rgb("#d6cbb8"), rgb("#8f8576")
+canto(m, (0, 0, 0.11), (0.21, 0.17, 0.15), sem=41.0, musgo=0, claro=claro, oscuro=oscuro, facetas=0.8)
+canto(m, (0.24, -0.12, 0.07), (0.13, 0.12, 0.1), sem=42.0, musgo=0, claro=claro, oscuro=oscuro, facetas=0.8)
+canto(m, (0.02, 0.24, 0.06), (0.12, 0.1, 0.09), sem=43.0, musgo=0, claro=claro, oscuro=oscuro, facetas=0.8)
+m.objeto("canto", ao=0.6, alcance=0.25, lejos=0)

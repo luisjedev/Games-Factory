@@ -2,7 +2,7 @@
 import * as THREE from 'three';
 import { geometry } from './actors.ts';
 import { NOISE, bump, floors, leafMaterial, lifeMaterial, wind } from './material.ts';
-import { noise, rand, type Land } from './land.ts';
+import { noise, rand, spot, type Land } from './land.ts';
 import type { Stage } from './scene.ts';
 
 type Place = { x: number; z: number; s: number; r: number; node?: number };
@@ -117,6 +117,9 @@ type Plot = { group: THREE.Group; nodes: number[]; key: string };
 const ZERO = new THREE.Matrix4().makeScale(0, 0, 0);
 const TREES = new Set(['cipres', 'olivo']);
 
+/** Recursos con un solo modelo; los demás tienen dos. */
+const SINGLE = new Set(['veta', 'higuera', 'rama', 'canto']);
+
 export function createTerrain(stage: Stage) {
   const { scene } = stage;
   const maskData = new Uint8Array(MASK * MASK * 4), mask = new THREE.DataTexture(maskData, MASK, MASK);
@@ -135,6 +138,7 @@ export function createTerrain(stage: Stage) {
   const thin = (m: THREE.InstancedMesh) => { if (m.material === grass) m.count = Math.ceil(m.instanceMatrix.count * lushness); };
   const plots = new Map<string, Plot>(), slots = new Map<number, Slot>();
   const shaking = new Map<number, number>();
+  let built: ReturnType<typeof spot>[] = []; // huecos ocupados por lo construido
   const falling: { m: THREE.Mesh; t: number; axis: THREE.Vector3; base: THREE.Quaternion }[] = [];
 
   /** Calzada, tierra y orilla en un punto, leídas de la máscara. */
@@ -232,12 +236,12 @@ export function createTerrain(stage: Stage) {
     land!.nodes.forEach((o, i) => {
       if (!inside(o)) return;
       p.nodes.push(i);
-      put(o.k === 'veta' || o.k === 'higuera' ? o.k : `${o.k}${1 + (i % 2)}`, { x: o.x, z: o.z, s: o.k === 'mata' ? o.s * 1.15 : o.s, r: o.a, node: i });
+      put(SINGLE.has(o.k) ? o.k : `${o.k}${1 + (i % 2)}`, { x: o.x, z: o.z, s: o.k === 'mata' ? o.s * 1.15 : o.s, r: o.a, node: i });
       if (TREES.has(o.k)) stumps.push({ x: o.x, z: o.z, s: o.s * (o.k === 'olivo' ? 1.25 : 0.9), r: o.a, node: i });
     });
     for (const [name, list] of things) {
       const green = /^(cipres|olivo|mata|higuera)/.test(name);
-      instanced(p, name, list, green ? leaves : name === 'arca' ? wood : stone, true, green ? 0.25 : 0.12);
+      instanced(p, name, list, green ? leaves : name === 'arca' || name === 'rama' ? wood : stone, true, green ? 0.25 : 0.12);
     }
     if (stumps.length) {
       const m = instanced(p, 'tocon', stumps.map((o) => ({ ...o, node: undefined })), stone)!;
@@ -274,7 +278,9 @@ export function createTerrain(stage: Stage) {
     if (!o) return;
     const gone = land!.gone.has(i);
     set(o.mesh, o.i, gone ? ZERO : o.m);
-    if (o.stump) set(o.stump[0], o.stump[1], gone ? o.stump[2] : ZERO);
+    if (!o.stump) return;
+    const { x, z } = land!.nodes[i], under = gone && built.some((c) => Math.abs(c.x - x) < c.hx + 0.4 && Math.abs(c.z - z) < c.hz + 0.4);
+    set(o.stump[0], o.stump[1], gone && !under ? o.stump[2] : ZERO); // lo que se construye encima lo arranca
   }
 
   return {
@@ -296,7 +302,7 @@ export function createTerrain(stage: Stage) {
       scene.add(m);
       falling.push({ m, t: 0, axis: new THREE.Vector3(Math.cos(dir), 0, -Math.sin(dir)), base: m.quaternion.clone() });
     },
-    /** Celdas con suelo, donde se esconde la hierba. */
+    /** Lo construido ha cambiado: esconde la hierba bajo los suelos y los tocones que estorban. */
     floors() {
       const data = floors.image.data as Uint8Array;
       data.fill(0);
@@ -305,6 +311,8 @@ export function createTerrain(stage: Stage) {
         if (layer === 's' || layer === 'm') data[(Number(j) + 64) * 128 + Number(i) + 64] = 255;
       }
       floors.needsUpdate = true;
+      built = [...land!.builds.keys()].filter((k) => k[0] !== 't').map(spot);
+      for (const [i, o] of slots) if (o.stump && land!.gone.has(i)) show(i);
     },
     update(x: number, z: number, dt: number, all = false) {
       if (!land) return;

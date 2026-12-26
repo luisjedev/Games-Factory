@@ -1,6 +1,6 @@
 // Interfaz durante la partida: barras, bolsa, mapa, avisos, construcción y paneles de taller, cocina y cofre.
 import { COLORS } from './actors.ts';
-import { FOOD, ITEMS, PIECE_LIST, pieceInfo, recipes, type Bag, type Item, type Piece } from './items.ts';
+import { FOOD, ITEMS, PIECE_LIST, TOOLS, pieceInfo, recipes, type Bag, type Item, type Piece, type Station } from './items.ts';
 import { SEEN, seenAt, spot, type Land } from './land.ts';
 import { WEAPONS, maxHp, maxSt, RESPAWN, type Act, type Player } from './sim.ts';
 import type { View } from './net.ts';
@@ -16,6 +16,8 @@ function el(tag: string, cls = '', content = '') {
   return e;
 }
 const ROMAN = ['', 'I', 'II', 'III'];
+/** Aviso de lo que hay a mano. `k`: progreso de lo que se hace manteniendo el botón. */
+export type Prompt = { text: string; note: string; k?: number };
 export type Device = 'teclado' | 'mando';
 const KEY = {
   usar: { teclado: 'E', mando: 'A' }, obra: { teclado: 'B', mando: 'Cruceta ↑' }, comer: { teclado: 'F', mando: 'Cruceta ↓' }, bolsa: { teclado: 'Tab', mando: 'Vista' },
@@ -24,7 +26,7 @@ const KEY = {
 export function createUi(icon: (name: string) => string, pieceIcon: (p: Piece) => string, terrain: Terrain, act: (a: Act) => boolean) {
   const icons = new Map<string, string>();
   for (const k of Object.keys(ITEMS)) icons.set(k, icon(`item_${k}`));
-  for (const k of ['gladius', 'lanza', 'arco']) icons.set(k, icon(k));
+  for (const k of ['gladius', 'lanza', 'arco', 'hacha', 'pico']) icons.set(k, icon(k));
   for (const k of PIECE_LIST) icons.set(k, pieceIcon(k));
   const img = (name: string) => { const i = new Image(); i.src = icons.get(name)!; i.alt = ''; return i; };
 
@@ -34,6 +36,13 @@ export function createUi(icon: (name: string) => string, pieceIcon: (p: Piece) =
     e.append(img(['gladius', 'lanza', 'arco'][i]), el('small', '', String(i + 1)), el('b'));
     e.title = w.name;
     $('#weapons').append(e);
+    return e;
+  });
+  const tools = TOOLS.map((t) => {
+    const e = el('span');
+    e.append(img(t.id), el('b'));
+    e.title = `${t.name}: ${t.use.toLowerCase()}`;
+    $('#tools').append(e);
     return e;
   });
   const hpBar = $('#me .hp'), stBar = $('#me .st'), party = new Map<number, HTMLElement>();
@@ -195,7 +204,7 @@ export function createUi(icon: (name: string) => string, pieceIcon: (p: Piece) =
     const b = land.builds.get(open);
     if ((open !== 'bolsa' && !b) || me.act === 'down') return show(null);
     if (open === 'bolsa') drawMap(big, 0, 0, 1.62, view, true);
-    const sign = JSON.stringify([open, me.bag, me.up, me.armor, b?.bag, me.food.map((f) => [f.k, Math.ceil(f.t / 60)])]);
+    const sign = JSON.stringify([open, me.bag, me.up, me.armor, me.tools, b?.bag, me.food.map((f) => [f.k, Math.ceil(f.t / 60)])]);
     if (sign === panelSign) return;
     panelSign = sign;
     const at = [...panel.querySelectorAll('button')].indexOf(document.activeElement as HTMLButtonElement);
@@ -207,7 +216,10 @@ export function createUi(icon: (name: string) => string, pieceIcon: (p: Piece) =
       const keys = (Object.keys(ITEMS) as Item[]).filter((k) => bag[k]);
       return keys.length ? keys.map((k) => line(k, `${ITEMS[k]}  ×${bag[k]}`, note(k), null, click(k))) : [el('p', '', empty)];
     };
+    const craft = (at: Station, key: string) => recipes(at, me).map((r) => line(r.icon, r.name, r.note, r.cost && items(me.bag, r.cost), r.cost ? () => act(['hacer', key, r.id]) : null));
     if (open === 'bolsa') {
+      const byHand = craft('mano', 'mano');
+      if (byHand.length) list.append(el('h3', '', 'Hacer a mano'), ...byHand, el('h3', '', 'Llevas'));
       const eat = (k: Item) => { const f = FOOD[k]; return f ? `Comer: +${f.hp} de vida${f.st ? ` y +${f.st} de energía` : ''}, ${f.time / 60} min` : k === 'carne' ? 'Cruda no se come: ásala en una hoguera' : 'Material'; };
       list.append(...stock(me.bag, eat, (k) => (FOOD[k] ? () => act(['comer', k]) : null), 'No llevas nada. Lo que lleves se queda en el suelo si caes.'));
       const map = el('div', 'chart');
@@ -220,11 +232,7 @@ export function createUi(icon: (name: string) => string, pieceIcon: (p: Piece) =
       mine.append(el('h3', '', 'Tu bolsa'), ...stock(me.bag, () => 'Guardar', (k) => () => act(['meter', key, k]), 'Vacía.'));
       body.prepend(mine);
     } else {
-      const key = open;
-      for (const r of recipes(b!.piece as 'taller' | 'hoguera', me)) {
-        const row = line(r.icon, r.name, r.note, r.cost && items(me.bag, r.cost), r.cost ? () => act(['hacer', key, r.id]) : null);
-        list.append(row);
-      }
+      list.append(...craft(b!.piece as Station, open));
     }
     const close = el('button', 'soft', 'Cerrar') as HTMLButtonElement;
     close.addEventListener('click', () => show(null));
@@ -236,7 +244,11 @@ export function createUi(icon: (name: string) => string, pieceIcon: (p: Piece) =
   /** Qué hacer ahora, deducido de lo que ya se ha hecho. */
   function hint(me: Player, l: Land, d: Device) {
     const built = new Set([...l.builds.values()].map((b) => b.piece)), { madera = 0, piedra = 0 } = me.bag, key = KEY.obra[d];
-    if (!built.has('taller')) return madera >= 10 && piedra >= 4 ? `Construye un taller: pulsa ${key}` : `Golpea árboles y rocas: madera ${Math.min(10, madera)}/10, piedra ${Math.min(4, piedra)}/4`;
+    if (!me.tools[0] || !me.tools[1]) {
+      const need = me.tools[0] ? { m: 3, p: 3, what: 'un pico' } : { m: 3, p: 2, what: 'un hacha' };
+      return madera >= need.m && piedra >= need.p ? `Abre la bolsa (${KEY.bolsa[d]}) y haz ${need.what}` : `Recoge ramas y piedras sueltas para hacer ${need.what}: madera ${Math.min(need.m, madera)}/${need.m}, piedra ${Math.min(need.p, piedra)}/${need.p}`;
+    }
+    if (!built.has('taller')) return madera >= 10 && piedra >= 4 ? `Construye un taller: pulsa ${key}` : `Tala árboles y pica rocas: madera ${Math.min(10, madera)}/10, piedra ${Math.min(4, piedra)}/4`;
     if (!built.has('hoguera')) return `Construye una hoguera (${key}) para cocinar: comer sube tu vida`;
     if (!built.has('cama')) return `Construye una cama (${key}) y úsala: volverás ahí al caer`;
     if (!me.up[1] && !me.up[2]) return 'Haz una lanza o un arco en el taller. Los lobos dan cuero';
@@ -261,7 +273,7 @@ export function createUi(icon: (name: string) => string, pieceIcon: (p: Piece) =
       show(null);
     },
     /** `use`: lo que hay a mano, ya en palabras. */
-    update(view: View, dt: number, use: string | null, device: Device) {
+    update(view: View, dt: number, use: Prompt | null, device: Device) {
       const { me, players } = view;
       for (const [k, t] of toasts) if ((t.t -= dt) <= 0) { t.e.remove(); toasts.delete(k); }
       if (sayLeft > 0 && (sayLeft -= dt) <= 0) $('#say').hidden = true;
@@ -273,6 +285,7 @@ export function createUi(icon: (name: string) => string, pieceIcon: (p: Piece) =
         fill(stBar, me.st / maxSt(me));
         stBar.classList.toggle('low', me.st < WEAPONS[me.w].cost);
         weapons.forEach((e, i) => { e.classList.toggle('on', i === me.w); e.hidden = !me.up[i]; text(e.lastElementChild!, ROMAN[me.up[i]]); });
+        tools.forEach((e, i) => { e.classList.toggle('none', !me.tools[i]); text(e.lastElementChild!, ROMAN[me.tools[i]]); });
         $('#down').hidden = me.act !== 'down';
         text($('#down small'), `Vuelves en ${Math.max(0, Math.ceil(RESPAWN - me.t))}. Tu bolsa se queda donde has caído.`);
         const bag = JSON.stringify(me.bag);
@@ -284,7 +297,9 @@ export function createUi(icon: (name: string) => string, pieceIcon: (p: Piece) =
         }
         text($('#hint'), hint(me, land, device));
         $('#prompt').hidden = !use;
-        if (use) { text($('#prompt kbd'), KEY.usar[device]); text($('#prompt span'), use); }
+        if (use) { text($('#prompt kbd'), KEY.usar[device]); text($('#prompt span'), use.text); text($('#prompt small'), use.note); fill($('#prompt .bar'), use.k ?? 0); }
+        $('#prompt').classList.toggle('hold', use?.k !== undefined);
+        $('#prompt kbd').hidden = use?.k === undefined && use?.note === '' && use.text.includes('necesitas');
         const i = land.sites.findIndex((s) => Math.hypot(s.x - me.x, s.z - me.z) < s.r + 1);
         if (i !== inSite) { inSite = i; if (i >= 0) title(land.sites[i].name, land.looted.has(i) ? 'Ya saqueado' : land.sites[i].ring > 1 ? 'Muy vigilado' : 'Vigilado'); }
         if ((mapIn -= dt) <= 0) { mapIn = 0.1; clouds(); drawMap(mini, me.x, me.z, 2.4, view, false); }

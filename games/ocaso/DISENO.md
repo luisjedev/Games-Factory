@@ -34,3 +34,12 @@ Gladius, lanza y arco. Gemas: fuego, hielo, rayo en cadena, robo de vida, golpe 
 - `link.ts`: PeerJS, o BroadcastChannel con `?test&red=local` para las pruebas.
 - `terrain.ts`: parcelas de 16 m que se montan alrededor del jugador, mar y mapa. `base.ts`: lo construido; el tejado sale de la planta. `ui.ts`: interfaz. `scene.ts`: luz, fuegos (6 luces fijas para los más cercanos), cámara y calidad gráfica (`QUALITY`: baja, media por defecto y alta).
 - `veil` en `material.ts` abre un hueco en lo que tapa al jugador.
+
+## Encargo de la noche del 26-12-2026 (en curso, por entregas; subir cada una comprobada)
+El usuario duerme: no preguntar, decidir. Mirar el límite de sesión cada 5-10 min (`get_usage`) y no dejar nada a medias. Solo este bioma (MVP).
+1. [x] Combate menos exagerado: especial de lanza más corto, un golpe por pulsación (combo de 3 = 3 pulsaciones), energía más lenta.
+2. [x] Tocones fuera al construir encima. Herramientas con ranura propia: hacha (árboles y plantas) y pico (piedra y hierro). Recolectar: acercarse, «Recolectar», mantener pulsado, se rompe, se recoge.
+3. [ ] Interfaz con el estilo del juego (sin fondo negro plano) y mejor navegación en bolsa, cofre y paneles.
+4. [ ] Fase 3: noches y asedios con aviso, piezas que se rompen y reparan; gemas; nivel y talentos; arpías y Minotauro.
+5. [ ] Fase 4: animaciones (hay armas en las que el brazo va al revés), sonido, modelos.
+6. [ ] Pulido general sin fin: rendimiento, modelos, recetas y piezas nuevas.
