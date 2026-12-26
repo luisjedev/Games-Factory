@@ -2,7 +2,7 @@
 import { ruinOf } from './ruinas.ts';
 import { TALENT_LIST, TREE_LIST, levelOf, treeOf, whyNot, type Talent, type Tree } from './talentos.ts';
 import { DAWN, DAY, DUSK, NIGHT, dayOf, hour, raidOn } from './noche.ts';
-import { ARMS, GEAR, MAX_GEAR, PACK, SLOTS, bare, dismantle, equip, fitsSlot, homeOf, isGear, make, times, total, unequip, upgradeCost, wield, type Gear, type Outfit, type Slot, type Stats } from './equipo.ts';
+import { ARMS, GEAR, MAX_GEAR, PACK, SLOTS, bare, blockOf, dismantle, equip, fitsSlot, homeOf, isGear, make, times, total, unequip, upgradeCost, wield, type Gear, type Outfit, type Slot, type Stats } from './equipo.ts';
 import { BATCH, FOOD, ITEMS, MAX_FOOD, POWER, ROD, ROD_SPEED, GEM_LIST, finish, give, has, isGem, isItem, isPiece, move, pay, pieceInfo, readyOf, recipeOf, recipes, timed, type Bag, type Gem, type GemBag, type Item, type Piece } from './items.ts';
 import { CAVES, caveAt, crowd, fierce, tough } from './cuevas.ts';
 import { comes, offersOf } from './mercader.ts';
@@ -451,13 +451,16 @@ export function stepPlayer(p: Player, cmd: Cmd, land: Land): Blow[] {
 
 /** Segundos desde que se levanta el escudo en los que el golpe se devuelve. */
 export const PARRY = 0.2;
+/** Energía que cuesta parar cada punto de daño. */
+const TOLL = 1.5;
 /** Hiere a un jugador. Devuelve true si el golpe ha llegado, aunque lo pare el escudo. */
 export function hurtPlayer(w: World, p: Player, dmg: number, a: number, by?: Enemy) {
   if (p.act === 'down' || p.inv > 0 || (p.act === 'roll' && p.t < ROLL.safe)) return false;
   if (p.act === 'pesca' || p.act === 'cama') { p.act = 'idle'; p.t = 0; }
   if (by && p.tal.includes('egida')) hurtEnemy(w, by, { dmg: 12, push: 1 }, a + Math.PI, p);
+  let held = false; // lo para el escudo: entra solo una parte
   if (p.act === 'cub' && Math.abs(angleDiff(a + Math.PI, p.a)) < 1.25) {
-    const toll = dmg * (p.tal.includes('guardia') ? 0.58 : 0.9);
+    const toll = dmg * TOLL * (p.tal.includes('guardia') ? 0.65 : 1);
     if (p.t < PARRY) {
       p.st = Math.min(maxSt(p), p.st + 15);
       p.inv = 0.25;
@@ -465,25 +468,23 @@ export function hurtPlayer(w: World, p: Player, dmg: number, a: number, by?: Ene
       emit(w, 'parry', p, 0, String(p.id), p.id);
       return true;
     }
-    if (p.st >= toll) {
+    held = p.st >= toll;
+    if (held) {
       p.st -= toll;
       p.wait = 0.5;
-      p.inv = 0.12;
-      p.vx = Math.sin(a) * 2;
-      p.vz = Math.cos(a) * 2;
-      emit(w, 'guard', p, 0, String(p.id), p.id);
-      return true;
+      dmg *= 1 - blockOf(weaponOf(p));
+    } else {
+      p.st = 0; // sin energía, el golpe abre la guardia
+      p.wait = 1.4;
+      p.act = 'idle';
+      dmg *= 0.6;
+      emit(w, 'open', p, 0, String(p.id), p.id);
     }
-    p.st = 0; // sin energía, el golpe abre la guardia
-    p.wait = 1.4;
-    p.act = 'idle';
-    dmg *= 0.6;
-    emit(w, 'open', p, 0, String(p.id), p.id);
   }
   if (p.tal.includes('tenaz') && p.hp < maxHp(p) / 3) dmg *= 0.65;
   dmg = Math.max(1, Math.round(dmg * (1 - Math.min(0.7, statsFor(p).armor))));
   p.hp = Math.max(0, p.hp - dmg);
-  p.inv = 0.45;
+  p.inv = held ? 0.12 : 0.45;
   if (p.hp === 0 && p.tal.includes('aliento') && w.time >= p.breath) {
     p.hp = 1;
     p.inv = 1.5;
@@ -491,9 +492,10 @@ export function hurtPlayer(w: World, p: Player, dmg: number, a: number, by?: Ene
     emit(w, 'breath', p, 0, String(p.id), p.id);
   }
   p.calm = 0;
-  p.vx = Math.sin(a) * 4.5;
-  p.vz = Math.cos(a) * 4.5;
-  emit(w, 'hurt', p, dmg, String(p.id));
+  p.vx = Math.sin(a) * (held ? 2 : 4.5);
+  p.vz = Math.cos(a) * (held ? 2 : 4.5);
+  if (held) emit(w, 'guard', p, dmg, String(p.id), p.id);
+  else emit(w, 'hurt', p, dmg, String(p.id));
   if (p.hp === 0) {
     p.act = 'down';
     p.aid = 0;

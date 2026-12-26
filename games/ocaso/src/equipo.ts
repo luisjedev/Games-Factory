@@ -84,7 +84,9 @@ export function compare(from: Stats, to: Stats): [string, boolean][] {
 }
 export const ROMAN = ['', 'I', 'II', 'III'];
 export const gearName = (g: Gear) => `${GEAR[g.k].name} ${ROMAN[g.n]}`;
-export const gearNote = (g: Gear) => { const s = tellStats(statsOf(g)); return GEAR[g.k].note || s[0].toUpperCase() + s.slice(1); };
+/** Parte del daño que para el escudo al cubrirse, según el nivel del arma. */
+export const blockOf = (g: Gear) => [0, 0.5, 0.6, 0.7][g.n];
+export const gearNote = (g: Gear) => { const s = tellStats(statsOf(g)); if (g.k === 'espada') return `${GEAR.espada.note}. Bloquea el ${pct(blockOf(g))} del daño`; return GEAR[g.k].note || s[0].toUpperCase() + s.slice(1); };
 
 /** Coste de subir una pieza al nivel siguiente, o null si está al máximo. */
 export function upgradeCost(g: Gear): Bag | null {

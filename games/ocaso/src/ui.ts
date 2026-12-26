@@ -1,6 +1,6 @@
 // Interfaz durante la partida: barras, bolsa, mapa, avisos, construcción y paneles de taller, cocina y cofre.
 import { COLORS, gearShape } from './actors.ts';
-import { ARMS, FAMILIES, GEAR, PACK, ROMAN, SLOTS, SLOT_NAMES, compare, fitsSlot, gearName, gearNote, homeOf, isGear, make, statsOf, tellStats, upgradeCost, type Family, type Gear, type Slot } from './equipo.ts';
+import { ARMS, FAMILIES, GEAR, PACK, ROMAN, SLOTS, SLOT_NAMES, blockOf, compare, fitsSlot, gearName, gearNote, homeOf, isGear, make, statsOf, tellStats, upgradeCost, type Family, type Gear, type Slot } from './equipo.ts';
 import { offersOf } from './mercader.ts';
 import { BATCH, FOOD, GEMS, GEM_LIST, ITEMS, MAX_LEVEL, POWER, PIECE_LIST, ROD, TOOLS, foodNote, nameOf, pieceInfo, readyOf, recipeOf, recipes, timed, type Bag, type Gem, type Item, type Piece, type Station } from './items.ts';
 import { SEEN, seenAt, spot, type Land, type Vec } from './land.ts';
@@ -468,7 +468,7 @@ export function createUi(icon: (name: string, custom?: THREE.BufferGeometry) => 
       else {
         const better = (g: Gear, where: Slot | number) => {
           const full = upgradeCost(g), cost = full && priceFor(me, full), next = { ...g, n: g.n + 1 };
-          return rim(row(g.k, cost ? gearName(next) : gearName(g), !cost ? 'Al máximo' : GEAR[g.k].slot === 'arma' ? `Daño +${Math.round((POWER[next.n] / POWER[g.n] - 1) * 100)} % y un hueco más para gemas` : tellStats(statsOf(next)), cost, bag, () => act(['mejorar', key, where])), gearRarity(cost ? next : g));
+          return rim(row(g.k, cost ? gearName(next) : gearName(g), !cost ? 'Al máximo' : GEAR[g.k].slot === 'arma' ? `Daño +${Math.round((POWER[next.n] / POWER[g.n] - 1) * 100)} % y un hueco más para gemas${g.k === 'espada' ? `. El escudo para el ${Math.round(blockOf(next) * 100)} %` : ''}` : tellStats(statsOf(next)), cost, bag, () => act(['mejorar', key, where])), gearRarity(cost ? next : g));
         };
         list.append(heading('Lo que llevas puesto'), ...SLOTS.filter((s) => me.eq[s]).map((s) => better(me.eq[s]!, s)), heading('Herramientas'), ...craft('taller', key));
         if (me.pack.length) list.append(heading('Piezas sueltas'), ...me.pack.map((g, i) => better(g, i)));

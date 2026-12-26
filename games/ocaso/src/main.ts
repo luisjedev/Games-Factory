@@ -537,6 +537,7 @@ function react(e: Ev) {
     if (who) who.flinch = 1;
     if (e.k === 'parry') { fx.impact(x, z, dir, true, '#ffe7a0'); fx.number(e.x, e.z, 'Desviado', 'big'); if (mine) stage.kick(dir, 0.2); }
     else fx.burst(x, 1.1, z, e.k === 'open' ? 18 : 9, '#ffd9a0', 6, 0.8, 3, dir);
+    if (e.k === 'guard' && mine) { fx.number(e.x, e.z, `-${e.n}`, 'mine'); stage.shake(0.12); }
     if (e.k === 'open' && mine) ui.say('Te han abierto la guardia');
     play(e.k === 'parry' ? 'parry' : 'guard');
     return;
