@@ -486,7 +486,7 @@ export function createUi(icon: (name: string, custom?: THREE.BufferGeometry) => 
           foodSign = food;
           $('#food').replaceChildren(...me.food.map((f) => { const e = el('span'); e.append(img(f.k), el('small', '', `${Math.ceil(f.t / 60)} min`)); return e; }));
         }
-        text($('#hint'), hint(me, land, device));
+        text($('#hint'), view.raid ? (view.raid.wave ? 'Defiende la base: aguanta las tres oleadas y tendrás premio' : 'Vienen a por tu base: prepárate y repara lo dañado') : hint(me, land, device));
         $('#prompt').hidden = !use;
         if (use) { text($('#prompt kbd'), KEY.usar[device]); text($('#prompt span'), use.text); text($('#prompt small'), use.note); fill($('#prompt .bar'), use.k ?? 0); }
         $('#prompt').classList.toggle('hold', use?.k !== undefined);

@@ -33,8 +33,8 @@ export const geometry = (name: string) => {
 
 const eyeGlow = new THREE.MeshBasicMaterial({ color: new THREE.Color('#ff5a22').multiplyScalar(2.2) });
 const stringMat = new THREE.LineBasicMaterial({ color: '#e9dfc8' });
-// Silueta de los jugadores a través de las ruinas: se pinta después del escenario y antes que el cuerpo.
-const ghosts = COLORS.map((color) => new THREE.MeshBasicMaterial({ color, depthFunc: THREE.GreaterDepth, depthWrite: false }));
+// Silueta de jugadores y enemigos a través de las ruinas: se pinta después del escenario y antes que el cuerpo.
+const ghosts = [...COLORS, '#4f1c18'].map((color) => new THREE.MeshBasicMaterial({ color, depthFunc: THREE.GreaterDepth, depthWrite: false }));
 for (const g of ghosts) {
   // Se compara como si estuviera algo más cerca: el suelo que pisa y su propia arma no cuentan como tapado.
   g.onBeforeCompile = (s) => {
@@ -179,7 +179,7 @@ export function createPlayer(id: number): Actor {
 }
 
 export function createEnemy(k: Kind): Actor {
-  const a = shell(k, '#ffffff');
+  const a = shell(k, '#ffffff', ghosts[COLORS.length]);
   if (k === 'legionario') { a.held.right = item('espada', a); a.held.left = item('escudo', a); }
   if (k === 'satiro') a.held.right = item('jabalina', a);
   a.root.traverse((o) => { if (o instanceof THREE.SkinnedMesh && o.name.endsWith('_ojos')) { o.material = eyeGlow; o.castShadow = false; } });
