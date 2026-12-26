@@ -50,7 +50,7 @@
     </div>
     <div id="panel" role="dialog" hidden></div>
     <div id="tip" role="tooltip" hidden></div>
-    <div id="menu">
+    <div id="menu" hidden>
       <h1 id="title">Ocaso</h1>
       <p id="message">Roma ha caído. Entre sus ruinas aún se puede empezar de nuevo.</p>
       <label id="who">Tu nombre <input id="name" maxlength="14" autocomplete="off" spellcheck="false" /></label>
@@ -58,7 +58,7 @@
         <span>Código de la sala</span><b></b>
         <button id="copy" class="soft">Copiar enlace</button>
       </div>
-      <button id="play" disabled>Cargando…</button>
+      <button id="play" disabled>Jugar</button>
       <button id="open" class="soft" disabled>Jugar en línea con amigos</button>
       <form id="join">
         <input id="code" aria-label="Código de la sala" placeholder="CÓDIGO" maxlength="5" autocomplete="off" spellcheck="false" />
@@ -70,11 +70,24 @@
         <button id="mute" class="soft">Sonido: sí</button>
         <button id="quality" class="soft"></button>
       </div>
+      <button id="logout" class="soft" hidden>Cerrar sesión</button>
       <button id="export" class="soft" hidden>Descargar copia del mundo</button>
       <button id="leave" class="soft" hidden>Salir de la partida</button>
       <input id="file" type="file" accept=".json,application/json" aria-label="Importar una copia" hidden />
     </div>
     <dl id="help"></dl>
+    <div id="splash">
+      <img src="/src/assets/fondo.jpg" alt="Ocaso" />
+      <div>
+        <div class="ring"><i></i><b></b></div>
+        <p role="status">Cargando…</p>
+        <button hidden></button>
+      </div>
+    </div>
+    <script>
+      // La misma escala que pone ui.ts, pero antes de cargar nada: si no, la pantalla de carga cambia de tamaño a mitad.
+      document.documentElement.style.setProperty('--ui', Math.max(1, Math.min(2.5, innerHeight / 800, innerWidth / 1280)).toFixed(3));
+    </script>
     <script type="module" src="/src/main.ts"></script>
   </body>
 </html>

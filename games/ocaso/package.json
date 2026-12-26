@@ -9,6 +9,7 @@
     "check": "pnpm build"
   },
   "dependencies": {
+    "@supabase/supabase-js": "^2.121.0",
     "peerjs": "^1.5.5",
     "three": "^0.188.0"
   },

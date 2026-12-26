@@ -294,3 +294,16 @@ label { display: flex; align-items: center; gap: 10px; }
 @media (max-width: 860px) { #help { display: none; } }
 dt { font-weight: 700; color: var(--teja2); }
 dd { margin: 0; }
+
+/* --- Pantalla de carga: el título va dibujado en la imagen, que deja libre el centro --- */
+#splash { position: fixed; inset: 0; z-index: 10; display: grid; place-items: center; background: #2b211c; text-align: center; transition: opacity .6s; }
+#splash.off { opacity: 0; pointer-events: none; }
+#splash > img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+#splash > div { position: relative; zoom: var(--ui); display: grid; justify-items: center; gap: 14px; text-shadow: 0 1px 3px #1b0d06, 0 0 12px #1b0d06, 0 0 12px #1b0d06; }
+#splash p { margin: 0; font-size: 20px; }
+#splash button { padding: 13px 26px; font: 700 20px Cinzel, serif; }
+.ring { position: relative; display: grid; place-items: center; width: 104px; height: 104px; border-radius: 50%; background: #1b0d06b0; }
+.ring i { position: absolute; inset: 0; border: 5px solid #f2c86833; border-top-color: var(--oro); border-radius: 50%; animation: ring 1s linear infinite; will-change: transform; }
+.ring b { font: 700 19px Cinzel, serif; color: #ffdf9e; }
+.ask .ring { display: none; }
+@keyframes ring { to { transform: rotate(1turn); } }

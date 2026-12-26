@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { createEnemy, createMerchant, createPlayer, geometry, loadModels, poseEnemy, posePlayer, release, type Actor } from './actors.ts';
 import { createFx } from './fx.ts';
+import { signIn, signOut, whoPlays, type Account, type Entry } from './cuenta.ts';
 import { createBase } from './base.ts';
 import { createInput, gamepads, type Press } from './input.ts';
 import { bare, make, wield } from './equipo.ts';
@@ -37,13 +38,43 @@ const testing = import.meta.env.DEV || query.has('test');
 nameInput.value = store('ocaso-nombre') ?? '';
 codeInput.value = cleanCode(query.get('sala') ?? '');
 
+// --- Pantalla de carga ---
+const splash = $('#splash');
+const splashSay = (text: string) => { splash.querySelector('p')!.textContent = text; };
+/** Cambia el anillo por un botón y espera a que lo pulsen, también con la A del mando. */
+function splashAsk(text: string, label: string) {
+  const b = splash.querySelector('button')!;
+  splashSay(text);
+  b.textContent = label;
+  b.hidden = false;
+  splash.classList.add('ask');
+  b.focus();
+  return new Promise<void>((done) => {
+    let down = true; // la A que ya venía pulsada no cuenta
+    const pad = setInterval(() => {
+      const now = gamepads()[0]?.buttons[0].pressed ?? false;
+      if (now && !down) b.click();
+      down = now;
+    }, 50);
+    b.addEventListener('click', () => {
+      clearInterval(pad);
+      b.hidden = true;
+      splash.classList.remove('ask');
+      done();
+    }, { once: true });
+  });
+}
+// Se mira a la vez que se carga: quien tenga que ir a Google no espera a los modelos. Con ?test se juega sin cuenta.
+const entering: Promise<Entry> = query.has('test') ? Promise.resolve('libre') : whoPlays().catch(() => 'libre');
+
 try {
-  await loadModels((done) => { playButton.textContent = `Cargando… ${Math.round(done * 100)} %`; });
+  await loadModels((done) => { splash.querySelector('b')!.textContent = `${Math.round(done * 100)} %`; });
 } catch (e) {
-  playButton.textContent = 'Sin cargar';
-  $('#message').textContent = 'No se han podido cargar los modelos. Comprueba tu conexión y recarga la página.';
+  void splashAsk('No se ha podido cargar el juego. Comprueba tu conexión.', 'Reintentar').then(() => location.reload());
   throw e;
 }
+splashSay('Preparando la isla…');
+await new Promise((done) => setTimeout(done, 30)); // que se pinte el texto antes de montar la escena
 const stage = createStage(canvas);
 const fx = createFx(stage, labels);
 const input = createInput(canvas);
@@ -59,6 +90,8 @@ const ui = createUi((name, custom) => stage.icon(name, custom), (p) => base.icon
 });
 let mirror: Actor | undefined;
 
+let account: Account | null = null; // null: se juega sin cuenta
+const logoutButton = $<HTMLButtonElement>('#logout');
 let session: Session | null = null;
 let room: Room | null = null;
 let view = EMPTY;
@@ -149,6 +182,7 @@ function showMenu(title: string, message: string) {
   worldsBox.hidden = true;
   for (const id of ['#play', '#mute', '#quality', '#help']) $(id).hidden = false;
   $('#who').hidden = joinForm.hidden = worldsButton.hidden = playing;
+  logoutButton.hidden = playing || !account;
   $('#invite').hidden = !room;
   $('#invite b').textContent = room?.code ?? '';
   leaveButton.hidden = !playing;
@@ -183,7 +217,7 @@ function download(w: Save) {
 exportButton.addEventListener('click', () => { if (session instanceof HostSession) download(session.save()); });
 function showWorlds(message = 'Elige con cuál seguir. Se guardan solo en este navegador: descarga una copia si te importan.') {
   showMenu('Mundos', message);
-  for (const e of ['#play', '#open', '#who', '#join', '#manage', '#mute', '#quality', '#help']) $(e).hidden = true;
+  for (const e of ['#play', '#open', '#who', '#join', '#manage', '#mute', '#quality', '#logout', '#help']) $(e).hidden = true;
   worldsBox.hidden = false;
   const button = (label: string, cls: string, click: (b: HTMLButtonElement) => void) => {
     const b = document.createElement('button');
@@ -358,6 +392,10 @@ leaveButton.addEventListener('click', () => {
     pauseMenu(); // explica el fallo; salir pide otra pulsación
     leaveButton.textContent = LOSE;
   } else leave();
+});
+logoutButton.addEventListener('click', async () => {
+  await signOut();
+  location.reload();
 });
 const HEAR = ['Sonido: sí', 'Sonido: sin música', 'Sonido: no'];
 let hear = 0;
@@ -1023,8 +1061,6 @@ document.addEventListener('visibilitychange', () => { if (document.hidden && ses
 addEventListener('pagehide', () => { if (session?.host) saveNow(); session?.close(); room?.close(); });
 
 setLand(TITLE);
-setBusy(false); // antes de home(): un botón desactivado no recibe el foco
-home();
 // Compila de antemano los shaders de la pelea: si no, el primer enemigo da un tirón. No se liberan a propósito.
 {
   const warm: THREE.Object3D[] = [createPlayer(0).root, createMerchant().root, ...(['lobo', 'satiro', 'legionario', 'arpia', 'minotauro', 'ciervo', 'jabali', 'erimanto', 'centurion', 'celeno'] as const).map((k) => {
@@ -1045,6 +1081,24 @@ home();
   for (const m of arrows) m.count = 0;
   fx.update(9); // que se apaguen antes de que se vean
 }
+// El menú no se abre hasta aquí: detrás de la pantalla de carga, teclado y mando lo manejarían a ciegas.
+{
+  let who = await entering;
+  while (who === 'pedir') {
+    await splashAsk('Entra con tu cuenta para jugar.', 'Entrar con Google');
+    splashSay('Abriendo Google…');
+    await signIn().catch(() => {});
+  }
+  if (who !== 'libre') {
+    account = who;
+    logoutButton.textContent = who.name ? `Cerrar sesión de ${who.name}` : 'Cerrar sesión';
+    nameInput.value ||= cleanName(who.name);
+  }
+}
+setBusy(false); // antes de home(): un botón desactivado no recibe el foco
+home();
+splash.classList.add('off');
+setTimeout(() => splash.remove(), 700);
 if (codeInput.value) {
   $('#message').textContent = 'Te han invitado a una partida. Escribe tu nombre y pulsa Unirse.';
   joinForm.querySelector('button')!.focus();
