@@ -1071,7 +1071,8 @@ export function act(w: Pick<World, 'land'> & Partial<World>, p: Player, a: Act, 
     if (x.startsWith('arca|')) {
       const i = Number(x.slice(5)), site = land.sites[i];
       if (!site || land.looted.has(i) || dist(site.arca, p) > 3.4) return 'Acércate más';
-      if (w.clear && !w.clear.has(i)) return 'Acaba antes con sus guardianes';
+      const free = real.guards?.has(i) && !real.enemies.some((e) => e.site === i && e.hp > 0); // recién caído el último
+      if (w.clear && !w.clear.has(i) && !free) return 'Acaba antes con sus guardianes';
       if (dry) return null;
       change(real, ['l', i]);
       for (const [k, n] of [['hierro', 4 + site.ring * 3], ['cuero', 2 + site.ring], ['asado', 1]] as [Item, number][]) for (let left = n; left > 0; left -= 3) drop(real, site.arca, k, Math.min(3, left));

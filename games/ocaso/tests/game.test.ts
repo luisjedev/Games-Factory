@@ -372,7 +372,7 @@ test('las ruinas tienen guardianes; vencidos, se abre el arca', () => {
   Object.assign(p, { x: site.arca.x + 1.3, z: site.arca.z });
   assert.equal(act(w, p, ['usar', 'arca|0']), 'Acaba antes con sus guardianes');
   w.enemies = [];
-  run(w, 1);
+  run(w, 0.05); // nada más caer el último
   assert.equal(reachable(w.land, p), 'arca|0');
   assert.equal(act(w, p, ['usar', 'arca|0']), null);
   run(w, 3);
