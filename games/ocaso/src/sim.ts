@@ -3,7 +3,7 @@ import { ruinOf } from './ruinas.ts';
 import { TALENT_LIST, TREE_LIST, levelOf, treeOf, whyNot, type Talent, type Tree } from './talentos.ts';
 import { DAWN, DAY, DUSK, NIGHT, dayOf, hour, raidOn } from './noche.ts';
 import { ARMS, GEAR, MAX_GEAR, PACK, SLOTS, bare, dismantle, equip, fitsSlot, homeOf, isGear, make, times, total, unequip, upgradeCost, wield, type Gear, type Outfit, type Slot, type Stats } from './equipo.ts';
-import { BATCH, FOOD, ITEMS, MAX_FOOD, POWER, ROD, TOOL_SPEED, GEM_LIST, finish, give, has, isGem, isItem, isPiece, move, pay, pieceInfo, readyOf, recipeOf, recipes, timed, type Bag, type Gem, type GemBag, type Item, type Piece } from './items.ts';
+import { BATCH, FOOD, ITEMS, MAX_FOOD, POWER, ROD, ROD_SPEED, GEM_LIST, finish, give, has, isGem, isItem, isPiece, move, pay, pieceInfo, readyOf, recipeOf, recipes, timed, type Bag, type Gem, type GemBag, type Item, type Piece } from './items.ts';
 import { CAVES, caveAt, crowd, fierce, tough } from './cuevas.ts';
 import { comes, offersOf } from './mercader.ts';
 import { CELL, Land, NODES, REACH, STALL, dist, fits, rand, seenAt, spot, type Build, type Change, type LandState, type NodeKind, type Vec } from './land.ts';
@@ -26,8 +26,9 @@ export const ROLL = { dur: 0.46, speed: 7.2, safe: 0.35, cost: 22 };
 const QUEUE = 0.4; // un botón pulsado un poco antes de tiempo se guarda
 const COMBO_GAP = 0.45;
 const REGEN = 13, WAIT = 0.9; // energía por segundo, y segundos sin recuperarla tras gastarla
-/** Segundos entre los golpes con que se recolecta, aproximados: `gatherBeat` los ajusta para que el último acabe justo a tiempo. */
-const SWING = 0.78;
+/** Segundos de cada golpe de hacha o pico: siempre los mismos, lo que cambia es cuántos hacen falta (`gatherHits`). */
+export const SWING = 0.78;
+const SWING_REST = 0.3; // lo que sigue la animación tras el último, para que se vea clavarse
 const SWING_ROOM = 1; // sitio que pide la herramienta delante del recurso
 export const SWING_HIT = 0.62; // en qué parte de cada uno llega el golpe
 /** Segundos en el suelo: con un compañero cerca, el doble, para que le dé tiempo a levantarte quedándose a tu lado `AID` segundos. */
@@ -298,11 +299,12 @@ export function nodeAt(land: Land, p: Vec, tools?: number[]): number {
   return found;
 }
 export const canGather = (k: NodeKind, tools: number[]) => NODES[k].tool === undefined || tools[NODES[k].tool!] > 0;
-type Gatherer = Pick<Player, 'tools' | 'tal'>;
-/** Segundos que se tarda en sacar un recurso. */
-export const gatherTime = (k: NodeKind, { tools, tal }: Gatherer) => NODES[k].time / TOOL_SPEED[NODES[k].tool === undefined ? 1 : tools[NODES[k].tool!]] / (tal.includes('manos') ? 1.4 : 1);
-/** Y lo que dura cada golpe para que quepan enteros. */
-export const gatherBeat = (k: NodeKind, p: Gatherer) => { const all = gatherTime(k, p); return all / (Math.max(0, Math.round(all / SWING - SWING_HIT)) + SWING_HIT); };
+/** Golpes completos que cuesta un recurso; 0: se coge a mano. */
+const gatherHits = (k: NodeKind, tal: Talent[]) => { const n = NODES[k].hits ?? 0; return n > 1 && tal.includes('manos') ? n - 1 : n; };
+/** Segundos hasta que suelta lo que da: con herramienta, justo al caer el último golpe. */
+export const gatherTime = (k: NodeKind, { tal }: Pick<Player, 'tal'>) => { const n = gatherHits(k, tal); return n ? (n - 1 + SWING_HIT) * SWING : NODES[k].time!; };
+/** Golpes que ya han caído a los `t` segundos. */
+const landed = (t: number) => Math.floor(t / SWING + 1 - SWING_HIT);
 
 /** Lo que suelta un jugador en un paso: un golpe del arma, o uno a lo que está recolectando. */
 export type Blow = Move | { node: number; done: boolean };
@@ -358,7 +360,9 @@ export function stepPlayer(p: Player, cmd: Cmd, land: Land): Blow[] {
   // Recolectar: hay que estarse quieto y mantener el botón. Moverse, golpear o rodar lo corta.
   if (p.act === 'idle' || p.act === 'rec') {
     // -2: acaba de sacar algo. Hay que soltar el botón antes de ir a por lo siguiente.
-    const hold = cmd.b & GATHER && len < 0.3, i = !hold ? -1 : p.node === -2 ? -2 : nodeAt(land, p, p.tools);
+    // Tras el último golpe el recurso ya no está: se acaba el gesto aunque se suelte el botón, pero moverse lo corta.
+    const ending = p.act === 'rec' && p.t >= gatherTime(land.nodes[p.node].k, p) && len < 0.3;
+    const hold = cmd.b & GATHER && len < 0.3, i = ending ? p.node : !hold ? -1 : p.node === -2 ? -2 : nodeAt(land, p, p.tools);
     if (i !== p.node || i < 0) { p.act = i < 0 ? 'idle' : 'rec'; p.node = i; p.t = 0; }
   } else p.node = -1;
 
@@ -396,18 +400,19 @@ export function stepPlayer(p: Player, cmd: Cmd, land: Land): Blow[] {
       p.t = 0;
     }
   } else if (p.act === 'rec') {
-    const o = land.nodes[p.node], before = p.t, all = gatherTime(o.k, p), beat = gatherBeat(o.k, p), early = beat * (1 - SWING_HIT);
+    const o = land.nodes[p.node], before = p.t, all = gatherTime(o.k, p), tooled = NODES[o.k].hits !== undefined;
     p.a += angleDiff(angleTo(p, o), p.a) * 0.25;
     p.t += STEP;
     // Pegado al tronco, el hacha lo atravesaría: da un paso atrás hasta donde le alcanza.
     const near = NODES[o.k].tool === undefined || NODES[o.k].soft ? 0 : NODES[o.k].r + SWING_ROOM - dist(p, o);
     if (near > 0) { const v = Math.min(2.2, near * 8); vx = -Math.sin(p.a) * v; vz = -Math.cos(p.a) * v; }
-    if (p.t >= all) {
-      out.push({ node: p.node, done: true });
+    if (before < all && p.t >= all) out.push({ node: p.node, done: true });
+    else if (tooled && p.t < all && landed(p.t) > landed(before)) out.push({ node: p.node, done: false });
+    if (p.t >= all + (tooled ? SWING_REST : 0)) {
       p.act = 'idle';
       p.node = -2;
       p.t = 0;
-    } else if ((before + early) % beat > (p.t + early) % beat) out.push({ node: p.node, done: false });
+    }
   } else if (p.act === 'pesca') {
     p.t += STEP;
   } else if (p.act === 'cub') {
@@ -617,7 +622,7 @@ export function castSpot(land: Land, p: Vec): Vec | null {
 const hooked = (p: Pick<Player, 'tal'>) => (p.tal.includes('pescador') ? 1.4 : 0.9);
 export const biting = (p: Pick<Player, 'act' | 't' | 'bite' | 'tal'>) => p.act === 'pesca' && p.t >= p.bite && p.t < p.bite + hooked(p);
 const LAG = 0.3; // margen para quien juega por la red
-const nextBite = (w: World, p: Player) => p.t + 1 + ((2.5 + rand(w) * 4) / TOOL_SPEED[p.tools[ROD]]) * (p.tal.includes('pescador') ? 0.7 : 1);
+const nextBite = (w: World, p: Player) => p.t + 1 + ((2.5 + rand(w) * 4) / ROD_SPEED[p.tools[ROD]]) * (p.tal.includes('pescador') ? 0.7 : 1);
 
 function pickGem(w: World): Gem {
   const count = (g: Gem) => w.players.reduce((n, p) => n + (p.gems[g] ?? 0) + [...Object.values(p.eq), ...p.pack].filter((o) => o?.g?.includes(g)).length, 0) + w.drops.filter((d) => d.k === g).length;

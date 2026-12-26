@@ -135,3 +135,4 @@ Medido en un M5 a 1512x860, sin límite de FPS, al empezar la partida.
 - **Lanza y bastón gigantes** (Ocaso): el largo se mide contra el héroe (1,75 m): lanza 2,1, bastón 1,6.
 - **`rig.limb` no actualiza la posición de la mano** hasta el siguiente `rig.turn('hand…')`. Calcula un solo destino y gira la mano después.
 - **El hacha atravesaba el tronco** (Ocaso): se recolectaba pegado al árbol. Las reglas dan un paso atrás (`SWING_ROOM`).
+- **El último hachazo no sonaba** (Ocaso): el evento `fell` lleva un ángulo en `x`, y el sonido lo usaba como posición, fuera de alcance. Si un evento reutiliza `x`/`z` para otra cosa, pasa el sitio a mano al sonido y a los efectos.

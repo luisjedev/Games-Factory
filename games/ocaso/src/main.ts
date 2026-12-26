@@ -19,7 +19,7 @@ import { lifeMaterial, veil, wind } from './material.ts';
 import { readSave, type Save } from './save.ts';
 import { QUALITY, createStage, type Quality } from './scene.ts';
 import { ambience, play as sound, setSound, wake, type Sound } from './sound.ts';
-import { AID, angleDiff, angleTo, biting, kin, isBoss, castSpot, type Vec, KINDS, STEP, addPlayer, canSleep, damaged, gatherBeat, gatherTime, hurtPlayer, maxFood, maxHp, moveOf, newWorld, nodeAt, reachable, promote, spawnEnemy, type Act, type Cmd, type Enemy, type Ev, type Kind } from './sim.ts';
+import { AID, angleDiff, angleTo, biting, kin, isBoss, castSpot, type Vec, KINDS, STEP, addPlayer, canSleep, damaged, gatherTime, hurtPlayer, maxFood, maxHp, moveOf, newWorld, nodeAt, reachable, promote, spawnEnemy, type Act, type Cmd, type Enemy, type Ev, type Kind } from './sim.ts';
 import { createTerrain } from './terrain.ts';
 import { createUi, heading8, type Prompt } from './ui.ts';
 import { DAY, dark, dayOf, raidOn } from './noche.ts';
@@ -516,8 +516,9 @@ function react(e: Ev) {
       if (hard || soft) fx.dust(o.x, o.z, hard ? 9 : 3, hard ? 1.5 : 0.8);
       else setTimeout(() => { fx.dust(o.x + Math.sin(e.x) * 3, o.z + Math.cos(e.x) * 3, 12, 1.6); if (view.me && Math.hypot(view.me.x - o.x, view.me.z - o.z) < 14) stage.shake(0.12); }, 900);
     }
-    play(hard ? 'pick' : 'chop');
-    if (e.k === 'fell' && !hard && !soft) play('fell');
+    // Desde el recurso: en `fell`, `e.x` es un ángulo, no un sitio.
+    sound(hard ? 'pick' : 'chop', o.x, o.z);
+    if (e.k === 'fell' && !hard && !soft) sound('fell', o.x, o.z);
     return;
   }
   if (e.k === 'got') { if (mine) { ui.got(e.who, e.n); if (isGem(e.who)) { ui.title(GEMS[e.who].name, 'Engárzala en un arma: pestaña Gemas'); play('gem'); } else play('got'); } return; }
@@ -750,7 +751,7 @@ function gatherable(): { i: number; ok: boolean; prompt: Prompt } | null {
   if (i < 0) return null;
   const { k, x, z } = land.nodes[i], at = above(x, z, NODES[k].soft ? 1.5 : 2.5), { tool } = NODES[k], ok = mine >= 0;
   return {
-    i, ok, prompt: ok ? { at, text: 'Recolectar', note: '', bare: true, k: me.act === 'rec' ? me.t / gatherTime(k, me) : undefined }
+    i, ok, prompt: ok ? { at, text: 'Recolectar', note: '', bare: true, k: me.act === 'rec' && me.node === i ? Math.min(1, me.t / gatherTime(k, me)) : undefined }
       : { at, text: `Necesitas ${tool ? 'un pico' : 'un hacha'}`, note: '', bare: true, no: true },
   };
 }
@@ -815,7 +816,7 @@ function draw(dt: number) {
       actors.set(p.id, a);
     }
     const digs = p.act === 'rec' ? land.nodes[p.node].k : undefined;
-    if (posePlayer(a, p, dt, digs && NODES[digs].tool, digs && gatherBeat(digs, p))) {
+    if (posePlayer(a, p, dt, digs && NODES[digs].tool)) {
       fx.swing(p, a.root, p.act === 'esp' || moveOf(p).heavy ? '#ff9a3c' : '#ffd9a0');
       if ((p.w === 0 || p.w === 4) && p.act === 'atk' && p.combo === 2) fx.dust(p.x + Math.sin(p.a) * 1.6, p.z + Math.cos(p.a) * 1.6, 7, 1.2);
       sound(p.w === 2 ? 'bow' : p.w === 5 ? 'cast' : 'swing', p.x, p.z);

@@ -68,7 +68,7 @@ export const POWER = [0, 1, 1.3, 1.65]; // daño según el nivel del arma
 /** Herramientas, en el orden de sus ranuras. No ocupan sitio en la bolsa y se usan solas. */
 export const TOOLS = [{ id: 'hacha', name: 'Hacha', use: 'Árboles y plantas' }, { id: 'pico', name: 'Pico', use: 'Piedra y mineral' }, { id: 'cana', name: 'Caña', use: 'Pescar en la orilla' }] as const;
 export const ROD = 2;
-export const TOOL_SPEED = [0, 1, 1.45, 2.1];
+export const ROD_SPEED = [0, 1, 1.45, 2.1];
 const TOOL_COSTS: (Bag | null)[][] = [
   [null, { madera: 3, piedra: 2 }, { hierro: 3, madera: 6 }, { hierro: 8, cuero: 4 }],
   [null, { madera: 3, piedra: 3 }, { hierro: 4, madera: 6 }, { hierro: 9, cuero: 4 }],
@@ -84,7 +84,7 @@ function toolRecipe(p: Hands, i: number): Recipe {
   const { id, name, use } = TOOLS[i], next = p.tools[i] + 1, max = next > MAX_LEVEL;
   return {
     id, icon: id, cost: max ? null : TOOL_COSTS[i][next], name: next === 1 ? name : `${name} ${ROMAN[Math.min(next, MAX_LEVEL)]}`,
-    note: max ? 'Al máximo' : next === 1 ? `${use}` : i === ROD ? 'Pican antes y más veces salen dos' : `${Math.round((TOOL_SPEED[next] / TOOL_SPEED[next - 1] - 1) * 100)} % más rápido y +1 por recurso`,
+    note: max ? 'Al máximo' : next === 1 ? `${use}` : i === ROD ? 'Pican antes y más veces salen dos' : '+1 por recurso',
   };
 }
 /** Recetas de una estación para un jugador (las de equipo están en `equipo.ts`); `mano`: sin estación, las primeras herramientas. Sin `cost`, ya está al máximo. */

@@ -10,7 +10,7 @@ import { GEMS } from './items.ts';
 import { lifeMaterial, type LifeUniforms } from './material.ts';
 import { BOW, ENEMY, FALLEN, FLINCH, IDLE, BULL, BULL_ROAR, BULL_RUN, DAZED, HARPY, SELLING } from './poses.ts';
 import { Rig, add, applyPose, at, grip, mixPose, sample, set, type Grip, type Pose } from './rig.ts';
-import { KINDS, ROLL, SWING_HIT, angleDiff, biting, moveOf, type Enemy, type Kind, type Player, kin, strikeOf, type Strike } from './sim.ts';
+import { KINDS, ROLL, SWING, SWING_HIT, angleDiff, biting, moveOf, type Enemy, type Kind, type Player, kin, strikeOf, type Strike } from './sim.ts';
 
 export const COLORS = ['#c0261c', '#1f63b8', '#d99a1e', '#2f8a4c'];
 const files = import.meta.glob<string>('./assets/*.glb', { eager: true, query: '?url', import: 'default' });
@@ -401,8 +401,8 @@ function gait(a: Actor, h: Hero, dt: number, low?: string) {
 }
 const still: Body[] = [];
 
-/** Devuelve true en el instante en que arranca un golpe, para lanzar su estela y su sonido. `tool`: con qué recolecta (2: a mano), y `beat`, cuánto dura cada golpe. */
-export function posePlayer(a: Actor, p: Player, dt: number, tool = 2, beat = 1): boolean {
+/** Devuelve true en el instante en que arranca un golpe, para lanzar su estela y su sonido. `tool`: con qué recolecta (2: a mano). */
+export function posePlayer(a: Actor, p: Player, dt: number, tool = 2): boolean {
   dress(a, p.eq);
   const w = p.act === 'rec' ? TOOL + tool : p.act === 'pesca' ? TOOL + 3 : p.w, h = a.hero!;
   if (a.weapon !== w) arm(a, w);
@@ -459,7 +459,7 @@ export function posePlayer(a: Actor, p: Player, dt: number, tool = 2, beat = 1):
     mode += tool;
     if (tool === 2) { sampleClip(g, 'recoger', 1.2 - Math.cos(t * 2.6) * 1.1); gaze = 0; }
     else {
-      const work = WORK[tool], u = (t / beat + 1 - SWING_HIT) % 1;
+      const work = WORK[tool], u = (t / SWING + 1 - SWING_HIT) % 1;
       sampleClip(g, work.clip, curve(work.when, u));
       holds = { R: cutHold(work.R, u), two: work.two };
       if (moving) mixBody(g, g, gait(a, h, dt), moving, lower); // el paso atrás hasta donde alcanza

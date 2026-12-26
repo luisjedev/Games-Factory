@@ -45,13 +45,13 @@ export function noise(seed: number) {
 
 export type NodeKind = 'cipres' | 'olivo' | 'roca' | 'veta' | 'mata' | 'higuera' | 'rama' | 'canto';
 /** `r`: radio de choque; `soft`: no estorba el paso; `back`: segundos hasta que vuelve a crecer.
- * `time`: segundos en sacarlo con la herramienta más simple; `tool`: 0 hacha, 1 pico; sin ella, a mano. */
-export const NODES: Record<NodeKind, { label: string; time: number; tool?: number; r: number; soft?: boolean; back: number; gives: [Item, number][] }> = {
-  cipres: { label: 'Ciprés', time: 2.2, tool: 0, r: 0.42, back: 900, gives: [['madera', 5]] },
-  olivo: { label: 'Olivo', time: 2.6, tool: 0, r: 0.5, back: 900, gives: [['madera', 6], ['fibra', 1]] },
-  roca: { label: 'Roca', time: 2.4, tool: 1, r: 0.85, back: 1200, gives: [['piedra', 5]] },
-  veta: { label: 'Veta de hierro', time: 3.3, tool: 1, r: 0.9, back: 1500, gives: [['mineral', 3], ['piedra', 2]] },
-  mata: { label: 'Mata de fibra', time: 0.6, tool: 0, r: 0.5, soft: true, back: 600, gives: [['fibra', 2]] },
+ * `tool`: 0 hacha, 1 pico, y `hits`, los golpes que cuesta; sin ella se coge a mano en `time` segundos. */
+export const NODES: Record<NodeKind, { label: string; hits?: number; time?: number; tool?: number; r: number; soft?: boolean; back: number; gives: [Item, number][] }> = {
+  cipres: { label: 'Ciprés', hits: 5, tool: 0, r: 0.42, back: 900, gives: [['madera', 5]] },
+  olivo: { label: 'Olivo', hits: 5, tool: 0, r: 0.5, back: 900, gives: [['madera', 6], ['fibra', 1]] },
+  roca: { label: 'Roca', hits: 5, tool: 1, r: 0.85, back: 1200, gives: [['piedra', 5]] },
+  veta: { label: 'Veta de hierro', hits: 5, tool: 1, r: 0.9, back: 1500, gives: [['mineral', 3], ['piedra', 2]] },
+  mata: { label: 'Mata de fibra', hits: 1, tool: 0, r: 0.5, soft: true, back: 600, gives: [['fibra', 2]] },
   higuera: { label: 'Higuera', time: 0.8, r: 0.6, soft: true, back: 480, gives: [['higo', 3], ['fibra', 1]] },
   rama: { label: 'Ramas', time: 0.4, r: 0.35, soft: true, back: 420, gives: [['madera', 2]] },
   canto: { label: 'Piedras sueltas', time: 0.4, r: 0.35, soft: true, back: 420, gives: [['piedra', 2]] },

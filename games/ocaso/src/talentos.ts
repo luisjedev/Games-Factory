@@ -53,7 +53,7 @@ export const TALENTS = T({
   torrente: ['apolo', 3, 1, 'Torrente', 'onda', 'Los ataques especiales hacen un 30 % más de daño'],
   plenitud: ['apolo', 3, 2, 'Plenitud', 'doble', 'Con más del 80 % de la energía haces un 15 % más de daño'],
 
-  manos: ['ceres', 0, 1, 'Manos hábiles', 'guantes_cuero', 'Recolectas un 40 % más rápido'],
+  manos: ['ceres', 0, 1, 'Manos hábiles', 'guantes_cuero', 'Talas y picas con 4 golpes en vez de 5'],
   lenador: ['ceres', 1, 0, 'Leñador', 'hacha', 'Árboles y plantas dan 1 más de cada material'],
   cantero: ['ceres', 1, 2, 'Cantero', 'pico', 'La piedra y el mineral dan 1 más de cada material'],
   raices: ['ceres', 2, 0, 'Raíces hondas', 'fibra', 'Lo que recolectas vuelve a crecer en la mitad de tiempo'],
