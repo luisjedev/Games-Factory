@@ -1073,6 +1073,7 @@ export function act(w: Pick<World, 'land'> & Partial<World>, p: Player, a: Act, 
     if (p.act !== 'idle') return 'Ahora no';
     if (dry) return null;
     equip(p, x as number, y as Slot);
+    p.combo = p.gap = 0; // el arma nueva puede tener menos golpes
     p.hp = Math.min(p.hp, maxHp(p));
     emit(real, 'equip', p, 0, g.k, p.id);
   } else if (kind === 'guardar') {
@@ -1082,6 +1083,7 @@ export function act(w: Pick<World, 'land'> & Partial<World>, p: Player, a: Act, 
     if (p.pack.length >= PACK) return 'No te cabe más equipo: deshaz algo';
     if (dry) return null;
     unequip(p, x as Slot);
+    p.combo = p.gap = 0;
     p.hp = Math.min(p.hp, maxHp(p));
     emit(real, 'equip', p, 0, '', p.id);
   } else if (kind === 'deshacer') {
