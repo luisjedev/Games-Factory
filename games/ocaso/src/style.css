@@ -184,7 +184,7 @@ button:focus-visible, input:focus-visible, button.pick { outline: 3px solid var(
 .slot.scrap { filter: saturate(.4); }
 .list p.sum { text-align: center; }
 h3 button + button { margin-left: 0 !important; }
-.soft.on { border-color: #4e150b; background: var(--teja2); color: #fff3da; }
+.soft.on, .soft.on:hover:not(:disabled) { border-color: #4e150b; background: var(--teja2); color: #fff3da; }
 
 .bar.xp { height: 19px; margin: 2px 4px 16px; }
 .bar.xp i { background: linear-gradient(#f3cb5e, #c08a22); }

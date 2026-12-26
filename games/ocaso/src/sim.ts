@@ -154,11 +154,11 @@ export const KINDS: Record<Kind, Strike & { hp: number; r: number; speed: number
   legionario: { hp: 105, r: 0.6, speed: 2.7, near: 2.3, wind: 0.68, atk: 0.22, rest: 0.9, dmg: 22, range: 2.8, arc: 2, dash: 0 },
   arpia: { hp: 38, r: 0.5, speed: 4.6, near: 6.5, wind: 0.6, atk: 0.46, rest: 1.25, dmg: 15, range: 1.15, arc: TAU, dash: 18 },
   minotauro: {
-    hp: 2400, r: 1.05, speed: 3.3, near: 3.4, wind: 0.8, atk: 0.24, rest: 0.8, dmg: 30, range: 4.1, arc: 2.5, dash: 0,
+    hp: 2000, r: 1.05, speed: 3.3, near: 3.4, wind: 0.8, atk: 0.24, rest: 0.8, dmg: 26, range: 4.1, arc: 2.5, dash: 0,
     moves: [
-      { wind: 0.8, atk: 0.24, rest: 0.8, dmg: 30, range: 4.1, arc: 2.5, dash: 0 }, // hachazo
-      { wind: 0.95, atk: 0.95, rest: 0.9, dmg: 34, range: 1.5, arc: TAU, dash: 15.5 }, // embestida
-      { wind: 1.1, atk: 0.22, rest: 1.2, dmg: 38, range: 5, arc: TAU, dash: 0 }, // golpe al suelo
+      { wind: 0.8, atk: 0.24, rest: 0.8, dmg: 26, range: 4.1, arc: 2.5, dash: 0 }, // hachazo
+      { wind: 0.95, atk: 0.95, rest: 0.9, dmg: 30, range: 1.5, arc: TAU, dash: 15.5 }, // embestida
+      { wind: 1.1, atk: 0.22, rest: 1.2, dmg: 34, range: 5, arc: TAU, dash: 0 }, // golpe al suelo
     ],
   },
 };

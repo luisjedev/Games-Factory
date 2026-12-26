@@ -68,7 +68,7 @@ export function total(eq: Outfit): Stats {
 const pct = (v: number) => `${Math.max(1, Math.round(v * 100))} %`;
 const WORDS: Record<keyof Stats, (v: number) => string> = {
   armor: (v) => `${pct(v)} menos de daño recibido`, dmg: (v) => `${pct(v)} más de daño`, hp: (v) => `+${Math.round(v)} de vida`, st: (v) => `+${Math.round(v)} de energía`,
-  regen: (v) => `la energía vuelve un ${pct(v)} más rápido`, speed: (v) => `corres un ${pct(v)} más`, luck: (v) => `encuentras ${(1 + v).toFixed(1).replace('.', ',')} veces más gemas`,
+  regen: (v) => `la energía vuelve un ${pct(v)} más rápido`, speed: (v) => `corres un ${pct(v)} más`, luck: (v) => `encuentras un ${pct(v)} más de gemas`,
 };
 export const tellStats = (s: Partial<Stats>) => Object.entries(s).filter(([, v]) => v).map(([k, v]) => WORDS[k as keyof Stats](v)).join(', ');
 export const ROMAN = ['', 'I', 'II', 'III'];

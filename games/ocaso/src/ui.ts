@@ -101,14 +101,17 @@ export function createUi(icon: (name: string, custom?: THREE.BufferGeometry) => 
     g.scale(scale, scale);
     g.translate(-x - CHART / 2, -z - CHART / 2);
     g.drawImage(chart, 0, 0);
-    g.drawImage(fog, 0, 0);
+    g.drawImage(fog, -1, -1, CHART + 2, CHART + 2); // un pelo más grande: si no, se ve el borde del dibujo
     g.setTransform(1, 0, 0, 1, 0, 0);
     const put = (px: number, pz: number): [number, number] => [half + (px - x - (pz - z)) * Math.SQRT1_2 * scale, half + (px - x + (pz - z)) * Math.SQRT1_2 * scale];
-    const mark = (px: number, pz: number, color: string, r: number, shape: 'punto' | 'rombo' | 'casa') => {
+    const mark = (px: number, pz: number, color: string, r: number, shape: 'punto' | 'rombo' | 'casa' | 'cuernos') => {
       const [a, b] = put(px, pz);
       g.beginPath();
       if (shape === 'punto') g.arc(a, b, r, 0, 7);
-      else if (shape === 'rombo') { g.moveTo(a, b - r); g.lineTo(a + r, b); g.lineTo(a, b + r); g.lineTo(a - r, b); g.closePath(); }
+      else if (shape === 'cuernos') { // cabeza de toro
+        g.moveTo(a - r * 1.5, b - r * 1.3); g.quadraticCurveTo(a - r * 1.2, b - r * 0.3, a, b - r * 0.4); g.quadraticCurveTo(a + r * 1.2, b - r * 0.3, a + r * 1.5, b - r * 1.3);
+        g.quadraticCurveTo(a + r * 1.7, b + r * 0.3, a + r * 0.7, b + r * 0.3); g.lineTo(a + r * 0.3, b + r * 1.3); g.lineTo(a - r * 0.3, b + r * 1.3); g.lineTo(a - r * 0.7, b + r * 0.3); g.quadraticCurveTo(a - r * 1.7, b + r * 0.3, a - r * 1.5, b - r * 1.3);
+      } else if (shape === 'rombo') { g.moveTo(a, b - r); g.lineTo(a + r, b); g.lineTo(a, b + r); g.lineTo(a - r, b); g.closePath(); }
       else { g.moveTo(a, b - r); g.lineTo(a + r, b - r * 0.1); g.lineTo(a + r * 0.7, b + r); g.lineTo(a - r * 0.7, b + r); g.lineTo(a - r, b - r * 0.1); g.closePath(); }
       g.fillStyle = color;
       g.fill();
@@ -118,7 +121,7 @@ export function createUi(icon: (name: string, custom?: THREE.BufferGeometry) => 
       return [a, b] as const;
     };
     for (const [i, s] of land.sites.entries()) if (land.seen.has(seenAt(s.x, s.z))) {
-      const [a, b] = mark(s.x, s.z, land.looted.has(i) ? '#8d8577' : '#ffcf5a', 5.5, 'rombo');
+      const [a, b] = mark(s.x, s.z, land.looted.has(i) ? '#8d8577' : i === land.lair && !land.looted.has(i) ? '#ff6a4a' : '#ffcf5a', i === land.lair ? 6.5 : 5.5, i === land.lair ? 'cuernos' : 'rombo');
       if (names) { g.font = '700 14px Cinzel'; g.textAlign = 'center'; g.lineWidth = 4; g.strokeStyle = '#ecdcb6'; g.strokeText(s.name, a, b - 10); g.fillStyle = '#3b2114'; g.fillText(s.name, a, b - 10); }
     }
     for (const [k, b] of land.builds) if (b.piece === 'cama') { const p = spot(k); mark(p.x, p.z, k === view.me?.bed ? '#ff8a5c' : '#c9b89a', 5, 'casa'); }
@@ -281,7 +284,7 @@ export function createUi(icon: (name: string, custom?: THREE.BufferGeometry) => 
     const craft = (at: Station, from: string) => recipes(at, me).map((r) => row(r.icon, r.name, r.note, r.cost, me.bag, () => act(['hacer', from, r.id])));
     if (key === 'mapa') {
       const map = el('div', 'chart');
-      map.append(big, el('small', '', 'Rombo: ruina · Casa: cama · Punto rojo: tu saco'));
+      map.append(big, el('small', '', 'Rombo: ruina · Cuernos: el Minotauro · Casa: cama · Punto rojo: tu saco'));
       body.append(map);
     } else if (key === 'bolsa') {
       const byHand = craft('mano', 'mano'), gear = el('div', 'grid');
