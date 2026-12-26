@@ -90,7 +90,6 @@ Pocas y técnicas: aportan datos, no dictan cómo debe ser un juego.
 | `engine-guide` | Trampas de three.js y de los juegos en HTML |
 | `threejs-visual-bugs` | Parpadeos, sombras, transparencias y objetos que desaparecen |
 | `threejs-performance` | Medir y optimizar |
-| `threejs-qa-release` | Probar y publicar |
 
 `threejs-visual-bugs` es propia. Las demás son adaptaciones de proyectos con licencia MIT, que se incluye en cada carpeta; su origen está en [herramientas](docs/herramientas.md).
 

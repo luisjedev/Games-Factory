@@ -7,7 +7,6 @@ Revisado el 25 de diciembre de 2026.
 | Skill | Origen (licencia MIT) | Cambios |
 |---|---|---|
 | `engine-guide` | [htdt/godogen](https://github.com/htdt/godogen) `07eaa1d` | Solo las guías de three.js y HTML; quitadas Godot, Bevy y Babylon.js |
-| `threejs-qa-release` | [majidmanzarpour/threejs-game-skills](https://github.com/majidmanzarpour/threejs-game-skills) `def2d5b` | Adaptada a `template/` y al Chrome instalado; sin referencias al resto del pack |
 | `threejs-performance` | [CloudAI-X/threejs-skills](https://github.com/CloudAI-X/threejs-skills) `9dd1234` | Solo esta de las 18; quitadas las referencias a las demás |
 | `threejs-visual-bugs` | Propia | Parpadeos, sombras, transparencias y recortes |
 

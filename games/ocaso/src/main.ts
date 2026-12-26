@@ -1001,7 +1001,7 @@ if (codeInput.value) {
   joinForm.querySelector('button')!.focus();
 }
 
-// --- Modo de prueba: activo en desarrollo o con ?test (contrato de la skill threejs-qa-release) ---
+// --- Modo de prueba: activo en desarrollo o con ?test ---
 if (testing) {
   const host = () => {
     if (!(session instanceof HostSession)) throw new Error('Solo en la partida del anfitrión');

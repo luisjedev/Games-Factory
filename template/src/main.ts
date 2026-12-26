@@ -112,7 +112,7 @@ renderer.setAnimationLoop((now) => {
   frame++;
 });
 
-// --- Modo de prueba: activo en desarrollo o con ?test (contrato de la skill threejs-qa-release) ---
+// --- Modo de prueba: activo en desarrollo o con ?test ---
 if (import.meta.env.DEV || new URLSearchParams(location.search).has('test')) {
   const states: Record<string, () => void> = {
     'active-play': start,
