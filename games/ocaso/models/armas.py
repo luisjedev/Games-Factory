@@ -142,6 +142,25 @@ for k in range(4):  # garras alrededor de la piedra
 m.esfera((0.95, 0, 0), (0.1, 0.085, 0.085), lambda D: mezcla(np.broadcast_to(rgb("#7a4fe0"), D.shape), np.broadcast_to(rgb("#e6d4ff"), D.shape), suave(-0.6, 0.9, D[..., 0])), n=14, m=20, brillo=0.2)
 m.objeto("baston", ao=0.35, alcance=0.1, lejos=0)
 
+m = Figura()  # labrys: hacha de dos filos del Minotauro
+t = np.linspace(0, 1, 20)
+m.tubo(np.stack([-0.62 + 1.5 * t, 0 * t, 0.008 * np.sin(t * 11)], 1), 0.027 + 0.002 * np.sin(t * 40), mezcla(np.broadcast_to(rgb("#4d3020"), (20, 3)), np.broadcast_to(MADERA, (20, 3)), 0.5 + 0.5 * np.sin(t * 13)), seg=12)
+for x in np.linspace(-0.3, 0.3, 11):
+    vara(m, x - 0.02, x + 0.02, 0.034, CUERO, n=3)
+vara(m, -0.68, -0.6, [0.02, 0.042, 0.042, 0.03], ORO, n=4, brillo=1.0)
+vara(m, 0.56, 0.86, [0.045, 0.06, 0.06, 0.045], rgb("#b9803c"), n=4, brillo=1.0)
+vara(m, 0.85, 1.0, [0.045, 0.03, 0.004], rgb("#c9ced8"), n=3, brillo=1.0)
+for s in (1, -1):
+    r, v = np.meshgrid(np.linspace(0, 1, 16), np.linspace(-1, 1, 25), indexing="ij")
+    alto = 0.085 + 0.27 * r ** 1.6
+    z = 0.03 + 0.35 * r - 0.1 * r * v ** 2
+    g = 0.024 * (1 - r) ** 0.6 * (1 - 0.35 * np.abs(v) ** 3) + 0.001
+    C = mezcla(np.broadcast_to(rgb("#6f7480"), (*r.shape, 3)), np.broadcast_to(rgb("#dfe4ec"), (*r.shape, 3)), suave(0.74, 0.86, r))
+    cara = lambda k: np.stack([0.71 + v * alto, k * g, s * z], -1)
+    P = np.concatenate([cara(1), cara(-1)[:, ::-1]], 1)
+    m.rejilla(P, np.concatenate([C, C[:, ::-1]], 1), 1.0, cerrar=True)
+m.objeto("labrys", ao=0.4, alcance=0.1, lejos=0)
+
 # --- Herramientas: el filo mira a +Z, hacia donde va el golpe ---
 def cabeza(m, z0, z1, x, ancho, grueso, claro, oscuro, brillo=1.0):
     """Pieza de hierro a lo largo de Z. ancho (en X) y grueso (en Y): (t, valor)."""

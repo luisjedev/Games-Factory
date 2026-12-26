@@ -43,6 +43,11 @@ canvas { position: fixed; inset: 0; width: 100%; height: 100%; }
 #day { position: absolute; right: 74px; top: 196px; display: flex; align-items: center; gap: 7px; padding: 2px 12px 3px 8px; border: 2px solid var(--bronce); border-radius: 20px; background: var(--slot); font: 700 15px Cinzel, serif; color: #ffdf9e; }
 #day i { width: 16px; height: 16px; border-radius: 50%; background: #ffc14a; box-shadow: 0 0 8px #ffb52e; }
 #day.night i { background: none; box-shadow: inset -5px 2px 0 #cfdcff; transform: rotate(-20deg); }
+#boss { position: absolute; top: 20px; left: 50%; width: min(460px, 44vw); transform: translateX(-50%); text-align: center; }
+#boss b { font: 700 21px/1 Cinzel, serif; color: #ffe9c4; text-shadow: 0 2px 4px #1b0d06, 0 0 10px #1b0d06; }
+#boss .bar { height: 17px; margin-top: 8px; }
+#boss.rage .bar i { background: linear-gradient(#ff8a3c, #c8301a); }
+#boss:not([hidden]) ~ #raid { top: 86px; }
 #raid { position: absolute; top: 20px; left: 50%; transform: translateX(-50%); padding: 7px 22px 8px; border: 2px solid var(--bronce); border-radius: 4px; background: #7a1d14ee; color: #ffe9c4; text-align: center; box-shadow: 0 6px 16px #1b0d0680; }
 #raid b { display: block; font: 700 19px/1.2 Cinzel, serif; }
 #raid span { font-size: 16px; }

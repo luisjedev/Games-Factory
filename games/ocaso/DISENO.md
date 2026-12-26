@@ -54,6 +54,6 @@ El usuario duerme: no preguntar, decidir. Mirar el límite de sesión cada 5-10 
    - Armas: 0 espada y escudo (secundario: cubrirse manteniendo; al levantarlo justo a tiempo, aturde), 1 lanza, 2 arco, 3 dobles (torbellino), 4 espadón (lento, ancho; golpe al suelo), 5 bastón (orbes; orbe grande que estalla).
    - Armadura en 3 familias: lino (energía), cuero (daño), hierro (defensa). Joyas: 2 collares y 2 abalorios. Se hacen y se mejoran en el taller; las arcas y legionarios sueltan piezas.
    - Héroe partido en mallas por ranura, con el aspecto de la familia por uniforme. Pestaña «Equipo» con retrato, ranuras a los lados y lo suelto debajo.
-4. [ ] Fase 3: noches y asedios con aviso, piezas que se rompen y reparan; gemas; nivel y talentos (hechos: 8 niveles, 12 talentos en `src/talentos.ts`); arpías y Minotauro.
+4. [x] Fase 3: noches y asedios con aviso, piezas que se rompen y reparan; gemas; nivel y talentos (hechos: 8 niveles, 12 talentos en `src/talentos.ts`); arpías (vuelan sobre los muros; las para un techo) y Minotauro (vive en `land.lair`, la ruina más alejada; tres ataques, se aturde al chocar, se enfurece a media vida y al caer endurece los asedios).
 5. [ ] Fase 4: animaciones (hay armas en las que el brazo va al revés), sonido, modelos.
 6. [ ] Pulido general sin fin: rendimiento, modelos, recetas y piezas nuevas.

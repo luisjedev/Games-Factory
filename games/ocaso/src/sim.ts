@@ -110,7 +110,7 @@ export type Player = Vec & {
 const KEEP = ['x', 'z', 'hp', 'w', 'kills', 'bag', 'eq', 'pack', 'hand', 'food', 'bed', 'tools', 'gems', 'xp', 'tal'] as const;
 /** Lo que se guarda de un jugador entre partidas. */
 export type SavedPlayer = Pick<Player, (typeof KEEP)[number]>;
-export type Kind = 'lobo' | 'satiro' | 'legionario';
+export type Kind = 'lobo' | 'satiro' | 'legionario' | 'arpia' | 'minotauro';
 export type EnemyAct = 'move' | 'wind' | 'atk' | 'rest' | 'stun';
 export type Enemy = Vec & {
   id: number; k: Kind; a: number; hp: number; act: EnemyAct; t: number;
@@ -121,12 +121,14 @@ export type Enemy = Vec & {
   raid: boolean; prey: string;
   /** Daño que le queda por arder, cuánto de cada vez y quién lo prendió; y segundos que sigue helado. */
   burn: number; sear: number; by: number; cold: number;
+  /** Vida con la que empezó, ataque elegido entre los de `moves`, y si ya se ha enfurecido. */
+  top: number; mv: number; rage: boolean;
 };
 export type Shot = Vec & { id: number; a: number; v: number; own: number; dmg: number; push: number; heavy: boolean; life: number; /** Radio en que estalla un orbe. */ orb?: number; set?: (Gem | null)[] };
 export type Ev = {
   id: number; tick: number;
   k: 'hit' | 'block' | 'die' | 'hurt' | 'down' | 'spawn' | 'alert' | 'chip' | 'fell' | 'got' | 'build' | 'unbuild' | 'craft' | 'eat' | 'loot' | 'bed' | 'clear'
-    | 'warn' | 'wave' | 'held' | 'dawn' | 'sleep' | 'crack' | 'break' | 'repair' | 'burn' | 'zap' | 'wave2' | 'socket' | 'guard' | 'parry' | 'open' | 'blast' | 'quake' | 'equip' | 'level' | 'breath' | 'crit';
+    | 'warn' | 'wave' | 'held' | 'dawn' | 'sleep' | 'crack' | 'break' | 'repair' | 'burn' | 'zap' | 'wave2' | 'socket' | 'guard' | 'parry' | 'open' | 'blast' | 'quake' | 'equip' | 'level' | 'breath' | 'crit' | 'roar' | 'stagger' | 'won';
   x: number; z: number; n: number; who: string; by: number;
 };
 /** Asedio en marcha: centro de la base, de dónde vienen, oleada (0: aún no ha empezado) y segundos hasta la siguiente. */
@@ -144,13 +146,22 @@ export type World = {
   wild: number; // segundos hasta que puede aparecer otra manada
 };
 
-export const KINDS: Record<Kind, {
-  hp: number; r: number; speed: number; near: number; wind: number; atk: number; rest: number; dmg: number; range: number; arc: number; dash: number;
-}> = {
+export type Strike = { wind: number; atk: number; rest: number; dmg: number; range: number; arc: number; dash: number };
+export const KINDS: Record<Kind, Strike & { hp: number; r: number; speed: number; near: number; /** Quien tiene varios ataques. */ moves?: Strike[] }> = {
   lobo: { hp: 42, r: 0.55, speed: 5.4, near: 4.2, wind: 0.42, atk: 0.3, rest: 0.8, dmg: 12, range: 1.2, arc: TAU, dash: 15 },
   satiro: { hp: 48, r: 0.5, speed: 3.9, near: 10, wind: 0.65, atk: 0.15, rest: 1.3, dmg: 14, range: 0, arc: 0, dash: 0 },
   legionario: { hp: 105, r: 0.6, speed: 2.7, near: 2.3, wind: 0.68, atk: 0.22, rest: 0.9, dmg: 22, range: 2.8, arc: 2, dash: 0 },
+  arpia: { hp: 38, r: 0.5, speed: 4.6, near: 6.5, wind: 0.6, atk: 0.46, rest: 1.25, dmg: 15, range: 1.15, arc: TAU, dash: 18 },
+  minotauro: {
+    hp: 2400, r: 1.05, speed: 3.3, near: 3.4, wind: 0.8, atk: 0.24, rest: 0.8, dmg: 30, range: 4.1, arc: 2.5, dash: 0,
+    moves: [
+      { wind: 0.8, atk: 0.24, rest: 0.8, dmg: 30, range: 4.1, arc: 2.5, dash: 0 }, // hachazo
+      { wind: 0.95, atk: 0.95, rest: 0.9, dmg: 34, range: 1.5, arc: TAU, dash: 15.5 }, // embestida
+      { wind: 1.1, atk: 0.22, rest: 1.2, dmg: 38, range: 5, arc: TAU, dash: 0 }, // golpe al suelo
+    ],
+  },
 };
+export const strikeOf = (e: Pick<Enemy, 'k' | 'mv'>): Strike => KINDS[e.k].moves?.[e.mv] ?? KINDS[e.k];
 const SHOT_SPEED = 13;
 
 export const angleTo = (a: Vec, b: Vec) => Math.atan2(b.x - a.x, b.z - a.z);
@@ -403,6 +414,7 @@ export function hurtPlayer(w: World, p: Player, dmg: number, a: number, by?: Ene
 
 const LOOT: Record<Kind, [Item, number][]> = {
   lobo: [['cuero', 1], ['carne', 1]], satiro: [['carne', 1], ['higo', 1], ['cuero', 1]], legionario: [['hierro', 2]],
+  arpia: [['fibra', 2], ['carne', 1]], minotauro: [['hierro', 9], ['cuero', 6]],
 };
 export function drop(w: World, at: Vec, k: Drop['k'], n: number): Drop {
   const a = rand(w) * TAU, d: Drop = { id: w.nextId++, x: at.x + Math.sin(a) * 0.7, z: at.z + Math.cos(a) * 0.7, k, n, t: 0, v: 0 };
@@ -438,15 +450,24 @@ export function hurtEnemy(w: World, e: Enemy, hit: { dmg: number; push: number; 
   // El escudo para de frente los golpes ligeros: hay que rodearlo, usar un golpe pesado o pillarlo tras su ataque.
   const shielded = e.k === 'legionario' && (e.act === 'move' || e.act === 'wind') && !hit.heavy
     && Math.abs(angleDiff(a + Math.PI, e.a)) < 1.1;
-  const dmg = shielded ? Math.ceil(hit.dmg * 0.2) : hit.dmg;
+  const boss = e.k === 'minotauro';
+  const dmg = shielded ? Math.ceil(hit.dmg * 0.2) : boss && e.act === 'stun' ? Math.round(hit.dmg * 1.5) : hit.dmg; // aturdido, recibe más
   e.hp -= dmg;
   anger(w, e);
   emit(w, shielded ? 'block' : 'hit', e, dmg, e.k, p?.id);
-  const push = hit.push * (e.k === 'legionario' ? 0.5 : 1) * (shielded ? 0.3 : 1);
+  const push = hit.push * (boss ? 0.06 : e.k === 'legionario' ? 0.5 : 1) * (shielded ? 0.3 : 1);
   e.vx += Math.sin(a) * push;
   e.vz += Math.cos(a) * push;
   if (e.hp <= 0) {
     slain(w, e, a, p);
+  } else if (boss) {
+    if (!e.rage && e.hp < e.top / 2) { // a media vida se enfurece y llama a los suyos
+      e.rage = true;
+      setAct(e, 'rest');
+      e.t = -0.9;
+      emit(w, 'roar', e);
+      for (let i = 0; i <= w.players.length; i++) spawnEnemy(w, 'lobo', freeSpot(w, e, 5, 8) ?? e, e.site).mad = true;
+    }
   } else if (!shielded && (hit.heavy || e.k !== 'legionario')) {
     e.act = 'stun';
     e.t = hit.heavy ? -0.1 : -0.06; // hasta 0 se queda clavado: es la micropausa del impacto
@@ -464,7 +485,7 @@ function gain(w: World, who: Player[], xp: number) {
     emit(w, 'level', p, n, String(p.id), p.id);
   }
 }
-const XP: Record<Kind, number> = { lobo: 8, satiro: 11, legionario: 20 };
+const XP: Record<Kind, number> = { lobo: 8, satiro: 11, legionario: 20, arpia: 12, minotauro: 220 };
 function slain(w: World, e: Enemy, a: number, p?: Player) {
   emit(w, 'die', e, a, e.k, p?.id);
   gain(w, w.players.filter((o) => dist(o, e) < 30), XP[e.k]); // todo el grupo que esté cerca
@@ -472,11 +493,20 @@ function slain(w: World, e: Enemy, a: number, p?: Player) {
     p.kills++;
     if (p.act !== 'down' && p.tal.includes('sed')) { p.hp = Math.min(maxHp(p), p.hp + 8); p.st = Math.min(maxSt(p), p.st + 15); }
   }
-  for (const [k, n] of LOOT[e.k]) drop(w, e, k, n);
+  for (const [k, n] of LOOT[e.k]) for (let left = n; left > 0; left -= 3) drop(w, e, k, Math.min(3, left));
+  if (e.k === 'minotauro') { // para cada uno: su cuerno, una pieza de hierro del mejor nivel y dos gemas
+    for (const _ of w.players) {
+      Object.assign(drop(w, e, 'pieza', 1), { gear: make('cuerno'), name: 'cuerno' });
+      dropGear(w, e, 'hierro', 3);
+      for (let i = 0; i < 2; i++) drop(w, e, pickGem(w), 1);
+    }
+    change(w, ['m']);
+    emit(w, 'won', e);
+  }
   if (rand(w) < GEM_LUCK[e.k] * (1 + (p ? statsFor(p).luck : 0))) drop(w, e, pickGem(w), 1);
   if (e.k === 'legionario' && rand(w) < 0.1) dropGear(w, e, 'hierro', 1);
 }
-const GEM_LUCK: Record<Kind, number> = { lobo: 0.02, satiro: 0.04, legionario: 0.07 };
+const GEM_LUCK: Record<Kind, number> = { lobo: 0.02, satiro: 0.04, legionario: 0.07, arpia: 0.05, minotauro: 0 };
 /** Una gema al azar, entre las que menos tiene el grupo: así no salen siempre las mismas. */
 function pickGem(w: World): Gem {
   const count = (g: Gem) => w.players.reduce((n, p) => n + (p.gems[g] ?? 0) + [...Object.values(p.eq), ...p.pack].filter((o) => o?.g?.includes(g)).length, 0) + w.drops.filter((d) => d.k === g).length;
@@ -486,7 +516,7 @@ function pickGem(w: World): Gem {
 
 /** Suelta una pieza de armadura o una joya al azar. Con `family`, de esa familia. */
 function dropGear(w: World, at: Vec, family: string | null, n: number) {
-  const all = Object.keys(GEAR).filter((k) => GEAR[k].slot !== 'arma' && (!family || GEAR[k].family === family)), k = all[Math.floor(rand(w) * all.length)];
+  const all = Object.keys(GEAR).filter((k) => GEAR[k].slot !== 'arma' && !GEAR[k].rare && (!family || GEAR[k].family === family)), k = all[Math.floor(rand(w) * all.length)];
   Object.assign(drop(w, at, 'pieza', 1), { gear: make(k, n), name: k });
 }
 
@@ -497,7 +527,7 @@ function ignite(e: Enemy, total: number, p: Player) {
 /** Golpe de un arma, con lo que añaden sus gemas y los talentos. */
 function blow(w: World, p: Player, e: Enemy, hit: { dmg: number; push: number; heavy?: boolean }, a: number, set: (Gem | null)[]) {
   const graze = (o: Enemy, k: number, push = 0.5) => hurtEnemy(w, o, { dmg: Math.max(1, Math.round(hit.dmg * k)), push }, o === e ? a : angleTo(e, o), p);
-  const crit = p.tal.includes('certero') && rand(w) < 1 / 7, last = p.tal.includes('remate') && e.hp < KINDS[e.k].hp / 3;
+  const crit = p.tal.includes('certero') && rand(w) < 1 / 7, last = p.tal.includes('remate') && e.hp < e.top / 3;
   if (crit || last) hit = { ...hit, dmg: Math.round(hit.dmg * (crit ? 2 : 1) * (last ? 1.4 : 1)) };
   if (crit) emit(w, 'crit', e, 0, '', p.id);
   let dealt = hurtEnemy(w, e, hit, a, p);
@@ -556,12 +586,13 @@ function setAct(e: Enemy, act: EnemyAct) {
 }
 
 function stepEnemy(w: World, e: Enemy) {
-  const K = KINDS[e.k];
+  const K = KINDS[e.k], M = strikeOf(e), boss = e.k === 'minotauro', flies = e.k === 'arpia';
+  const apart = (p: Player) => (flies ? w.land.roofed(p) : w.land.walled(e, p)); // a la arpía solo la para un tejado
   let target: Player | null = null;
   for (const p of w.players) if (p.act !== 'down' && (!target || dist(p, e) < dist(target, e))) target = p;
   const near = target;
   if (e.raid) {
-    if (target && (dist(target, e) > 7 || w.land.walled(e, target))) target = null;
+    if (target && ((!flies && dist(target, e) > 7) || apart(target))) target = null;
     if (e.prey && (target || !w.land.builds.has(e.prey))) e.prey = '';
     if (e.act === 'move' && !target && (!e.prey || w.tick % 60 === e.id % 60)) e.prey = preyOf(w, e);
     if (!target && !e.prey) target = near; // no queda nada en pie: a por la gente
@@ -573,7 +604,8 @@ function stepEnemy(w: World, e: Enemy) {
     else if (e.mad && (far > LOSE || (e.site >= 0 && dist(e, e.home) > LOSE))) { e.mad = false; e.t = 0; }
     if (!e.mad) target = null;
   }
-  const pace = e.cold > 0 ? 0.5 : 1; // helado, todo le cuesta el doble
+  const pace = (e.cold > 0 ? (boss ? 0.8 : 0.5) : 1) * (e.rage ? 1.25 : 1); // helado, todo le cuesta el doble
+  if (boss && !e.mad) e.hp = Math.min(e.top, e.hp + e.top * 0.1 * STEP); // si huyes, se recupera
   e.cold -= STEP;
   e.t += STEP * (e.act === 'atk' || e.act === 'stun' ? 1 : pace);
   let vx = 0, vz = 0;
@@ -582,13 +614,14 @@ function stepEnemy(w: World, e: Enemy) {
     if (e.t < 0) return;
     if (e.t > 0.3) setAct(e, 'move');
   } else if (e.act === 'rest') {
-    if (e.t > K.rest) setAct(e, 'move');
+    if (e.t > M.rest) setAct(e, 'move');
   } else if (e.act === 'wind') {
     // Apunta hasta poco antes de soltar el golpe: después ya se puede esquivar.
     const aim = prey ?? target;
-    if (aim && e.t < K.wind * 0.65) e.a += angleDiff(angleTo(e, aim), e.a) * 0.15;
-    if (e.t >= K.wind) {
+    if (aim && e.t < M.wind * 0.65) e.a += angleDiff(angleTo(e, aim), e.a) * 0.15;
+    if (e.t >= M.wind) {
       setAct(e, 'atk');
+      if (boss && e.mv === 2) emit(w, 'quake', e, M.range);
       if (e.k === 'satiro') {
         w.shots.push({
           id: w.nextId++, x: e.x + Math.sin(e.a) * 0.7, z: e.z + Math.cos(e.a) * 0.7, a: e.a, v: SHOT_SPEED,
@@ -597,25 +630,35 @@ function stepEnemy(w: World, e: Enemy) {
       }
     }
   } else if (e.act === 'atk') {
-    if (prey && !e.hit && K.range) { // a una pieza no se le escapa el golpe
+    if (prey && !e.hit && M.range) { // a una pieza no se le escapa el golpe
       e.hit = true;
-      batter(w, e.prey, Math.round(K.dmg * 1.3), e);
+      batter(w, e.prey, Math.round(M.dmg * 1.3), e);
     } else if (!e.hit) { // al morder se para en seco, no te atraviesa
-      vx = Math.sin(e.a) * K.dash;
-      vz = Math.cos(e.a) * K.dash;
+      vx = Math.sin(e.a) * M.dash;
+      vz = Math.cos(e.a) * M.dash;
     }
-    if (K.range && !e.hit) {
+    if (M.range && !e.hit) {
+      let hit = false; // un mismo golpe alcanza a varios
       for (const p of w.players) {
-        if (dist(p, e) > K.range + PLAYER_R || Math.abs(angleDiff(angleTo(e, p), e.a)) > K.arc / 2 + 0.2 || w.land.walled(e, p)) continue;
-        if (hurtPlayer(w, p, K.dmg, angleTo(e, p), e)) e.hit = true;
+        if (dist(p, e) > M.range + PLAYER_R || Math.abs(angleDiff(angleTo(e, p), e.a)) > M.arc / 2 + 0.2 || apart(p)) continue;
+        if (hurtPlayer(w, p, M.dmg, angleTo(e, p), e)) hit = true;
       }
+      if (hit) e.hit = true;
     }
-    if (e.t >= K.atk) setAct(e, 'rest');
+    if (e.act === 'atk' && e.t >= M.atk) setAct(e, e.rage && e.mv === 1 && rand(w) < 0.5 ? 'wind' : 'rest'); // furioso, puede embestir dos veces
   } else if (prey) {
     const a = angleTo(e, prey), d = w.land.gap(e.prey, e) - K.r, near = K.range ? 0.55 : 6;
     e.a += angleDiff(a, e.a) * 0.14;
     if (d > near) { vx = Math.sin(a) * K.speed; vz = Math.cos(a) * K.speed; }
     else if (e.t > 0.3 && Math.abs(angleDiff(a, e.a)) < 0.6) setAct(e, 'wind');
+  } else if (boss && target) {
+    const d = dist(e, target), a = angleTo(e, target);
+    e.a += angleDiff(a, e.a) * 0.09;
+    if (d > K.near * 0.8) { vx = Math.sin(e.a) * K.speed; vz = Math.cos(e.a) * K.speed; }
+    if (e.t > 0.45 && Math.abs(angleDiff(a, e.a)) < 0.4) {
+      const mv = d < K.near + 0.6 ? (rand(w) < 0.38 ? 2 : 0) : d > 6 && d < 15 && e.t > 1.3 && !w.land.walled(e, target) ? 1 : -1;
+      if (mv >= 0) { setAct(e, 'wind'); e.mv = mv; }
+    }
   } else if (target) {
     const d = dist(e, target), a = angleTo(e, target);
     // Como mucho dos atacan a la vez por jugador; el resto rodea, para que se pueda leer la pelea.
@@ -623,7 +666,7 @@ function stepEnemy(w: World, e: Enemy) {
     const ring = K.near * (free ? 0.85 : 1.15);
     const away = e.k === 'satiro' && d < 5.5;
     const along = away ? -1 : d > ring ? 1 : 0;
-    const around = d < ring + 2 ? e.side * 0.55 : 0;
+    const around = d < ring + 2 ? e.side * (flies ? 0.9 : 0.55) : 0;
     vx = (Math.sin(a) * along + Math.cos(a) * around) * K.speed;
     vz = (Math.cos(a) * along - Math.sin(a) * around) * K.speed;
     // El lobo corre hacia donde mira; los demás no te quitan ojo.
@@ -660,7 +703,13 @@ function stepEnemy(w: World, e: Enemy) {
   e.z += (vz + e.vz) * STEP;
   e.vx *= 0.88;
   e.vz *= 0.88;
+  if (flies && e.act !== 'rest' && e.act !== 'stun') return; // en el aire no choca con nada
   const n = w.land.collide(e, K.r, false);
+  if (n && boss && e.act === 'atk' && e.mv === 1 && !e.hit && e.t > 0.08) { // se estampa: es el momento de pegarle
+    setAct(e, 'stun');
+    e.t = -2.4;
+    emit(w, 'stagger', e);
+  }
   if (n && e.act === 'move') { // rodea el obstáculo en vez de empujarlo
     const wall = e.prey && w.land.near(e.x, e.z).find((o) => o.build && o.build !== e.prey && !o.soft && pieceInfo(w.land.builds.get(o.build)!.piece).hp && w.land.gap(o.build, e) < K.r + 0.1);
     if (wall) e.prey = wall.build!; // rompe lo que le cierra el paso
@@ -672,7 +721,7 @@ function stepEnemy(w: World, e: Enemy) {
 export function spawnEnemy(w: World, k: Kind, at: Vec, site = -1): Enemy {
   const e: Enemy = {
     id: w.nextId++, k, x: at.x, z: at.z, a: rand(w) * TAU, hp: KINDS[k].hp, act: 'move', t: rand(w) * 3,
-    hit: false, side: rand(w) < 0.5 ? -1 : 1, vx: 0, vz: 0, mad: false, home: { x: at.x, z: at.z }, site, raid: false, prey: '', burn: 0, sear: 0, by: -1, cold: 0,
+    hit: false, side: rand(w) < 0.5 ? -1 : 1, vx: 0, vz: 0, mad: false, home: { x: at.x, z: at.z }, site, raid: false, prey: '', burn: 0, sear: 0, by: -1, cold: 0, top: KINDS[k].hp, mv: 0, rage: false,
   };
   w.enemies.push(e);
   return e;
@@ -716,7 +765,7 @@ export function waveOf(day: number, wave: number, players: number): Kind[] {
   let force = 1.5 + Math.min(9, day * 0.7) + (players - 1) * 1.7 + wave;
   const out: Kind[] = [];
   while (force > 0 && out.length < 14) {
-    const i = out.length, k: Kind = day > 2 && i % 4 === 2 && wave > 1 ? 'legionario' : day > 2 && i % 3 === 1 ? 'satiro' : 'lobo';
+    const i = out.length, k: Kind = day > 2 && i % 5 === 4 ? 'arpia' : day > 2 && i % 4 === 2 && wave > 1 ? 'legionario' : day > 2 && i % 3 === 1 ? 'satiro' : 'lobo';
     force -= k === 'legionario' ? 2 : k === 'satiro' ? 1.3 : 1;
     out.push(k);
   }
@@ -744,7 +793,7 @@ function siege(w: World) {
     emit(w, 'dawn', r);
     w.raid = null;
   } else if (r.wave < WAVES && ((r.t -= 0.5) <= 0 || (r.wave > 0 && !foes.length))) {
-    const from = { x: r.x + Math.sin(r.a) * 27, z: r.z + Math.cos(r.a) * 27 }, kinds = waveOf(day, ++r.wave, w.players.length);
+    const from = { x: r.x + Math.sin(r.a) * 27, z: r.z + Math.cos(r.a) * 27 }, kinds = waveOf(day + 3 * w.land.beaten, ++r.wave, w.players.length);
     for (const k of kinds) { const e = spawnEnemy(w, k, freeSpot(w, from, 0, 5) ?? from); e.raid = e.mad = true; }
     r.t = 32;
     r.left = kinds.length;
@@ -763,7 +812,7 @@ const FORGET = 46; // más lejos de todos, un enemigo deja de existir
 const BACK = 900; // segundos que una ruina sigue despejada
 
 function guardsOf(ring: number, players: number): Kind[] {
-  const base: Kind[] = ring === 1 ? ['legionario', 'satiro', 'lobo'] : ['legionario', 'legionario', 'satiro', 'satiro', 'lobo'];
+  const base: Kind[] = ring === 1 ? ['legionario', 'satiro', 'lobo'] : ['legionario', 'legionario', 'satiro', 'arpia', 'satiro'];
   return [...base, ...base.slice(0, players - 1)];
 }
 function freeSpot(w: World, c: Vec, from: number, to: number): Vec | null {
@@ -784,7 +833,7 @@ function populate(w: World) {
       if (!close(site, FORGET + 6)) { w.guards.delete(i); w.enemies = w.enemies.filter((e) => e.site !== i); }
       else if (!w.enemies.some((e) => e.site === i)) {
         w.guards.delete(i);
-        w.clear.set(i, w.time + BACK);
+        w.clear.set(i, w.time + BACK * (i === land.lair ? 2 : 1));
         emit(w, 'clear', site, i);
       }
     } else if ((w.clear.get(i) ?? 0) < w.time && close(site, 34)) {
@@ -792,7 +841,8 @@ function populate(w: World) {
       if (w.clear.has(i) && close(site, site.r + 6)) return;
       w.clear.delete(i);
       w.guards.add(i);
-      for (const k of guardsOf(site.ring, w.players.length)) spawnEnemy(w, k, freeSpot(w, site, 1.5, site.r - 1) ?? site, i);
+      if (i === land.lair) { const e = spawnEnemy(w, 'minotauro', freeSpot(w, site, 0, 2) ?? site, i); e.hp = e.top = Math.round(e.top * (0.4 + 0.6 * w.players.length)); }
+      else for (const k of guardsOf(site.ring, w.players.length)) spawnEnemy(w, k, freeSpot(w, site, 1.5, site.r - 1) ?? site, i);
     }
   });
   for (const p of alive) for (const dx of [-8, 0, 8]) for (const dz of [-8, 0, 8]) { // lo que ha visto el grupo
@@ -811,7 +861,7 @@ function populate(w: World) {
   const at = freeSpot(w, p, 20, 27), wild = w.enemies.filter((e) => e.site < 0 && !e.raid && dist(e, p) < 40).length;
   if (!at || Math.hypot(at.x, at.z) < 26 || wild >= 3 + Math.floor(far / 40) || alive.some((o) => dist(o, at) < 18)) return;
   if (land.sites.some((o) => dist(o, at) < o.r + 6) || [...land.builds.keys()].some((k) => dist(spot(k), at) < 14)) return;
-  const k = rand(w), kind: Kind = far > 70 && k < 0.2 ? 'legionario' : far > 40 && k < 0.5 ? 'satiro' : 'lobo';
+  const k = rand(w), kind: Kind = far > 70 && k < 0.2 ? 'legionario' : far > 55 && k < 0.36 ? 'arpia' : far > 40 && k < 0.5 ? 'satiro' : 'lobo';
   for (let n = kind === 'lobo' ? 1 + Math.floor(rand(w) * (far > 45 ? 3 : 2)) : 1; n > 0; n--) spawnEnemy(w, kind, freeSpot(w, at, 0, 2.5) ?? at);
 }
 
@@ -893,7 +943,7 @@ export function act(w: Pick<World, 'land'> & Partial<World>, p: Player, a: Act, 
   } else if (kind === 'hacer') {
     const at = x === 'mano' ? x : typeof x === 'string' ? land.builds.get(x)?.piece : undefined;
     if ((at !== 'taller' && at !== 'hoguera' && at !== 'mano') || (at !== 'mano' && !isNear(x as string, p))) return 'Acércate más';
-    if (at === 'taller' && isGear(y)) {
+    if (at === 'taller' && isGear(y) && !GEAR[y].rare) {
       if (!has(p.bag, GEAR[y].cost)) return 'Faltan materiales';
       const slot = homeOf(p, y), wear = !p.eq[slot];
       if (!wear && p.pack.length >= PACK) return 'No te cabe más equipo: deshaz algo';

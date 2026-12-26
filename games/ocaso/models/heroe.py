@@ -457,6 +457,14 @@ m.tubo([(0.16 + 0.03 * a, 0.216 + 0.055 * a ** 1.3, 0.835 - 0.25 * a) for a in n
 m.esfera((0.16, 0.215, 0.825), 0.021, ORO, n=8, m=12, brillo=1.0)
 pieza("abalorio_pluma")
 
+m.hueso("hips")  # punta de cuerno del Minotauro, colgada del cinto
+k = np.linspace(0, 1, 18)
+c, d, lado = np.array([0.165, 0.19, 0.76]), np.array([0.66, 0.75, 0.0]), np.array([0.75, -0.66, 0.0])
+m.tubo([c + [0, 0, 0.09], c + d * 0.02 + [0, 0, 0.02]], 0.01, CUERO2, seg=7)
+m.tubo(c + d * 0.02 + np.outer(0.09 * np.sin(k * 1.7), lado) + np.outer(-0.02 - 0.17 * k, [0, 0, 1.0]), 0.036 * (1 - k) ** 0.65 + 0.003, mezcla(np.broadcast_to(rgb("#ead9b0"), (18, 3)), np.broadcast_to(rgb("#2c211b"), (18, 3)), suave(0.55, 0.95, k)), seg=12)
+m.tubo([c + d * 0.02 + [0, 0, 0.01], c + d * 0.02 + [0, 0, -0.04]], 0.041, ORO, seg=14, brillo=1.0)
+pieza("abalorio_cuerno")
+
 m.hueso("hips")
 c, d = np.array([0.175, 0.2, 0.745]), np.array([0.66, 0.75, 0.0])
 lado = np.cross(d, [0, 0, 1])

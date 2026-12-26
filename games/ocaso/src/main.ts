@@ -498,7 +498,7 @@ function react(e: Ev) {
   if (e.k === 'zap') { const [x, z] = e.who.split('|').map(Number); fx.bolt(e.x, e.z, x, z); play('zap'); return; }
   if (e.k === 'wave2') { fx.shock(e.x, e.z, 3.6, GEMS.onda.color); play('fell'); return; }
   if (e.k === 'blast') { fx.blast(e.x, e.z, e.n); play('blast'); if (mine && e.n > 2.5) stage.shake(0.1); return; }
-  if (e.k === 'quake') { fx.shock(e.x, e.z, e.n, '#ffb060'); fx.dust(e.x, e.z, 14, 1.8); play('slam'); if (mine) stage.shake(0.14); return; }
+  if (e.k === 'quake') { fx.shock(e.x, e.z, e.n, '#ffb060'); fx.dust(e.x, e.z, 14, 1.8); play('slam'); if (mine || (view.me && Math.hypot(view.me.x - e.x, view.me.z - e.z) < 9)) stage.shake(0.14); return; }
   if (e.k === 'guard' || e.k === 'parry' || e.k === 'open') {
     const who = actors.get(e.by), p = view.players.find((o) => o.id === e.by), dir = p?.a ?? 0, x = e.x + Math.sin(dir) * 0.6, z = e.z + Math.cos(dir) * 0.6;
     if (who) who.flinch = 1;
@@ -508,6 +508,9 @@ function react(e: Ev) {
     play(e.k === 'parry' ? 'parry' : 'guard');
     return;
   }
+  if (e.k === 'roar') { play('roar'); stage.shake(0.1); fx.shock(e.x, e.z, 6, '#ff5030'); ui.say('El Minotauro se enfurece', 3); return; }
+  if (e.k === 'stagger') { fx.dust(e.x, e.z, 16, 2); fx.number(e.x, e.z, 'Aturdido', 'big'); play('crash'); return; }
+  if (e.k === 'won') { ui.title('El Minotauro ha caído', land.beaten > 1 ? 'Los asedios serán aún más duros' : 'Los asedios serán más duros desde ahora'); play('clear'); return; }
   if (e.k === 'level') {
     fx.shock(e.x, e.z, 2.6, '#ffd36a');
     fx.burst(e.x, 1, e.z, 26, '#ffe2a0', 4, 1, 3);
@@ -853,7 +856,7 @@ setBusy(false); // antes de home(): un botón desactivado no recibe el foco
 home();
 // Compila de antemano los shaders de la pelea: si no, el primer enemigo da un tirón. No se liberan a propósito.
 {
-  const warm: THREE.Object3D[] = [createPlayer(0).root, ...(['lobo', 'satiro', 'legionario'] as const).map((k) => {
+  const warm: THREE.Object3D[] = [createPlayer(0).root, ...(['lobo', 'satiro', 'legionario', 'arpia', 'minotauro'] as const).map((k) => {
     const a = createEnemy(k);
     a.warn!.visible = true;
     return a.root;
@@ -934,10 +937,13 @@ if (testing) {
         }
       },
       place: (x: number, z: number) => { Object.assign(host().world.players[0], { x, z }); snapCamera = true; },
+      lair: () => { const { x, z } = land.sites[land.lair]; return { x, z }; },
       zoom: (distance = 28) => { far = distance; snapCamera = true; },
       /** Quita los enemigos y no deja que vengan más, para probar sin sobresaltos. */
       calm: () => { Object.assign(host().world, { enemies: [], wild: 1e9 }); },
       spawn: (k: Kind, x: number, z: number) => { spawnEnemy(host().world, k, { x, z }).mad = true; },
+      /** Cambia al último enemigo aparecido, para preparar una escena. */
+      foe: (o: object) => { Object.assign(host().world.enemies.at(-1)!, o); },
       give: (bag: Record<string, number>, id = 0) => { const p = host().world.players.find((o) => o.id === id)!; p.bag = { ...p.bag, ...bag } as typeof p.bag; },
       /** `eq`: piezas puestas, como `{ arma2: ['lanza', 2] }`; `pack`: sueltas. Lo que no se nombra queda vacío. */
       gear: (eq: Record<string, [string, number?, (Gem | null)[]?]>, pack: [string, number?][] = [], tools = [1, 1]) => {

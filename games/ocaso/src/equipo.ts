@@ -15,7 +15,7 @@ export const MAX_GEAR = 3;
 export type Gear = { k: string; n: number; g?: (Gem | null)[] };
 export type Outfit = Record<Slot, Gear | null>;
 export type Stats = { armor: number; dmg: number; hp: number; st: number; regen: number; speed: number; luck: number };
-type Info = { name: string; slot: 'arma' | Exclude<Slot, 'arma1' | 'arma2'>; note: string; cost: Bag; family?: Family; /** Tipo de arma: índice en `WEAPONS`. */ w?: number; stats?: Partial<Stats> };
+type Info = { name: string; slot: 'arma' | Exclude<Slot, 'arma1' | 'arma2'>; note: string; cost: Bag; family?: Family; /** No se fabrica: solo se encuentra. */ rare?: boolean; /** Tipo de arma: índice en `WEAPONS`. */ w?: number; stats?: Partial<Stats> };
 
 export const FAMILIES = {
   lino: { name: 'de lino', cost: { fibra: 5 } as Bag, stats: { armor: 0.008, regen: 0.04 } },
@@ -45,6 +45,7 @@ export const GEAR: Record<string, Info> = {
   sol: { slot: 'collar', name: 'Collar del sol', note: '', cost: { hierro: 3, fibra: 4 }, stats: { st: 15 } },
   pluma: { slot: 'abalorio', name: 'Pluma de Mercurio', note: '', cost: { fibra: 6, cuero: 2 }, stats: { speed: 0.05 } },
   fortuna: { slot: 'abalorio', name: 'Moneda de Fortuna', note: '', cost: { hierro: 4 }, stats: { luck: 1 } },
+  cuerno: { slot: 'abalorio', name: 'Cuerno del Minotauro', note: '', cost: { hierro: 6, cuero: 4 }, stats: { dmg: 0.08, hp: 15 }, rare: true },
 };
 for (const [slot, [names, weight]] of Object.entries(PARTS)) for (const f of Object.keys(FAMILIES) as Family[]) {
   GEAR[`${slot}_${f}`] = {

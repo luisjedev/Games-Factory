@@ -67,6 +67,7 @@ const bank = {
   craft: () => [0, 0.16, 0.32].forEach((d, i) => { tone(980 + i * 130, 900 + i * 130, 0.22, 0.13, 'square', d); tone(2400, 2300, 0.12, 0.06, 'sine', d); }),
   eat: () => [0, 0.13, 0.26].forEach((d) => tone(330, 160, 0.07, 0.3, 'triangle', d)),
   alert: () => { tone(320, 480, 0.16, 0.16, 'sawtooth'); tone(480, 430, 0.2, 0.12, 'sawtooth', 0.14); },
+  roar: () => { tone(120, 62, 1.1, 0.5, 'sawtooth'); tone(83, 45, 1.2, 0.5, 'sawtooth', 0.04); hiss(700, 180, 1, 0.4); },
   horn: () => { for (const [d, f] of [[0, 147], [0.55, 196]]) { tone(f, f * 0.99, 0.9, 0.22, 'sawtooth', d); tone(f / 2, f / 2, 1, 0.25, 'triangle', d); } },
   thud: () => { tone(140, 60, 0.12, 0.5, 'triangle'); hiss(700, 250, 0.1, 0.4); },
   crash: () => { hiss(900, 120, 0.6, 0.7); tone(110, 35, 0.4, 0.8); tone(260, 90, 0.12, 0.4, 'triangle', 0.1); },

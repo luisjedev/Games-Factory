@@ -62,7 +62,7 @@ export function readSave(raw: unknown): Save | null {
   if (!s || s.game !== 'ocaso' || s.v !== 1 || !Number.isInteger(s.seed) || typeof s.id !== 'string' || !/^[\w-]{4,40}$/.test(s.id)) return null;
   return {
     game: 'ocaso', v: 1, id: s.id, name: text(s.name, 30) || 'Mundo', date: num(s.date, 0, 1e14), seed: s.seed | 0, time: num(s.time, 0, 1e9), nights: int(s.nights, 0, 1e6),
-    land: { g: list(s.land?.g), b: list(s.land?.b), l: list(s.land?.l), e: list(s.land?.e) }, // `Land` descarta lo que no encaja
+    land: { g: list(s.land?.g), b: list(s.land?.b), l: list(s.land?.l), e: list(s.land?.e), m: int(s.land?.m, 0, 99) }, // `Land` descarta lo que no encaja
     clear: list(s.clear).filter((c) => Number.isInteger(c?.[0]) && Number.isFinite(c?.[1])).map((c) => [c[0], c[1]]),
     sacks: list(s.sacks).slice(0, 200).map((d) => ({ x: num(d?.x, -COAST, COAST, 0), z: num(d?.z, -COAST, COAST, 0), name: text(d?.name, 14), bag: cleanBag(d?.bag) })),
     players: Object.fromEntries(Object.entries(s.players ?? {}).slice(0, 100).filter(([k]) => /^[a-z0-9-]{8,40}$/.test(k)).map(([k, p]) => [k, readPlayer(p)])),

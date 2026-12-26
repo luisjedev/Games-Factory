@@ -64,8 +64,9 @@ export type Change =
   | ['t', number] | ['r', number] // recurso agotado, recurso de vuelta
   | ['b', string, Piece, number] | ['x', string] | ['c', string, Bag] // pieza puesta, quitada, contenido de un cofre
   | ['l', number] | ['e', number] // arca vaciada, casilla explorada
-  | ['h', string, number]; // aguante que le queda a una pieza
-export type LandState = { g: [number, number][]; b: [string, Piece, number, Bag?, number?][]; l: number[]; e: number[] };
+  | ['h', string, number] // aguante que le queda a una pieza
+  | ['m']; // el Minotauro ha caído
+export type LandState = { g: [number, number][]; b: [string, Piece, number, Bag?, number?][]; l: number[]; e: number[]; /** Veces que ha caído el Minotauro. */ m?: number };
 
 const NAMES = ['Foro hundido', 'Templo de Vesta', 'Termas viejas', 'Villa de Druso', 'Mausoleo sin nombre', 'Puesto de la Séptima', 'Santuario de Pan'];
 
@@ -106,6 +107,8 @@ export class Land {
   builds = new Map<string, Build>();
   looted = new Set<number>();
   seen = new Set<number>();
+  lair = 0; // ruina del Minotauro: la más alejada
+  beaten = 0;
   rev = 0; // cambia con las construcciones
   private grid = new Map<number, Solid[]>();
   private n: ReturnType<typeof noise>;
@@ -154,6 +157,8 @@ export class Land {
     }
     const names = [...NAMES];
     for (const site of this.sites) site.name = names.splice(Math.floor(rand(s) * names.length), 1)[0];
+    this.lair = this.sites.reduce((far, o, i) => (Math.hypot(o.x, o.z) > Math.hypot(this.sites[far].x, this.sites[far].z) ? i : far), 0);
+    this.sites[this.lair].name = 'El laberinto';
 
     const prop = (name: string, x: number, z: number, a: number, r: number) => { this.props.push({ name, x, z, a, r }); if (r) this.add({ x, z, r }); };
     const onPath = (x: number, z: number) => this.paths.some(([a, b]) => toPath(x, z, a, b) < 2.4);
@@ -278,6 +283,7 @@ export class Land {
   blocks(p: Vec) {
     return this.near(p.x, p.z).some((o) => !o.soft && !o.low && (dist(nearest(o, p), p) < (o.hx ? 0.05 : o.r)));
   }
+  roofed(p: Vec) { return this.builds.has(`t|${Math.floor(p.x / CELL)}|${Math.floor(p.z / CELL)}`); }
   /** ¿Hay un muro entre dos cuerpos? Sin esto se pegaría a través de las paredes. */
   walled(a: Vec, b: Vec) {
     if (!this.builds.size) return false;
@@ -344,6 +350,7 @@ export class Land {
       case 'h': { const b = this.builds.get(c[1]); if (b) b.hp = c[2] < (pieceInfo(b.piece).hp ?? 0) ? c[2] : undefined; break; }
       case 'l': this.looted.add(c[1]); break;
       case 'e': this.seen.add(c[1]); break;
+      case 'm': this.beaten++; break;
     }
   }
   private place(key: string, b: Build) {
@@ -355,7 +362,7 @@ export class Land {
   }
   save(): LandState {
     return {
-      g: [...this.gone], l: [...this.looted], e: [...this.seen],
+      g: [...this.gone], l: [...this.looted], e: [...this.seen], m: this.beaten,
       b: [...this.builds].map(([k, b]) => (b.hp ? [k, b.piece, b.rot, b.bag ?? {}, b.hp] : b.bag ? [k, b.piece, b.rot, b.bag] : [k, b.piece, b.rot])),
     };
   }
@@ -368,6 +375,7 @@ export class Land {
       if (Number(b[4]) > 0) this.apply(['h', b[0], Number(b[4])]);
     }
     for (const i of list(s.l)) if (this.sites[i]) this.looted.add(i);
+    this.beaten = Number.isInteger(s.m) ? Math.max(0, Math.min(99, s.m!)) : 0;
     for (const i of list(s.e)) if (Number.isInteger(i)) this.seen.add(i);
   }
 }

@@ -2,7 +2,7 @@ import { TOP_LEVEL, cleanTalents, levelOf } from '../src/talentos.ts';
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import {
-  ATTACK, DODGE, GATHER, GUARD, MAX_HP, WEAPONS, maxSt, statsFor, RESPAWN, SPECIAL, STEP, act, addPlayer, angleTo, gatherTime, hurtPlayer, canSleep, damaged, maxHp, newWorld, reachable, waveOf, spawnEnemy, step,
+  ATTACK, DODGE, GATHER, GUARD, MAX_HP, WEAPONS, maxSt, statsFor, RESPAWN, SPECIAL, STEP, act, addPlayer, angleTo, gatherTime, hurtEnemy, hurtPlayer, canSleep, damaged, maxHp, newWorld, reachable, waveOf, spawnEnemy, step,
   type Cmd, type World,
 } from '../src/sim.ts';
 import { GEAR, SLOTS, bare as naked, make, wield } from '../src/equipo.ts';
@@ -449,6 +449,38 @@ test('las seis armas hieren con el ataque normal y con el especial', () => {
   }
 });
 
+test('la arpía vuela sobre los muros, pero no entra bajo techo', () => {
+  const hurt = (roof: boolean) => {
+    const w = arena(), p = w.players[0];
+    p.x = p.z = 1;
+    for (const [k, piece] of [['h|0|0', 'muro'], ['h|0|1', 'muro'], ['v|0|0', 'muro'], ['v|1|0', 'muro'], ...(roof ? [['t|0|0', 'tejado']] : [])]) w.land.apply(['b', k, piece as 'muro', 0]);
+    const e = spawnEnemy(w, 'arpia', { x: 1, z: 7 });
+    e.mad = true;
+    run(w, 8);
+    return p.hp < MAX_HP;
+  };
+  assert.equal(hurt(false), true);
+  assert.equal(hurt(true), false);
+});
+
+test('el Minotauro: se estampa contra lo que choca, se enfurece a media vida y suelta su cuerno', () => {
+  const w = newWorld(5), p = addPlayer(w, 0, 'a'), post = w.land.props.find((o) => o.name.startsWith('columna') && Math.hypot(o.x, o.z) < 12)!;
+  const e = spawnEnemy(w, 'minotauro', { x: post.x, z: post.z + 5 });
+  Object.assign(p, { x: post.x, z: post.z - 5 });
+  Object.assign(e, { mad: true, act: 'wind', mv: 1, a: Math.PI, t: 0.9 });
+  run(w, 0.6);
+  assert.equal(e.act, 'stun', 'la columna lo para');
+  const before = e.hp;
+  hurtEnemy(w, e, { dmg: 100, push: 1, heavy: true }, 0, p);
+  assert.equal(before - e.hp, 150, 'aturdido recibe más');
+  hurtEnemy(w, e, { dmg: 1200, push: 1 }, 0, p);
+  assert.ok(e.rage && w.enemies.some((o) => o.k === 'lobo'));
+  hurtEnemy(w, e, { dmg: 9999, push: 1 }, 0, p);
+  assert.equal(w.land.beaten, 1);
+  assert.ok(w.drops.some((d) => d.gear?.k === 'cuerno'));
+  assert.equal(new Land(w.seed, w.land.save()).beaten, 1, 'se guarda');
+});
+
 test('niveles y talentos: orden, puntos, efectos y reparto de nuevo', () => {
   const w = arena(), p = w.players[0];
   assert.equal(levelOf(0).n, 1);
@@ -485,11 +517,11 @@ test('equipar, guardar, mejorar y deshacer piezas', () => {
   arms(w, 'espada');
   p.bag = { ...rich };
   assert.equal(act(w, p, ['poner', 'taller', 'm|1|0', 0]), null);
-  for (const k of Object.keys(GEAR)) if (k !== 'espada') assert.equal(act(w, p, ['hacer', 'm|1|0', k]), null, k);
+  for (const k of Object.keys(GEAR)) if (k !== 'espada' && !GEAR[k].rare) assert.equal(act(w, p, ['hacer', 'm|1|0', k]), null, k);
   assert.ok(SLOTS.every((s) => p.eq[s]), 'lo que se hace se pone si la ranura está vacía');
   const { armor } = statsFor(p);
   assert.ok(armor > 0 && armor < 0.7);
-  assert.equal(p.pack.length, Object.keys(GEAR).length - SLOTS.length);
+  assert.equal(p.pack.length, Object.keys(GEAR).filter((k) => !GEAR[k].rare).length - SLOTS.length);
   // Cambiar: lo viejo vuelve a lo suelto.
   const i = p.pack.findIndex((g) => g.k === 'casco_hierro'), old = p.eq.casco!.k;
   assert.equal(act(w, p, ['equipar', i, 'botas']), 'Ahí no va');

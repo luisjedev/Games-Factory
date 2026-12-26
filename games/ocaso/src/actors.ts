@@ -5,9 +5,9 @@ import { clone } from 'three/addons/utils/SkeletonUtils.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { SLOTS, type Outfit } from './equipo.ts';
 import { lifeMaterial, type LifeUniforms } from './material.ts';
-import { ATTACKS, ENEMY, FALLEN, FLINCH, GATHERING, GUARD, IDLE, TUCK } from './poses.ts';
+import { ATTACKS, ENEMY, FALLEN, FLINCH, GATHERING, GUARD, IDLE, TUCK, BULL, BULL_ROAR, BULL_RUN, DAZED, HARPY } from './poses.ts';
 import { Rig, add, applyPose, at, grip, mixPose, sample, set, type Grip, type Pose } from './rig.ts';
-import { KINDS, ROLL, SWING, angleDiff, moveOf, type Enemy, type Kind, type Player } from './sim.ts';
+import { KINDS, ROLL, SWING, angleDiff, moveOf, type Enemy, type Kind, type Player, strikeOf, type Strike } from './sim.ts';
 
 export const COLORS = ['#c0261c', '#1f63b8', '#d99a1e', '#2f8a4c'];
 const files = import.meta.glob<string>('./assets/*.glb', { eager: true, query: '?url', import: 'default' });
@@ -45,9 +45,17 @@ for (const g of ghosts) {
 }
 
 /** Marca del ataque: contorno nítido y relleno que avanza hasta el borde justo cuando llega el golpe. */
-const telegraphMat = (k: Kind) => new THREE.ShaderMaterial({
+// Por ataque: largo y ancho de una franja, o radio y ángulo de un sector.
+type Mark = { size: [number, number]; arc?: number };
+const sector = (s: Strike): Mark => ({ size: [s.range + 0.3, 0], arc: s.arc });
+const [chopB, runB, slamB] = KINDS.minotauro.moves!;
+const MARKS: Record<Kind, Mark[]> = {
+  lobo: [{ size: [4.6, 1.1] }], satiro: [{ size: [11, 0.2] }], legionario: [sector(KINDS.legionario)], arpia: [{ size: [KINDS.arpia.dash * KINDS.arpia.atk + 0.8, 1.2] }],
+  minotauro: [sector(chopB), { size: [runB.dash * runB.atk + 1, 2.4] }, sector(slamB)],
+};
+const telegraphMat = ({ size, arc = 0 }: Mark) => new THREE.ShaderMaterial({
   transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2,
-  uniforms: { uT: { value: 0 }, uSize: { value: new THREE.Vector2(...{ lobo: [4.6, 1.1], satiro: [11, 0.2], legionario: [KINDS.legionario.range + 0.3, 0] }[k]) }, uArc: { value: k === 'legionario' ? KINDS.legionario.arc : 0 } },
+  uniforms: { uT: { value: 0 }, uSize: { value: new THREE.Vector2(...size) }, uArc: { value: arc } },
   vertexShader: 'varying vec2 vU; void main(){ vU = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
   fragmentShader: `varying vec2 vU; uniform float uT, uArc; uniform vec2 uSize;
     void main(){
@@ -62,20 +70,19 @@ const telegraphMat = (k: Kind) => new THREE.ShaderMaterial({
     }`,
 });
 const flat = (g: THREE.BufferGeometry) => g.rotateX(-Math.PI / 2);
-const K = KINDS.legionario;
 // El frente es +X, como en los modelos.
-const telegraphs: Record<Kind, THREE.BufferGeometry> = {
-  lobo: flat(new THREE.PlaneGeometry(4.6, 1.1)).translate(2.6, 0, 0),
-  satiro: flat(new THREE.PlaneGeometry(11, 0.2)).translate(6, 0, 0),
-  legionario: flat(new THREE.CircleGeometry(K.range + 0.3, 32, -K.arc / 2, K.arc)),
-};
+const markShape = ({ size: [a, b], arc }: Mark) => flat(arc ? new THREE.CircleGeometry(a, 40, -arc / 2, arc) : new THREE.PlaneGeometry(a, b).translate(a / 2 + 0.3, 0, 0));
+const telegraphs = Object.fromEntries(Object.entries(MARKS).map(([k, all]) => [k, all.map(markShape)])) as Record<Kind, THREE.BufferGeometry[]>;
 
 export type Actor = {
   root: THREE.Group; rig: Rig; mat: THREE.Material & { u: LifeUniforms };
   now: Pose; goal: Pose; right: Grip; left: Grip;
   held: { right?: THREE.Object3D; left?: THREE.Object3D }; weapon: number; ghost?: THREE.Material;
   arrow?: THREE.Object3D; string?: THREE.Line;
-  warn?: THREE.Mesh<THREE.BufferGeometry, THREE.ShaderMaterial>;
+  /** Marcas en el suelo, una por ataque, y la que toca ahora. */
+  warns: THREE.Mesh<THREE.BufferGeometry, THREE.ShaderMaterial>[]; warn?: THREE.Mesh<THREE.BufferGeometry, THREE.ShaderMaterial>;
+  /** Altura a la que vuela. */
+  lift: number;
   /** Lo que lleva puesto, para saber si ha cambiado. */
   worn?: Outfit;
   phase: number; flash: number; flinch: number; hold: number; lag: number;
@@ -106,7 +113,7 @@ function shell(model: string, tint: string, ghost?: THREE.Material): Actor {
   const rig = new Rig(scene);
   root.add(scene);
   return {
-    root, rig, mat, now: IDLE[0].slice(), goal: IDLE[0].slice(), right: grip(), left: grip(), held: {}, weapon: -1, ghost,
+    root, rig, mat, now: IDLE[0].slice(), goal: IDLE[0].slice(), right: grip(), left: grip(), held: {}, weapon: -1, ghost, warns: [], lift: 0,
     phase: Math.random() * 6, flash: 0, flinch: 0, hold: 0, lag: 0, x: 0, z: 0, vx: 0, vz: 0, speed: 0, yaw: NaN, swung: '',
     cape: [{ a: 0, v: 0 }, { a: 0, v: 0 }, { a: 0, v: 0 }], sway: 0,
   };
@@ -176,11 +183,18 @@ export function createEnemy(k: Kind): Actor {
   if (k === 'legionario') { a.held.right = item('espada', a); a.held.left = item('escudo', a); }
   if (k === 'satiro') a.held.right = item('jabalina', a);
   a.root.traverse((o) => { if (o instanceof THREE.SkinnedMesh && o.name.endsWith('_ojos')) { o.material = eyeGlow; o.castShadow = false; } });
-  a.warn = new THREE.Mesh(telegraphs[k], telegraphMat(k));
-  a.warn.position.y = 0.09;
-  a.warn.visible = false;
-  a.root.add(a.warn);
-  if (k === 'legionario') { a.root.scale.setScalar(1.12); a.warn.scale.setScalar(1 / 1.12); } // más corpulento, con la marca a su tamaño real
+  if (k === 'minotauro') { a.held.right = item('labrys', a); a.rig.reach = -0.26; }
+  const size = { legionario: 1.12, minotauro: 1.85, arpia: 1.08, lobo: 1, satiro: 1 }[k];
+  a.root.scale.setScalar(size);
+  a.warns = telegraphs[k].map((shape, i) => {
+    const m = new THREE.Mesh(shape, telegraphMat(MARKS[k][i]));
+    m.position.y = 0.09 / size;
+    m.scale.setScalar(1 / size); // la marca, a su tamaño real
+    m.visible = false;
+    a.root.add(m);
+    return m;
+  });
+  a.warn = a.warns[0];
   return a;
 }
 
@@ -363,19 +377,34 @@ export function posePlayer(a: Actor, p: Player, dt: number, tool = 2): boolean {
 }
 
 export function poseEnemy(a: Actor, foe: Enemy, dt: number) {
-  const kind = KINDS[foe.k], frozen = foe.act === 'stun' && foe.t < 0;
+  const kind = strikeOf(foe), frozen = foe.act === 'stun' && foe.t < 0;
   track(a, foe.x, foe.z, foe.a, foe.act === 'atk' ? 40 : 14, dt);
   // Clavado por el golpe, tiembla: se nota el impacto.
   if (frozen) { a.root.position.x += Math.sin(foe.t * 260) * 0.05; a.root.position.z += Math.cos(foe.t * 230) * 0.05; }
   const wind = foe.act === 'wind' ? Math.min(1, foe.t / kind.wind) : 0, atk = foe.act === 'atk' ? Math.min(1, foe.t / kind.atk) : 0;
-  a.warn!.visible = wind > 0;
+  a.warn!.visible = false;
+  a.warn = a.warns[foe.mv] ?? a.warns[0];
+  a.warn.visible = wind > 0;
   // Se llena según se acerca el golpe y da un destello justo antes.
-  a.warn!.material.uniforms.uT.value = wind;
+  a.warn.material.uniforms.uT.value = wind;
   if (foe.k === 'lobo') { poseWolf(a, foe, wind, atk, dt); return; }
 
-  const set = ENEMY[foe.k];
+  if (foe.k === 'arpia') { poseHarpy(a, foe, wind, atk, dt); return; }
+
+  const bull = foe.k === 'minotauro', set = foe.k === 'minotauro' ? BULL[foe.mv] : ENEMY[foe.k];
   let rate = 16;
-  if (foe.act === 'stun') {
+  if (bull && foe.act === 'stun') {
+    a.goal.set(DAZED);
+    add(a.goal, 'head', Math.sin(foe.t * 5) * 0.12, Math.cos(foe.t * 4) * 0.3);
+    rate = 14;
+  } else if (bull && foe.act === 'rest' && foe.t < 0) {
+    a.goal.set(BULL_ROAR);
+    add(a.goal, 'head', 0, Math.sin(foe.t * 40) * 0.06);
+  } else if (bull && foe.act === 'atk' && foe.mv === 1) { // corre con la cabeza baja
+    a.goal.set(BULL_RUN);
+    stride(a, a.goal, dt, 1, 0);
+    rate = 40;
+  } else if (foe.act === 'stun') {
     a.goal.set(FLINCH);
     rate = 45;
   } else if (wind) {
@@ -390,10 +419,31 @@ export function poseEnemy(a: Actor, foe: Enemy, dt: number) {
     rate = 12;
   } else {
     a.goal.set(set.idle);
-    stride(a, a.goal, dt, 1, foe.k === 'satiro' ? 0.5 : 0.15);
+    stride(a, a.goal, dt * (bull ? 0.62 : 1), 1, foe.k === 'satiro' ? 0.5 : 0.15);
   }
   settle(a, rate, dt);
   if (foe.k === 'satiro') a.held.right!.visible = !(foe.act === 'atk' || (foe.act === 'rest' && foe.t < 0.8));
+}
+
+// --- Arpía ---
+function poseHarpy(a: Actor, foe: Enemy, wind: number, atk: number, dt: number) {
+  const grounded = foe.act === 'rest' && foe.t < KINDS.arpia.rest * 0.75;
+  a.phase += dt * (wind ? 17 : 9.5);
+  let rate = 30, lift = 0.95 + Math.sin(a.phase * 0.23) * 0.08;
+  if (foe.act === 'stun') { a.goal.set(FLINCH); set(a.goal, 'R', -0.1, 1.45, 0.5); set(a.goal, 'L', -0.1, 1.45, -0.5); lift = 0.45; rate = 45; }
+  else if (foe.act === 'atk') { a.goal.set(HARPY.dive); lift = 0.95 - Math.sin(Math.min(1, atk * 1.25) * Math.PI) * 0.8; rate = 26; }
+  else if (grounded) { a.goal.set(HARPY.rest); add(a.goal, 'chest', Math.sin(foe.t * 11) * 0.04); lift = 0; rate = 12; }
+  else {
+    // Baja deprisa y sube despacio, como un ala de verdad.
+    const s = Math.sin(a.phase + 0.5 * Math.sin(a.phase)), k = 0.5 + 0.5 * s;
+    mixPose(a.goal, HARPY.down, HARPY.up, k);
+    if (wind) { const w = Math.min(1, wind * 2.2); mixPose(a.goal, a.goal, HARPY.wind, w); lift = 0.95 + wind * 0.45; }
+    lift -= s * 0.07;
+  }
+  a.lift += (lift - a.lift) * (1 - Math.exp(-dt * (foe.act === 'atk' ? 24 : grounded ? 12 : 6)));
+  settle(a, rate, dt);
+  a.root.position.y = a.lift;
+  for (const m of a.warns) m.position.y = (0.09 - a.lift) / a.root.scale.y;
 }
 
 // --- Lobo ---

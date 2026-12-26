@@ -195,6 +195,28 @@ const goat = P(stand, { hip: [0, -0.1, 0], chest: [0.16, 0, 0], head: [0.1, 0, 0
 const goatWind = P(goat, { hip: [-0.12, -0.08, 0], hipR: [-0.12, -0.5, 0], chest: [-0.2, -0.7, 0], head: [0, 0, 0], rf: [-0.32, 0.1, 0.16], lf: [0.26, 0.16, -0.12], R: [-0.3, 1.45, 0.42], Rd: [1, 0.08, -0.05], L: [0.48, 1.35, -0.2] });
 const goatThrow = P(goat, { hip: [0.16, -0.18, 0], hipR: [0.35, 0.3, 0], chest: [0.35, 0.5, 0], R: [0.55, 0.95, -0.05], Rd: [0.6, -0.8, 0], L: [-0.2, 1.0, -0.45], rf: [-0.3, 0.12, 0.15], rp: 0.7, lf: [0.35, 0.1, -0.13] });
 
+// --- Minotauro: el hacha a dos manos; para embestir, la cabeza por delante ---
+const bull = P(IDLE[4], { hip: [0, -0.1, 0], chest: [0.16, 0.06, 0], head: [0.05, 0, 0], rf: [-0.12, 0.1, 0.24], lf: [0.12, 0.1, -0.22], R: [0.3, 0.94, 0.26], Rd: [-0.35, 0.9, 0.26], Ru: [0.9, 0.35, 0] });
+const bullPaw = P(stand, { hip: [-0.14, -0.24, 0], hipR: [0.5, 0, 0], chest: [0.4, 0, 0], head: [0.5, 0, 0], rf: [-0.4, 0.12, 0.2], rp: 0.4, lf: [0.26, 0.1, -0.18], R: [-0.12, 0.86, 0.5], Rd: [-0.75, 0.2, 0.5], L: [0.3, 0.72, -0.44], two: 0 });
+export const BULL_RUN = P(bullPaw, { hip: [0.14, -0.2, 0], hipR: [0.62, 0, 0], chest: [0.35, 0, 0], head: [0.55, 0, 0], L: [-0.2, 0.9, -0.5] });
+export const BULL_ROAR = P(stand, { hip: [0, -0.12, 0], chest: [-0.3, 0, 0], head: [-0.5, 0, 0], rf: [-0.2, 0.1, 0.26], lf: [0.16, 0.1, -0.26], R: [0.12, 1.42, 0.62], Rd: [0.1, 0.9, 0.4], L: [0.12, 1.4, -0.62] });
+export const DAZED = P(stand, { hip: [-0.04, -0.3, 0], hipR: [0.35, 0, 0], chest: [0.4, 0, 0], head: [0.35, 0, 0.2], rf: [-0.28, 0.1, 0.24], lf: [0.2, 0.1, -0.22], R: [0.22, 0.62, 0.44], Rd: [0.5, -0.85, 0.1], L: [0.25, 1.2, -0.2] });
+export const BULL = [
+  { wind: gR, mid: gMR, end: gEL },
+  { wind: bullPaw, mid: BULL_RUN, end: BULL_RUN },
+  { wind: gO, mid: gS, end: P(gS, { hip: [0.14, -0.3, 0] }) },
+].map((o) => ({ idle: bull, ...o }));
+
+// --- Arpía: las manos son las puntas de las alas ---
+const wings = (base: Pose, x: number, y: number, z: number, spec: PoseSpec = {}) => P(base, { R: [x, y, z], L: [x, y, -z], Rd: [0, 0, 1], Ld: [0, 0, -1], ...spec });
+const hover = P(stand, { hip: [0, 0.1, 0], hipR: [0.42, 0, 0], chest: [-0.12, 0, 0], head: [-0.25, 0, 0], rf: [-0.3, 0.3, 0.1], rp: 1, lf: [-0.38, 0.36, -0.1], lp: 1 });
+export const HARPY = {
+  up: wings(hover, -0.08, 1.62, 0.5), down: wings(hover, 0.1, 0.86, 0.55),
+  wind: wings(hover, -0.22, 1.66, 0.36, { hip: [-0.1, 0.24, 0], hipR: [-0.15, 0, 0], chest: [-0.15, 0, 0], head: [0.25, 0, 0], rf: [0.24, 0.42, 0.14], lf: [0.2, 0.46, -0.14] }),
+  dive: wings(hover, -0.4, 1.32, 0.4, { hip: [0.1, 0, 0], hipR: [0.62, 0, 0], chest: [0.1, 0, 0], head: [-0.5, 0, 0], rf: [0.52, 0.5, 0.13], lf: [0.5, 0.54, -0.13] }),
+  rest: wings(stand, 0.06, 0.92, 0.5, { hip: [0, -0.2, 0], hipR: [0.35, 0, 0], chest: [0.1, 0, 0], head: [-0.2, 0, 0], rf: [-0.1, 0.1, 0.17], lf: [0.1, 0.1, -0.17] }),
+};
+
 export const ENEMY = {
   legionario: { idle: guard, wind: legWind, mid: legMid, end: legEnd },
   satiro: { idle: goat, wind: goatWind, mid: goatThrow, end: goatThrow },

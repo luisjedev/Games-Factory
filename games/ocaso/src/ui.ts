@@ -367,7 +367,7 @@ export function createUi(icon: (name: string, custom?: THREE.BufferGeometry) => 
       list.append(heading('En el cofre', button('soft', 'Sacar todo', all(chest, () => true, 'sacar'))), grid(chest, () => 'Pulsa para llevártelo', (k) => act(['sacar', key, k]), 15));
       body.append(mine, list);
     } else if (b!.piece === 'taller') {
-      const make1 = (k: string) => row(k, GEAR[k].name, gearNote(make(k)), GEAR[k].cost, me.bag, () => act(['hacer', key, k])), all = Object.keys(GEAR);
+      const all = Object.keys(GEAR).filter((k) => !GEAR[k].rare), make1 = (k: string) => row(k, GEAR[k].name, gearNote(make(k)), GEAR[k].cost, me.bag, () => act(['hacer', key, k]));
       if (bench === 0) list.append(...all.filter((k) => GEAR[k].slot === 'arma').map(make1));
       else if (bench === 1) for (const f of Object.keys(FAMILIES) as Family[]) list.append(heading(`Armadura ${FAMILIES[f].name}`), ...all.filter((k) => GEAR[k].family === f).map(make1));
       else if (bench === 2) list.append(...all.filter((k) => GEAR[k].slot === 'collar' || GEAR[k].slot === 'abalorio').map(make1));
@@ -406,6 +406,7 @@ export function createUi(icon: (name: string, custom?: THREE.BufferGeometry) => 
     if (!SLOTS.some((s) => me.eq[s] && GEAR[me.eq[s].k].family)) return 'Hazte alguna pieza de armadura en el taller: basta fibra o cuero';
     if (![...l.builds.values()].some((b) => b.piece === 'estacas' || b.piece === 'muro')) return `Cerca tu base con estacas (${key}): algunas noches la atacan`;
     const left = l.sites.length - l.looted.size;
+    if (!l.beaten && levelOf(me.xp).n >= 4) return `Derrota al Minotauro: acecha en su laberinto, ${heading8(Math.atan2(l.sites[l.lair].x, l.sites[l.lair].z))} de la isla`;
     return left ? `Explora las ruinas: ${left === 1 ? 'queda 1 arca' : `quedan ${left} arcas`} con hierro` : 'Has saqueado todas las ruinas. Mejora tu base y tus armas';
   }
 
@@ -488,10 +489,13 @@ export function createUi(icon: (name: string, custom?: THREE.BufferGeometry) => 
         $('#prompt').classList.toggle('no', Boolean(use?.no));
         $('#prompt kbd').hidden = Boolean(use?.no);
         const i = land.sites.findIndex((s) => Math.hypot(s.x - me.x, s.z - me.z) < s.r + 1);
-        if (i !== inSite) { inSite = i; if (i >= 0) title(land.sites[i].name, land.looted.has(i) ? 'Ya saqueado' : land.sites[i].ring > 1 ? 'Muy vigilado' : 'Vigilado'); }
+        if (i !== inSite) { inSite = i; if (i >= 0) title(land.sites[i].name, land.looted.has(i) ? 'Ya saqueado' : i === land.lair ? 'Aquí vive el Minotauro' : land.sites[i].ring > 1 ? 'Muy vigilado' : 'Vigilado'); }
         if ((mapIn -= dt) <= 0) { mapIn = 0.1; clouds(); drawMap(mini, me.x, me.z, 2.4, view, false); }
       }
       clock(view);
+      const boss = view.enemies.find((e) => e.k === 'minotauro' && e.mad);
+      $('#boss').hidden = !boss;
+      if (boss) { fill($('#boss .bar'), boss.hp / boss.top); $('#boss').classList.toggle('rage', boss.rage); }
       drawPanel(view);
       const others = players.filter((p) => p.id !== me?.id);
       for (const [id, e] of party) if (!others.some((p) => p.id === id)) { e.remove(); party.delete(id); }
