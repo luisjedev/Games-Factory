@@ -1,6 +1,7 @@
 // El mundo: isla generada por semilla, lo que ha cambiado en ella y sus choques. Sin three.js ni DOM.
 // Anfitrión e invitados generan la misma isla; por la red solo viajan los cambios (`Change`).
 import { ruinAt, ruinOf, type Ruin } from './ruinas.ts';
+import { CAVES, caveAt, dig, wallAt, type CaveState, type Den } from './cuevas.ts';
 import type { Stall } from './mercader.ts';
 import { BATCH, PIECES, isItem, isPiece, pieceInfo, timed, type Bag, type Item, type Job, type Piece } from './items.ts';
 
@@ -59,7 +60,7 @@ export const STALL = 1.3; // radio del puesto del mercader
 export type Node = Vec & { k: NodeKind; s: number; a: number };
 export type Prop = Vec & { name: string; a: number; r: number };
 export type Site = Vec & { name: string; r: number; ring: number; arca: Vec; /** Qué clase de ruina es; el laberinto no tiene. */ kind?: Ruin };
-export type Solid = Vec & { r: number; hx?: number; hz?: number; node?: number; build?: string; soft?: boolean; door?: boolean; low?: boolean; stall?: boolean };
+export type Solid = Vec & { r: number; hx?: number; hz?: number; node?: number; build?: string; soft?: boolean; door?: boolean; low?: boolean; stall?: boolean; cave?: number };
 /** `hp`: lo que le queda a una pieza golpeada; sin él, está entera. */
 export type Build = { piece: Piece; rot: number; bag?: Bag; hp?: number; /** Segundo en que el huerto está a punto. */ at?: number; /** Lo que se está haciendo en una hoguera o un horno. */ job?: Job };
 
@@ -68,12 +69,13 @@ export type Change =
   | ['b', string, Piece, number] | ['x', string] | ['c', string, Bag] // pieza puesta, quitada, contenido de un cofre
   | ['l', number] | ['e', number] // arca vaciada, casilla explorada
   | ['g', string, number] // cuándo da fruto un huerto
+  | ['q', number, number, number] // cueva: veces vencida y cuándo reabre
   | ['p', Stall | null] // el mercader llega, vende o se va
   | ['j', string, Job | null] // tanda de una hoguera o un horno
   | ['h', string, number] // aguante que le queda a una pieza
   | ['v', number] // arca llena otra vez
   | ['m']; // el Minotauro ha caído
-export type LandState = { g: [number, number][]; b: [string, Piece, number, Bag?, number?, number?][]; l: number[]; e: number[]; /** Veces que ha caído el Minotauro. */ m?: number; /** Tandas en marcha. */ j?: [string, Item, number, number][]; /** Puesto del mercader. */ p?: Stall | null };
+export type LandState = { g: [number, number][]; b: [string, Piece, number, Bag?, number?, number?][]; l: number[]; e: number[]; /** Veces que ha caído el Minotauro. */ m?: number; /** Tandas en marcha. */ j?: [string, Item, number, number][]; /** Puesto del mercader. */ p?: Stall | null; /** Cuevas. */ q?: [number, number][] };
 
 
 /** Centro y forma de una casilla. `s|i|j` suelo, `t` techo, `m` mueble, `h` borde a lo largo de x, `v` a lo largo de z. */
@@ -116,6 +118,9 @@ export class Land {
   lair = 0; // ruina del Minotauro: la más alejada
   beaten = 0;
   stall: Stall | null = null;
+  caves: CaveState[] = CAVES.map(() => ({ n: 0, at: 0 }));
+  dens: Den[] = [];
+  mouths: (Vec & { a: number })[] = []; // entradas, en la isla
   rev = 0; // cambia con las construcciones
   private grid = new Map<number, Solid[]>();
   private n: ReturnType<typeof noise>;
@@ -130,8 +135,15 @@ export class Land {
   // --- Forma de la isla ---
   /** Metros hasta el agua: negativo dentro del mar. */
   shore(x: number, z: number) {
+    const cave = caveAt({ x, z });
+    if (cave >= 0) return this.dens[cave] ? wallAt(this.dens[cave], x, z, (this.n(x * 0.22, z * 0.22 + 40) - 0.45) * 3.4) : -9;
     const d = Math.hypot(x, z) || 1, a = x / d, b = z / d;
     return COAST + (this.n(a * 2.2 + 50, b * 2.2 + 50) - 0.5) * 34 + (this.n(a * 7 + 90, b * 7) - 0.5) * 7 - d;
+  }
+  /** El mismo punto si está en la isla; si está en una cueva, delante de su boca. */
+  surface(p: Vec): Vec {
+    const i = caveAt(p), m = this.mouths[i];
+    return m ? { x: m.x + Math.sin(m.a) * 3.2, z: m.z + Math.cos(m.a) * 3.2 } : { x: p.x, z: p.z };
   }
   /** Cuánto hay de calzada en un punto, de 0 a 1. */
   road(x: number, z: number) {
@@ -246,6 +258,20 @@ export class Land {
       const a = Math.atan2(this.paths[i][0].x - site.x, this.paths[i][0].z - site.z);
       for (const side of [-1, 1]) prop(ruinOf(site.kind).decor, site.x + Math.sin(a + side * 1.75) * 4.1, site.z + Math.cos(a + side * 1.75) * 4.1, a + side * 0.6, 0.6);
     });
+    // Bocas de las cuevas, con su propio azar y en claros: así tampoco cambia nada de lo anterior.
+    const own = { rng: this.seed ^ 0xb0ca };
+    for (let k = 0; k < 4; k++) rand(own);
+    CAVES.forEach((_, i) => {
+      for (let tries = 0; ; tries++) {
+        const a = rand(own) * TAU, d = [34, 60, 84][i] + rand(own) * 14, x = Math.sin(a) * d, z = Math.cos(a) * d, gap = tries < 300 ? 3.4 : tries < 600 ? 1.5 : -99;
+        if (this.shore(x, z) < 10 || (tries < 600 && (this.sites.some((o) => dist(o, { x, z }) < o.r + 10) || this.mouths.some((o) => dist(o, { x, z }) < 30) || onPath(x, z)))) continue;
+        if (this.nodes.some((o) => dist(o, { x, z }) < NODES[o.k].r + (NODES[o.k].soft ? gap - 1.2 : gap))) continue;
+        this.mouths.push({ x, z, a: Math.PI / 4 }); // de cara a la cámara
+        prop('boca', x, z, -Math.PI / 4, 2);
+        break;
+      }
+      this.dig(i);
+    });
   }
 
   // --- Choques ---
@@ -254,6 +280,16 @@ export class Land {
     for (let i = Math.floor((o.x - rx) / GRID); i <= Math.floor((o.x + rx) / GRID); i++)
       for (let j = Math.floor((o.z - rz) / GRID); j <= Math.floor((o.z + rz) / GRID); j++) out.push(i * 1000 + j);
     return out;
+  }
+  /** Abre por dentro una cueva: sala a sala, y sus rocas. */
+  private dig(i: number) {
+    const s = { rng: Math.imul(this.seed ^ 0xca7e, 31) ^ Math.imul(i + 1, 374761393) ^ Math.imul(this.caves[i].n + 1, 668265263) };
+    for (let k = 0; k < 4; k++) rand(s);
+    for (const [cell, list] of this.grid) if (list.some((o) => o.cave === i)) this.grid.set(cell, list.filter((o) => o.cave !== i));
+    const den = this.dens[i] = dig(i, this.caves[i].n, () => rand(s));
+    for (const o of den.rocks) this.add({ ...o, cave: i });
+    for (const o of [...den.fires, ...den.decor]) this.add({ x: o.x, z: o.z, r: 0.5, cave: i });
+    this.rev++;
   }
   private add(o: Solid) {
     for (const c of this.cells(o)) {
@@ -285,6 +321,17 @@ export class Land {
       b.x = p.x + normal.x * min;
       b.z = p.z + normal.z * min;
     }
+    if (caveAt(b) >= 0) { // en una cueva se aparta de la pared hacia donde haya más sitio
+      for (let pass = 0; pass < 3; pass++) {
+        const out = r + 0.25 - this.shore(b.x, b.z);
+        if (out <= 0) break;
+        const x = this.shore(b.x + 0.2, b.z) - this.shore(b.x - 0.2, b.z), z = this.shore(b.x, b.z + 0.2) - this.shore(b.x, b.z - 0.2), d = Math.hypot(x, z) || 1;
+        normal = { x: x / d, z: z / d };
+        b.x += normal.x * Math.min(out, 1);
+        b.z += normal.z * Math.min(out, 1);
+      }
+      return normal;
+    }
     const d = Math.hypot(b.x, b.z), out = 1.2 + r - (d > 80 ? this.shore(b.x, b.z) : 99);
     if (out > 0) {
       b.x -= (b.x / d) * out;
@@ -299,6 +346,7 @@ export class Land {
   }
   /** ¿Choca ahí una flecha? Pasan por encima de las estacas y de las matas. */
   blocks(p: Vec) {
+    if (caveAt(p) >= 0 && this.shore(p.x, p.z) < 0) return true;
     return this.near(p.x, p.z).some((o) => !o.soft && !o.low && (dist(nearest(o, p), p) < (o.hx ? 0.05 : o.r)));
   }
   roofed(p: Vec) { return this.builds.has(`t|${Math.floor(p.x / CELL)}|${Math.floor(p.z / CELL)}`); }
@@ -314,13 +362,14 @@ export class Land {
   }
   /** ¿Cabe un cuerpo sin tocar nada? */
   free(p: Vec, r: number) {
-    return this.shore(p.x, p.z) > 4 && !this.near(p.x, p.z).some((o) => !o.soft && dist(nearest(o, p), p) < r + (o.hx ? 0 : o.r));
+    return this.shore(p.x, p.z) > (caveAt(p) < 0 ? 4 : r + 0.4) && !this.near(p.x, p.z).some((o) => !o.soft && dist(nearest(o, p), p) < r + (o.hx ? 0 : o.r));
   }
 
   // --- Construcción ---
   /** Por qué no se puede poner una pieza ahí, o null si se puede. No mira el coste. */
   problem(piece: Piece, key: string, bodies: Vec[]): string | null {
     const c = spot(key), info = pieceInfo(piece);
+    if (caveAt(c) >= 0) return 'Bajo tierra no se construye';
     if (this.builds.has(key)) return 'Ya hay algo ahí';
     if (this.shore(c.x, c.z) < 4) return 'Demasiado cerca del agua';
     const edge = info.slot === 'borde', box: Solid = { x: c.x, z: c.z, r: 0, hx: edge ? c.hx : CELL / 2 - 0.1, hz: edge ? c.hz : CELL / 2 - 0.1 };
@@ -367,6 +416,7 @@ export class Land {
       case 'c': { const b = this.builds.get(c[1]); if (b) b.bag = c[2]; break; }
       case 'h': { const b = this.builds.get(c[1]); if (b) b.hp = c[2] < (pieceInfo(b.piece).hp ?? 0) ? c[2] : undefined; break; }
       case 'g': { const b = this.builds.get(c[1]); if (b) b.at = c[2]; break; }
+      case 'q': { const again = this.caves[c[1]].n !== c[2]; this.caves[c[1]] = { n: c[2], at: c[3] }; if (again) this.dig(c[1]); break; }
       case 'p': {
         if (this.stall?.day !== c[1]?.day) {
           for (const [cell, list] of this.grid) if (list.some((o) => o.stall)) this.grid.set(cell, list.filter((o) => !o.stall));
@@ -391,7 +441,7 @@ export class Land {
   }
   save(): LandState {
     return {
-      g: [...this.gone], l: [...this.looted], e: [...this.seen], m: this.beaten, p: this.stall,
+      g: [...this.gone], l: [...this.looted], e: [...this.seen], m: this.beaten, p: this.stall, q: this.caves.map(({ n, at }) => [n, Math.round(at)]),
       j: [...this.builds].flatMap(([k, { job }]) => (job ? [[k, job.k, job.n, Math.round(job.at)] as [string, Item, number, number]] : [])),
       b: [...this.builds].map(([k, b]) => (b.at !== undefined ? [k, b.piece, b.rot, {}, b.hp ?? 0, Math.round(b.at)] : b.hp ? [k, b.piece, b.rot, b.bag ?? {}, b.hp] : b.bag ? [k, b.piece, b.rot, b.bag] : [k, b.piece, b.rot])),
     };
@@ -409,6 +459,7 @@ export class Land {
       const b = this.builds.get(j?.[0]), at = b?.piece;
       if ((at === 'hoguera' || at === 'horno') && timed(at).some((r) => r.id === j[1]) && Number.isInteger(j[2]) && j[2] > 0 && Number.isFinite(j[3])) b!.job = { k: j[1], n: Math.min(BATCH, j[2]), at: j[3] };
     }
+    list(s.q).slice(0, CAVES.length).forEach((q, i) => { if (Number.isInteger(q?.[0]) && q[0] >= 0 && Number.isFinite(q[1])) this.apply(['q', i, Math.min(99, q[0]), Math.max(0, q[1])]); });
     if (s.p && [s.p.x, s.p.z, s.p.day].every(Number.isFinite)) this.apply(['p', { x: s.p.x, z: s.p.z, day: s.p.day, left: list(s.p.left).map((n) => (Number.isInteger(n) ? Math.max(0, n) : 0)) }]);
     for (const i of list(s.l)) if (this.sites[i]) this.looted.add(i);
     this.beaten = Number.isInteger(s.m) ? Math.max(0, Math.min(99, s.m!)) : 0;

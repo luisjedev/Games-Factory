@@ -3,9 +3,10 @@ import { COLORS, gearShape } from './actors.ts';
 import { ARMS, FAMILIES, GEAR, PACK, ROMAN, SLOTS, SLOT_NAMES, compare, fitsSlot, gearName, gearNote, homeOf, isGear, make, statsOf, tellStats, upgradeCost, type Family, type Gear, type Slot } from './equipo.ts';
 import { offersOf } from './mercader.ts';
 import { BATCH, FOOD, GEMS, GEM_LIST, ITEMS, MAX_LEVEL, POWER, PIECE_LIST, ROD, TOOLS, foodNote, nameOf, pieceInfo, readyOf, recipeOf, recipes, timed, type Bag, type Gem, type Item, type Piece, type Station } from './items.ts';
-import { SEEN, seenAt, spot, type Land } from './land.ts';
+import { SEEN, seenAt, spot, type Land, type Vec } from './land.ts';
 import { ruinOf } from './ruinas.ts';
-import { REFILL, WAVES, ruined, stock, maxHp, maxSt, priceFor, specialCost, statsFor, RESPAWN, type Act, type Player } from './sim.ts';
+import { CAVES, caveAt, type Den } from './cuevas.ts';
+import { REFILL, WAVES, isBoss, ruined, stock, maxHp, maxSt, priceFor, specialCost, statsFor, RESPAWN, type Act, type Player } from './sim.ts';
 import { BRANCHES, TALENTS, TOP_LEVEL, TREES, TREE_LIST, before, inBranch, levelOf, pointsLeft, treeOf, whyNot, type Branch, type Tree } from './talentos.ts';
 import { DUSK, NIGHT, dayOf, hour } from './noche.ts';
 import { focusable } from './focus.ts';
@@ -96,6 +97,12 @@ export function createUi(icon: (name: string, custom?: THREE.BufferGeometry) => 
       g.fillRect(x - 10, z - 10, 20, 20);
     }
   }
+  /** Centro y escala con los que una cueva entera cabe en el mapa grande. */
+  function frame({ rooms }: Den): [number, number, number] {
+    const span = (f: (o: Vec) => number) => { const l = Math.min(...rooms.map((o) => f(o) - o.r * Math.SQRT2)), h = Math.max(...rooms.map((o) => f(o) + o.r * Math.SQRT2)); return [(l + h) / 2, (h - l) / 2]; };
+    const [u, wide] = span((o) => o.x - o.z), [v, tall] = span((o) => o.x + o.z);
+    return [(u + v) / 2, (v - u) / 2, Math.min(5, (big.width / 2 - 14) / (Math.max(wide, tall) * Math.SQRT1_2))];
+  }
   /** El mapa se gira 45° para que «arriba» coincida con la pantalla. */
   function drawMap(c: HTMLCanvasElement, x: number, z: number, scale: number, view: View, names: boolean) {
     const g = c.getContext('2d')!, S = c.width, half = S / 2;
@@ -103,6 +110,16 @@ export function createUi(icon: (name: string, custom?: THREE.BufferGeometry) => 
     g.fillStyle = '#cfb583';
     g.fillRect(0, 0, S, S);
     if (!land || !chart) return;
+    const den = land.dens[caveAt({ x, z })];
+    if (den) { // bajo tierra: las salas y los pasillos de la cueva
+      const at = (px: number, pz: number): [number, number] => [half + (px - x - (pz - z)) * Math.SQRT1_2 * scale, half + (px - x + (pz - z)) * Math.SQRT1_2 * scale];
+      g.fillStyle = '#4a3a30'; g.fillRect(0, 0, S, S);
+      g.strokeStyle = g.fillStyle = '#b99c6b'; g.lineWidth = 5 * scale; g.lineJoin = 'round';
+      g.beginPath(); for (const o of den.rooms) g.lineTo(...at(o.x, o.z)); g.stroke();
+      den.rooms.forEach((o, i) => { g.beginPath(); g.arc(...at(o.x, o.z), o.r * scale, 0, 7); g.fillStyle = i === den.rooms.length - 1 ? '#c98a5a' : '#b99c6b'; g.fill(); });
+      for (const p of view.players) if (caveAt(p) === den.i) { g.beginPath(); g.arc(...at(p.x, p.z), 4, 0, 7); g.fillStyle = COLORS[p.id]; g.strokeStyle = '#fff'; g.lineWidth = 1.5; g.fill(); g.stroke(); }
+      return;
+    }
     g.translate(half, half);
     g.rotate(Math.PI / 4);
     g.scale(scale, scale);
@@ -111,13 +128,14 @@ export function createUi(icon: (name: string, custom?: THREE.BufferGeometry) => 
     g.drawImage(fog, -1, -1, CHART + 2, CHART + 2); // un pelo más grande: si no, se ve el borde del dibujo
     g.setTransform(1, 0, 0, 1, 0, 0);
     const put = (px: number, pz: number): [number, number] => [half + (px - x - (pz - z)) * Math.SQRT1_2 * scale, half + (px - x + (pz - z)) * Math.SQRT1_2 * scale];
-    const mark = (px: number, pz: number, color: string, r: number, shape: 'punto' | 'rombo' | 'casa' | 'cuernos') => {
+    const mark = (px: number, pz: number, color: string, r: number, shape: 'punto' | 'rombo' | 'casa' | 'cuernos' | 'cueva') => {
       const [a, b] = put(px, pz);
       g.beginPath();
       if (shape === 'punto') g.arc(a, b, r, 0, 7);
       else if (shape === 'cuernos') { // cabeza de toro
         g.moveTo(a - r * 1.5, b - r * 1.3); g.quadraticCurveTo(a - r * 1.2, b - r * 0.3, a, b - r * 0.4); g.quadraticCurveTo(a + r * 1.2, b - r * 0.3, a + r * 1.5, b - r * 1.3);
         g.quadraticCurveTo(a + r * 1.7, b + r * 0.3, a + r * 0.7, b + r * 0.3); g.lineTo(a + r * 0.3, b + r * 1.3); g.lineTo(a - r * 0.3, b + r * 1.3); g.lineTo(a - r * 0.7, b + r * 0.3); g.quadraticCurveTo(a - r * 1.7, b + r * 0.3, a - r * 1.5, b - r * 1.3);
+      } else if (shape === 'cueva') { g.arc(a, b, r, Math.PI, 0); g.lineTo(a + r, b + r * 0.8); g.lineTo(a - r, b + r * 0.8); g.closePath();
       } else if (shape === 'rombo') { g.moveTo(a, b - r); g.lineTo(a + r, b); g.lineTo(a, b + r); g.lineTo(a - r, b); g.closePath(); }
       else { g.moveTo(a, b - r); g.lineTo(a + r, b - r * 0.1); g.lineTo(a + r * 0.7, b + r); g.lineTo(a - r * 0.7, b + r); g.lineTo(a - r, b - r * 0.1); g.closePath(); }
       g.fillStyle = color;
@@ -133,6 +151,7 @@ export function createUi(icon: (name: string, custom?: THREE.BufferGeometry) => 
     }
     for (const [k, b] of land.builds) if (b.piece === 'cama') { const p = spot(k); mark(p.x, p.z, k === view.me?.bed ? '#ff8a5c' : '#c9b89a', 5, 'casa'); }
     if (land.stall) mark(land.stall.x, land.stall.z, '#b98be0', 6, 'casa');
+    land.mouths.forEach((o, i) => { if (land!.seen.has(seenAt(o.x, o.z))) mark(o.x, o.z, land!.caves[i].at ? '#8d8577' : '#7fb2c9', 5.5, 'cueva'); });
     for (const d of view.drops) if (d.k === 'saco') mark(d.x, d.z, d.name === view.me?.name ? '#ff5a44' : '#d0ae78', 5, 'punto');
     if (view.raid) { // por dónde viene el asedio: una flecha roja en el borde, o en su sitio si cabe
       const [a, b] = put(view.raid.x + Math.sin(view.raid.a) * 27, view.raid.z + Math.cos(view.raid.a) * 27), far = Math.hypot(a - half, b - half), k = Math.min(1, (half - 16) / far);
@@ -291,7 +310,7 @@ export function createUi(icon: (name: string, custom?: THREE.BufferGeometry) => 
     const key = open, b = land.builds.get(key), tab = TABS.find(([k]) => k === key);
     const stall = key === 'puesto' ? land.stall : null;
     if ((!tab && !b && !stall) || me.act === 'down') return show(null);
-    if (key === 'mapa') drawMap(big, 0, 0, 2.18, view, true);
+    if (key === 'mapa') { const den = land.dens[caveAt(me)]; if (den) drawMap(big, ...frame(den), view, true); else drawMap(big, 0, 0, 2.18, view, true); }
     const bag = b?.piece === 'cofre' ? me.bag : stock(land, me.bag, key);
     const broken = b?.piece === 'taller' ? ruined(land, key, me) : { keys: [], cost: {} };
     const sign = JSON.stringify([key, me.bag, bag, broken, me.eq, me.pack, me.hand, me.tools, me.gems, me.xp, me.oficio, me.tal, grove, arm, pick, scrapping, bench, stall, b?.bag, b?.job, b?.job && readyOf(b.job, recipeOf(b.piece as Station, b.job.k).secs!, view.time), me.food.map((f) => [f.k, Math.ceil(f.t / 60)])]);
@@ -312,7 +331,7 @@ export function createUi(icon: (name: string, custom?: THREE.BufferGeometry) => 
     const craft = (at: Station, from: string) => recipes(at, me).map((r) => row(r.icon, r.name, r.note, r.cost && at === 'taller' ? priceFor(me, r.cost) : r.cost, bag, () => act(['hacer', from, r.id])));
     if (key === 'mapa') {
       const map = el('div', 'chart');
-      map.append(big, el('small', '', `Rombo: ruina · Cuernos: el Minotauro · Casa: cama · ${land.stall ? 'Casa violeta: mercader · ' : ''}Punto rojo: tu saco`));
+      map.append(big, el('small', '', `Rombo: ruina · Arco azul: cueva · Cuernos: el Minotauro · Casa: cama · ${land.stall ? 'Casa violeta: mercader · ' : ''}Punto rojo: tu saco`));
       body.append(map);
     } else if (key === 'bolsa') {
       const byHand = craft('mano', 'mano'), gear = el('div', 'grid');
@@ -583,9 +602,9 @@ export function createUi(icon: (name: string, custom?: THREE.BufferGeometry) => 
         if ((mapIn -= dt) <= 0) { mapIn = 0.1; clouds(); drawMap(mini, me.x, me.z, 2.4, view, false); }
       }
       clock(view);
-      const boss = view.enemies.find((e) => e.k === 'minotauro' && e.mad);
+      const boss = view.enemies.find((e) => isBoss(e.k) && e.mad);
       $('#boss').hidden = !boss;
-      if (boss) { fill($('#boss .bar'), boss.hp / boss.top); $('#boss').classList.toggle('rage', boss.rage); }
+      if (boss) { text($('#boss b'), CAVES.find((o) => o.boss === boss.k)?.bossName ?? 'El Minotauro'); fill($('#boss .bar'), boss.hp / boss.top); $('#boss').classList.toggle('rage', boss.rage); }
       drawPanel(view);
       const others = players.filter((p) => p.id !== me?.id);
       for (const [id, e] of party) if (!others.some((p) => p.id === id)) { e.remove(); party.delete(id); }

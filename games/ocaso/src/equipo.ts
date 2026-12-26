@@ -46,6 +46,9 @@ export const GEAR: Record<string, Info> = {
   pluma: { slot: 'abalorio', name: 'Pluma de Mercurio', note: '', cost: { fibra: 6, cuero: 2 }, stats: { speed: 0.05 } },
   fortuna: { slot: 'abalorio', name: 'Moneda de Fortuna', note: '', cost: { hierro: 4 }, stats: { luck: 1 } },
   cuerno: { slot: 'abalorio', name: 'Cuerno del Minotauro', note: '', cost: { hierro: 6, cuero: 4 }, stats: { dmg: 0.08, hp: 15 }, rare: true },
+  erimanto: { slot: 'abalorio', name: 'Colmillo de Erimanto', note: '', cost: { cuero: 8, fibra: 4 }, stats: { hp: 25, speed: 0.04 }, rare: true },
+  sello: { slot: 'collar', name: 'Sello del centurión', note: '', cost: { hierro: 6, cuero: 2 }, stats: { armor: 0.06, st: 15 }, rare: true },
+  celeno: { slot: 'collar', name: 'Collar de Celeno', note: '', cost: { fibra: 10, hierro: 3 }, stats: { dmg: 0.06, regen: 0.12 }, rare: true },
 };
 for (const [slot, [names, weight]] of Object.entries(PARTS)) for (const f of Object.keys(FAMILIES) as Family[]) {
   GEAR[`${slot}_${f}`] = {

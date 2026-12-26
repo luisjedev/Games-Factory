@@ -1,3 +1,4 @@
+import { CAVES, caveAt, levelIn } from '../src/cuevas.ts';
 import { comes, offersOf } from '../src/mercader.ts';
 import { RUINS } from '../src/ruinas.ts';
 import { TALENT_LIST, TOP_LEVEL, before, cleanTalents, levelOf, whyNot, type Talent } from '../src/talentos.ts';
@@ -1276,4 +1277,79 @@ test('las acciones que manda la red se comprueban', () => {
   for (const bad of [null, 5, [], ['poner'], ['poner', 'muro', 'h|999|0', 0], ['poner', 'constructor', 'm|0|0', 0], ['meter', 'm|0|0', '__proto__'], ['usar', 'arca|99'], ['usar', 7], ['hacer', 'x', 'y'], ['comer', 'toString']])
     assert.equal(typeof act(w, p, bad as any), 'string', JSON.stringify(bad));
   assert.deepEqual(p.bag, rich);
+});
+
+test('cuevas: de la entrada al jefe se llega andando, sin salirse de la roca', () => {
+  for (const seed of [1, 7, 42]) for (const n of [0, 4]) {
+    const land = new Land(seed);
+    CAVES.forEach((_, i) => {
+      land.apply(['q', i, n, 0]);
+      const den = land.dens[i];
+      assert.equal(den.level, levelIn(i, n));
+      const go = { x: den.rooms[0].x, z: den.rooms[0].z };
+      for (const o of den.rooms) {
+        for (let t = 0; t < 900 && dist(go, o) > 1.5; t++) {
+          const a = Math.atan2(o.x - go.x, o.z - go.z) + Math.sin(t / 40) * 0.5;
+          go.x += Math.sin(a) * 0.09; go.z += Math.cos(a) * 0.09;
+          land.collide(go, 0.45, true);
+        }
+        assert.ok(dist(go, o) <= 1.5, `semilla ${seed}, cueva ${i}, nivel ${den.level}: no se llega a una sala`);
+      }
+      for (let t = 0; t < 400; t++) { go.x += 0.15; go.z += 0.05; land.collide(go, 0.45, true); assert.ok(land.shore(go.x, go.z) > 0.2, 'atraviesa la pared'); }
+    });
+  }
+});
+
+test('cuevas: las bocas quedan en tierra, separadas y con sitio delante', () => {
+  for (let seed = 1; seed <= 60; seed++) {
+    const land = new Land(seed);
+    assert.equal(land.mouths.length, 3, `semilla ${seed}`);
+    land.mouths.forEach((m, i) => {
+      assert.ok(land.shore(m.x, m.z) > 3);
+      const out = land.surface(land.dens[i].rooms[0]);
+      assert.ok(dist(out, m) < 5 && caveAt(out) === -1, `semilla ${seed}, boca ${i}`);
+      const was = { ...out };
+      land.collide(out, 0.45, true);
+      assert.ok(dist(was, out) < 0.6, `semilla ${seed}, boca ${i}: se sale dentro de algo`);
+    });
+  }
+});
+
+test('cuevas: entrar, vencer al jefe, llevarse el botín y que vuelva más difícil', () => {
+  const w = newWorld(42), p = addPlayer(w, 0, 'a'), { land } = w, m = land.mouths[1];
+  w.wild = 1e9;
+  assert.equal(typeof act(w, p, ['usar', 'cueva|1']), 'string', 'desde lejos no');
+  Object.assign(p, { x: m.x + 2, z: m.z + 2 });
+  assert.equal(act(w, p, ['usar', 'cueva|1']), null);
+  assert.equal(caveAt(p), 1);
+  const den = land.dens[1], last = den.rooms.at(-1)!;
+  assert.equal(act(w, p, ['pescar']) === null, false, 'dentro no se pesca');
+  const visit = (o: { x: number; z: number }) => { Object.assign(p, { x: o.x, z: o.z, inv: 9, hp: 100 }); run(w, 0.6); };
+  visit(den.rooms[1]);
+  assert.ok(w.enemies.length >= 3 && w.enemies.every((e) => caveAt(e) === 1));
+  assert.equal(typeof act(w, p, ['usar', 'salida']), 'string', 'sin vencer al jefe solo se sale por la entrada');
+  visit(last);
+  const boss = w.enemies.find((e) => e.k === 'centurion')!;
+  assert.ok(boss.top > KINDS.centurion.hp, 'el nivel da más vida');
+  assert.equal(typeof act(w, p, ['usar', 'salida']), 'string');
+  Object.assign(p, den.rooms[0]);
+  hurtEnemy(w, boss, { dmg: 1e6, push: 0 }, 0, p);
+  run(w, 0.1);
+  assert.ok(w.drops.some((d) => d.gear?.k === 'sello'), 'suelta su reliquia');
+  assert.ok(land.caves[1].at > w.time);
+  // Guardar dentro deja al jugador fuera y recuerda que está vencida.
+  const back = readSave(JSON.parse(JSON.stringify(packSave({ id: 'mundo-x', name: 'x' }, w, {}))));
+  assert.deepEqual(back?.land.q?.[1], [0, Math.round(land.caves[1].at)]);
+  Object.assign(p, { x: last.x, z: last.z });
+  assert.equal(act(w, p, ['usar', 'salida']), null);
+  assert.equal(caveAt(p), -1);
+  Object.assign(p, { x: m.x + 2, z: m.z + 2 });
+  assert.equal(typeof act(w, p, ['usar', 'cueva|1']), 'string', 'vacía hasta que vuelva a llenarse');
+  w.time = land.caves[1].at + 1;
+  p.inv = 9;
+  run(w, 1);
+  assert.deepEqual(land.caves[1], { n: 1, at: 0 });
+  assert.equal(land.dens[1].level, levelIn(1, 1));
+  assert.ok(w.drops.every((d) => caveAt(d) === -1), 'lo caído dentro sale a la boca');
+  assert.equal(act(w, p, ['usar', 'cueva|1']), null);
 });

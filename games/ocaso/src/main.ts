@@ -6,6 +6,8 @@ import { createInput, gamepads, type Press } from './input.ts';
 import { bare, make, wield } from './equipo.ts';
 import { TREES, type Tree } from './talentos.ts';
 import { ruinOf } from './ruinas.ts';
+import { CAVES, caveAt } from './cuevas.ts';
+import { createCaves } from './gruta.ts';
 import { createStall } from './puesto.ts';
 import { createRods } from './pesca.ts';
 import { type Gem, GEMS, ITEMS, PIECE_LIST, ROD, isGem, FOOD, pieceInfo, readyOf, recipeOf, type Item, type Station } from './items.ts';
@@ -17,7 +19,7 @@ import { lifeMaterial, veil, wind } from './material.ts';
 import { readSave, type Save } from './save.ts';
 import { QUALITY, createStage, type Quality } from './scene.ts';
 import { ambience, play as sound, setSound, wake, type Sound } from './sound.ts';
-import { AID, angleDiff, angleTo, biting, castSpot, type Vec, KINDS, STEP, addPlayer, canSleep, damaged, gatherTime, hurtPlayer, maxFood, maxHp, moveOf, newWorld, nodeAt, reachable, promote, spawnEnemy, type Act, type Cmd, type Enemy, type Ev, type Kind } from './sim.ts';
+import { AID, angleDiff, angleTo, biting, kin, isBoss, castSpot, type Vec, KINDS, STEP, addPlayer, canSleep, damaged, gatherTime, hurtPlayer, maxFood, maxHp, moveOf, newWorld, nodeAt, reachable, promote, spawnEnemy, type Act, type Cmd, type Enemy, type Ev, type Kind } from './sim.ts';
 import { createTerrain } from './terrain.ts';
 import { createUi, heading8, type Prompt } from './ui.ts';
 import { DAY, dark, dayOf, raidOn } from './noche.ts';
@@ -464,10 +466,10 @@ let snapCamera = true, far = 28, lastX = 0, lastZ = 0;
 let lastAct = 'idle';
 
 /** Barra de vida sobre un enemigo herido. El jefe tiene la suya arriba. */
-const lives = new Map<number, HTMLElement>(), TALL: Record<Kind, number> = { lobo: 1.75, satiro: 2.3, legionario: 2.6, arpia: 2.4, ciervo: 2.5, jabali: 2, minotauro: 0 };
+const lives = new Map<number, HTMLElement>(), TALL: Record<Kind, number> = { lobo: 1.75, satiro: 2.3, legionario: 2.6, arpia: 2.4, ciervo: 2.5, jabali: 2, minotauro: 0, erimanto: 0, centurion: 0, celeno: 0 };
 function life(e: Enemy, dt: number) {
   let el = lives.get(e.id);
-  if (e.hp >= e.top || e.hp <= 0 || e.k === 'minotauro' || dt <= 0) { if (dt > 0 && el) { el.remove(); lives.delete(e.id); } return; }
+  if (e.hp >= e.top || e.hp <= 0 || isBoss(e.k) || dt <= 0) { if (dt > 0 && el) { el.remove(); lives.delete(e.id); } return; }
   if (!el) {
     el = document.createElement('span');
     el.className = e.elite ? 'life elite' : 'life';
@@ -565,6 +567,14 @@ function react(e: Ev) {
   if (e.k === 'dawn' && e.n) { ui.title('Base saqueada', 'Se retiran tras romper media base: repara lo que queda'); play('horn'); return; }
   if (e.k === 'dawn') { ui.title('Amanece', 'Los que quedaban han huido'); play('clear'); return; }
   if (e.k === 'sleep') { ui.title(`Día ${dayOf(view.time)}`, `${mine ? 'Has' : `${e.who} ha`} dormido hasta el alba`); play('clear'); return; }
+  if (e.k === 'cavein') {
+    if (!mine) return;
+    snapCamera = true;
+    play('thud');
+    if (e.n >= 0) ui.title(CAVES[e.n].name, `Nivel ${land.dens[e.n].level} · Jefe: ${CAVES[e.n].bossName}`);
+    return;
+  }
+  if (e.k === 'cavewon') { ui.title(`${CAVES[e.n].bossName} ha caído`, 'Se ha abierto una salida. La cueva volverá a llenarse, más peligrosa'); play('clear'); return; }
   if (e.k === 'trader') { if (e.n) { ui.title('Ha llegado un mercader', `Ha acampado ${heading8(Math.atan2(e.x, e.z))} de la isla. Se va al anochecer`); play('gem'); } else ui.say('El mercader recoge y se va', 3); return; }
   if (e.k === 'trade') { if (mine) play('craft'); return; }
   if (e.k === 'cook') { if (mine) play(e.who === 'horno' ? 'thud' : 'craft'); return; }
@@ -589,7 +599,7 @@ function react(e: Ev) {
     let near: (Actor & { k: Kind }) | undefined, best = 1.5;
     for (const f of foes.values()) { const d = Math.hypot(f.x - e.x, f.z - e.z); if (d < best) { best = d; near = f; } }
     const sure = crit, strong = crit || e.n >= 20, by = view.players.find((p) => p.id === e.by), dir = by ? Math.atan2(e.x - by.x, e.z - by.z) : 0;
-    if (near) near.flash = near.k === 'minotauro' ? 0.4 : 0.7; // a algo tan grande, un destello entero lo deja blanco
+    if (near) near.flash = isBoss(near.k) ? 0.4 : 0.7; // a algo tan grande, un destello entero lo deja blanco
     fx.number(e.x, e.z, sure ? `${e.n}!` : String(e.n), e.k === 'block' ? 'block' : sure ? 'big crit' : strong ? 'big' : '');
     crit = false;
     fx.impact(e.x, e.z, dir, strong, e.k === 'block' ? '#9dbcff' : '#ffb050');
@@ -611,7 +621,7 @@ function react(e: Ev) {
 }
 
 // --- Botín en el suelo ---
-const loot = new Map<number, THREE.Mesh>(), lootMat = lifeMaterial('#ffffff', 0.7), rods = createRods(stage.scene, lootMat), market = createStall(stage.scene, lootMat);
+const loot = new Map<number, THREE.Mesh>(), lootMat = lifeMaterial('#ffffff', 0.7), rods = createRods(stage.scene, lootMat), market = createStall(stage.scene, lootMat), caves = createCaves(stage, lootMat);
 /** Una pisada cada vez que un pie llega al suelo. */
 function walk(a: Actor, x: number, z: number, on: boolean, name: 'step' | 'stomp') {
   const foot = Math.floor(a.phase / Math.PI - 0.5);
@@ -699,7 +709,7 @@ function handy(): [key: string, text: string, cost?: string, no?: boolean] | nul
   // Entre un árbol y un taller, la tecla es para lo que esté más cerca y de frente.
   const off = (o: Vec, r: number) => dist(o, me) - r - 0.7 * Math.cos(angleDiff(angleTo(me, o), me.a));
   const node = land.nodes[nodeAt(land, me, me.tools)], gap = node ? off(node, NODES[node.k].r) : Infinity;
-  const beside = (key: string) => (key.startsWith('arca|') || key === 'puesto' || off(spot(key), pieceInfo(land.builds.get(key)!.piece).r ?? 0.3) <= gap ? key : null);
+  const beside = (key: string) => (key.startsWith('arca|') || key === 'puesto' || key === 'salida' || key.startsWith('cueva|') || off(spot(key), pieceInfo(land.builds.get(key)!.piece).r ?? 0.3) <= gap ? key : null);
   const found = reachable(land, me, view.time), broken = damaged(land, me);
   const key = found && beside(found), worn = broken && beside(broken.key) ? broken : null;
   // Lo roto se repara antes de usarse, pero no en plena pelea: ahí ese botón del mando es para rodar.
@@ -713,6 +723,11 @@ function handy(): [key: string, text: string, cost?: string, no?: boolean] | nul
   if (!key) return null;
   if (key.startsWith('arca|')) return [key, 'Abrir el arca'];
   if (key === 'puesto') return [key, 'Comerciar'];
+  if (key === 'salida') return [key, 'Salir de la cueva'];
+  if (key.startsWith('cueva|')) {
+    const i = Number(key.slice(6)), { at } = land.caves[i];
+    return [key, at ? 'Cueva vacía' : 'Entrar en la cueva', at ? `se llena en ${Math.max(1, Math.ceil((at - view.time) / DAY))} d` : `nivel ${land.dens[i].level}`, Boolean(at)];
+  }
   if (land.builds.get(key)!.piece === 'cama' && canSleep(view.time) && !view.raid) return [key, 'Dormir hasta el alba'];
   const { piece, job } = land.builds.get(key)!, n = job ? readyOf(job, recipeOf(piece as Station, job.k).secs!, view.time) : 0;
   return key === me.bed ? null : [key, pieceInfo(piece).use!, n ? `${n} por recoger` : undefined];
@@ -741,7 +756,7 @@ function fallen(): Prompt | null {
   const me = view.me, p = me && me.act !== 'down' && view.players.find((o) => o.id !== me.id && o.act === 'down' && Math.hypot(o.x - me.x, o.z - me.z) < 5);
   return p ? { at: above(p.x, p.z, 1.5), text: `Quédate junto a ${p.name} para que se levante`, note: '', k: p.aid / AID, no: true } : null;
 }
-const spotOf = (key: string) => { if (key === 'pesca') return above(view.me!.x, view.me!.z, 2.6); if (key === 'puesto') return above(land.stall!.x, land.stall!.z, 2.7); const c = key.startsWith('arca|') ? land.sites[Number(key.split('|')[1])].arca : spot(key); return above(c.x, c.z, 2); };
+const spotOf = (key: string) => { if (key === 'pesca') return above(view.me!.x, view.me!.z, 2.6); if (key === 'salida') return above(view.me!.x, view.me!.z, 2.6); if (key.startsWith('cueva|')) { const m = land.mouths[Number(key.slice(6))]; return above(m.x, m.z, 2.6); } if (key === 'puesto') return above(land.stall!.x, land.stall!.z, 2.7); const c = key.startsWith('arca|') ? land.sites[Number(key.split('|')[1])].arca : spot(key); return above(c.x, c.z, 2); };
 function press(k: Press) {
   const me = view.me;
   if (!me || me.act === 'down') return;
@@ -839,11 +854,11 @@ function draw(dt: number) {
       stage.scene.add(a.root);
       foes.set(e.id, a);
     }
-    if (e.act === 'wind' && a.act !== 'wind') { if (e.k === 'arpia') sound('screech', e.x, e.z); else if (e.k === 'lobo' || e.k === 'jabali') sound('growl', e.x, e.z); }
+    if (e.act === 'wind' && a.act !== 'wind') { const body = kin(e.k); if (body === 'arpia') sound('screech', e.x, e.z); else if (body === 'lobo' || body === 'jabali') sound('growl', e.x, e.z); }
     a.act = e.act;
     poseEnemy(a, e, dt);
     life(e, dt);
-    if (e.k !== 'arpia') walk(a, e.x, e.z, e.act === 'move' || ((e.k === 'minotauro' || e.k === 'jabali') && e.act === 'atk'), e.k === 'minotauro' ? 'stomp' : 'step');
+    if (kin(e.k) !== 'arpia') walk(a, e.x, e.z, e.act === 'move' || ((isBoss(e.k) || e.k === 'jabali') && e.act === 'atk'), isBoss(e.k) ? 'stomp' : 'step');
     a.mat.u.uCold.value += ((e.cold > 0 ? 1 : 0) - a.mat.u.uCold.value) * (1 - Math.exp(-dt * 10));
     if ((e.burn > 0 || e.cold > 0) && Math.random() < dt * 14) fx.ail(e.x, e.z, e.burn > 0, e.cold > 0);
     if (!players.some((p) => Math.hypot(p.x - e.x, p.z - e.z) < 11)) a.warn!.visible = false; // el aviso es para esquivar
@@ -862,7 +877,8 @@ function draw(dt: number) {
   }
   for (const e of view.events) if (e.id > seenEvent) { seenEvent = e.id; react(e); }
   drawLoot(dt);
-  stage.dusk(dark(view.time), dt);
+  const under = caves.update(land, me);
+  stage.dusk(dark(view.time), dt, under);
   if (me && dt > 0) {
     for (const [key, { piece, job }] of land.builds) {
       const left = job ? job.at + job.n * recipeOf(piece as Station, job.k).secs! - view.time : 0;
@@ -870,14 +886,14 @@ function draw(dt: number) {
       else if (working.delete(key) && job) ui.say(`${pieceInfo(piece).name}: ${ITEMS[job.k].toLowerCase()}, todo listo`, 3);
     }
     const fire = Math.min(99, ...stage.fires.map((f) => Math.hypot(f.x - me.x, f.z - me.z)));
-    ambience(me.x, me.z, dark(view.time), !!view.raid?.wave || enemies.some((e) => e.k === 'minotauro' && e.mad), Math.max(0, 1 - Math.max(0, land.shore(me.x, me.z)) / 26), Math.max(0, 1 - fire / 9));
+    ambience(me.x, me.z, dark(view.time), !!view.raid?.wave || enemies.some((e) => isBoss(e.k) && e.mad), caveAt(me) >= 0 ? 0 : Math.max(0, 1 - Math.max(0, land.shore(me.x, me.z)) / 26), Math.max(0, 1 - fire / 9));
   }
   if (me) { // al reaparecer lejos, la cámara salta con él en vez de cruzar la isla
     if (Math.hypot(me.x - lastX, me.z - lastZ) > 4) snapCamera = true;
     lastX = me.x;
     lastZ = me.z;
   }
-  terrain.update(me?.x ?? hero.x, me?.z ?? hero.z, dt, snapCamera);
+  if (!under) terrain.update(me?.x ?? hero.x, me?.z ?? hero.z, dt, snapCamera);
   base.update(me, players, enemies, view.time, dt, ui.open);
   market.update(land, me, dt);
   veil.uVeil.value = me ? 1 : 0;
@@ -958,7 +974,7 @@ setBusy(false); // antes de home(): un botón desactivado no recibe el foco
 home();
 // Compila de antemano los shaders de la pelea: si no, el primer enemigo da un tirón. No se liberan a propósito.
 {
-  const warm: THREE.Object3D[] = [createPlayer(0).root, ...(['lobo', 'satiro', 'legionario', 'arpia', 'minotauro', 'ciervo', 'jabali'] as const).map((k) => {
+  const warm: THREE.Object3D[] = [createPlayer(0).root, ...(['lobo', 'satiro', 'legionario', 'arpia', 'minotauro', 'ciervo', 'jabali', 'erimanto', 'centurion', 'celeno'] as const).map((k) => {
     const a = createEnemy(k);
     a.warn!.visible = true;
     return a.root;
@@ -1055,6 +1071,8 @@ if (testing) {
       lair: () => { const { x, z } = land.sites[land.lair]; return { x, z }; },
       zoom: (distance = 28) => { far = distance; snapCamera = true; },
       /** Quita los enemigos y no deja que vengan más, para probar sin sobresaltos. */
+      /** Entrada, salas y estado de cada cueva; con un número, las deja en ese nivel. */
+      caves: (n?: number) => { const w = host().world; if (n !== undefined) w.land.caves.forEach((_, i) => { const c = ['q', i, n, 0] as const; w.land.apply([...c]); }); return w.land.dens.map((d, i) => ({ level: d.level, rooms: d.rooms, mouth: w.land.mouths[i], at: w.land.caves[i].at })); },
       act: (a: Act) => host().act(a),
       /** Pone el reloj en un día y espera a que el mercader acampe. */
       stall: (day: number) => { const w = host().world; w.time = (day - 1) * 600 + 60; for (let i = 0; i < 90; i++) advance(neutral); return land.stall; },

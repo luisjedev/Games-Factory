@@ -448,6 +448,24 @@ for k in range(12):
 m.esfera(c + [0.012, 0, 0], (0.012, 0.024, 0.024), rgb("#e2531f"), n=9, m=14, brillo=0.7)
 pieza("collar_sol")
 
+cadena(CUERO2, 0.0)  # sello del centurión: disco grabado sobre cinta roja
+c = np.array([0.268, 0, 1.11])
+m.bloque(c - [0.004, 0, 0], (0.012, 0.075, 0.075), rgb("#8e2418"), forma=1.0, n=12, m=26, brillo=0.2)
+m.bloque(c + [0.004, 0, 0], (0.014, 0.06, 0.06), rgb("#c9ced6"), forma=1.0, n=12, m=26, brillo=1.0)
+for s in (-1, 1):
+    m.tubo([c + [0.02, 0.0, -0.03], c + [0.022, 0.022 * s, 0.0], c + [0.02, 0.036 * s, 0.032]], [0.008, 0.009, 0.002], ORO, seg=7, brillo=1.0)
+m.tubo([c + [0.021, 0, -0.035], c + [0.021, 0, 0.035]], [0.009, 0.004], ORO, seg=7, brillo=1.0)
+pieza("collar_sello")
+
+x = cadena(ORO)  # collar de Celeno: garras oscuras y una amatista
+for k in (5, 8, 18, 21):
+    q = x[k]
+    m.tubo([q + [0.012, 0, 0], q + [0.032, 0, -0.035], q + [0.016, 0, -0.08]], [0.015, 0.012, 0.002], rgb("#2c2440"), seg=9, brillo=0.6)
+c = np.array([0.27, 0, 1.105])
+m.bloque(c, (0.012, 0.042, 0.056), ORO, forma=0.8, n=12, m=24, brillo=1.0)
+m.esfera(c + [0.012, 0, 0], (0.016, 0.028, 0.042), rgb("#8a4fe0"), n=10, m=14, brillo=0.7)
+pieza("collar_celeno")
+
 m.hueso("hips")
 u, v = np.meshgrid(np.linspace(0, 1, 16), np.linspace(-1, 1, 9), indexing="ij")
 ancho = 0.042 * np.sin(np.pi * (0.12 + 0.88 * u)) ** 0.6
@@ -464,6 +482,14 @@ m.tubo([c + [0, 0, 0.09], c + d * 0.02 + [0, 0, 0.02]], 0.01, CUERO2, seg=7)
 m.tubo(c + d * 0.02 + np.outer(0.09 * np.sin(k * 1.7), lado) + np.outer(-0.02 - 0.17 * k, [0, 0, 1.0]), 0.036 * (1 - k) ** 0.65 + 0.003, mezcla(np.broadcast_to(rgb("#ead9b0"), (18, 3)), np.broadcast_to(rgb("#2c211b"), (18, 3)), suave(0.55, 0.95, k)), seg=12)
 m.tubo([c + d * 0.02 + [0, 0, 0.01], c + d * 0.02 + [0, 0, -0.04]], 0.041, ORO, seg=14, brillo=1.0)
 pieza("abalorio_cuerno")
+
+m.hueso("hips")  # colmillo de Erimanto: curvo, con anilla
+k = np.linspace(0, 1, 20)
+c, d, lado = np.array([0.165, 0.19, 0.76]), np.array([0.66, 0.75, 0.0]), np.array([0.75, -0.66, 0.0])
+m.tubo([c + [0, 0, 0.09], c + d * 0.02 + [0, 0, 0.02]], 0.01, CUERO2, seg=7)
+m.tubo(c + d * 0.02 + np.outer(0.12 * np.sin(k * 2.6), lado) + np.outer(-0.02 - 0.15 * np.sin(k * 1.9), [0, 0, 1.0]), 0.032 * (1 - k) ** 0.6 + 0.003, mezcla(np.broadcast_to(rgb("#fff6df"), (20, 3)), np.broadcast_to(rgb("#c9a878"), (20, 3)), suave(0.5, 0.0, k)), seg=12, brillo=0.4)
+m.tubo([c + d * 0.02 + [0, 0, 0.01], c + d * 0.02 + [0, 0, -0.035]], 0.037, rgb("#a62f22"), seg=14, brillo=0.4)
+pieza("abalorio_erimanto")
 
 m.hueso("hips")
 c, d = np.array([0.175, 0.2, 0.745]), np.array([0.66, 0.75, 0.0])

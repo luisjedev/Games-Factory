@@ -256,3 +256,59 @@ for a in (0.4, 2.2, 3.9, 5.3):  # plumas
     arco(m, [(0.66 * c, 0.66 * s, 0.3), (0.82 * c, 0.82 * s, 0.56), (0.86 * c, 0.86 * s, 0.86)], [0.012, 0.06, 0.006], rgb("#3b3552"), seg=8)
 m.objeto("nido", ao=0.7, alcance=0.35, lejos=0)
 
+
+# --- Cuevas ---
+ROCA, ROCA2, ROCA3 = rgb("#8f8172"), rgb("#4d443d"), rgb("#6d7048")
+
+
+def pena(m, c, r, sem, n=34, seg=48, musgo=0.6):
+    """Peñasco con caras partidas y musgo arriba."""
+    def col(D):
+        k = mezcla(lleno(ROCA2, D), lleno(ROCA, D), suave(-0.35, 0.4, ruido(D, 2.6, 4, sem)))
+        return mezcla(k, lleno(ROCA3, D), musgo * suave(0.35, 0.8, D[..., 2] + 0.5 * ruido(D, 3.5, 2, sem + 2)))
+    m.esfera(c, r, col, n=n, m=seg, brillo=0.0, deforma=lambda D: 1 + 0.2 * ruido(D, 1.5, 2, sem) + 0.16 * np.abs(ruido(D, 2.7, 3, sem + 4)) - 0.05)
+
+
+m = Figura()  # boca de cueva: arco de peñas con el hueco negro hacia +X
+for k, (x, y, z, a, b, c) in enumerate(((0.1, -1.75, 0.7, 1.0, 0.85, 1.25), (0.0, 1.75, 0.65, 1.05, 0.9, 1.2), (-0.1, -1.15, 2.0, 0.95, 0.95, 0.75), (-0.1, 1.2, 1.95, 0.95, 0.95, 0.8), (-0.15, 0.0, 2.55, 1.0, 1.15, 0.65), (-1.3, 0.0, 1.0, 1.1, 1.9, 1.6), (0.75, -2.2, 0.2, 0.55, 0.5, 0.45), (0.85, 2.15, 0.22, 0.5, 0.6, 0.45), (1.15, 1.75, 0.08, 0.28, 0.25, 0.2))):
+    pena(m, (x, y, z), (a, b, c), 500.0 + k * 3)
+m.esfera((-0.1, 0, 0.75), (0.62, 1.12, 1.35), rgb("#050404"), n=24, m=32, brillo=0.0)
+for k in range(5):  # escalones que bajan
+    m.bloque((0.95 - 0.14 * k, 0.02 * (-1) ** k, 0.05 - 0.004 * k), (0.12, 0.72 - 0.03 * k, 0.05), ROCA * (0.95 - 0.17 * k), forma=0.2, n=12, m=22)
+for s in (-1, 1):  # antorchas a los lados
+    m.tubo([(0.95, 1.28 * s, 0.0), (1.0, 1.28 * s, 1.45)], [0.05, 0.04], MADERA2, seg=10)
+    m.torno([(1.42, 0.002, 0.002), (1.43, 0.05, 0.05), (1.5, 0.1, 0.1), (1.58, 0.115, 0.115), (1.52, 0.08, 0.08), (1.4, 0.05, 0.05)], lambda t, a, P: lleno(HIERRO, P), centro=(1.0, 1.28 * s), seg=18, anillos=14, brillo=0.6)
+rng = np.random.default_rng(8)
+for k in range(16):  # hiedra que cuelga sobre el hueco
+    y = rng.uniform(-1.0, 1.0)
+    z = 2.35 - 0.35 * y * y
+    x, L = 0.72 + rng.uniform(-0.05, 0.08), rng.uniform(0.3, 0.75)
+    m.tubo([(x - 0.3, y, z + 0.15), (x, y, z), (x + 0.04, y + 0.03, z - L * 0.5), (x, y, z - L)], [0.02, 0.018, 0.014, 0.004], rgb("#4b5a2c"), seg=6)
+    for j in range(5):
+        m.esfera((x + 0.04, y + 0.05 * (-1) ** j, z - L * j / 5), (0.03, 0.06, 0.055), [rgb("#6f8a3c"), rgb("#55702f")][j % 2], n=6, m=8)
+m.objeto("boca", ao=0.8, alcance=0.6, lejos=0)
+
+m = Figura()  # estalagmitas
+for k, (x, y, h, r) in enumerate(((0, 0, 1.9, 0.5), (0.45, 0.25, 1.05, 0.32), (-0.35, 0.4, 0.8, 0.3), (-0.1, -0.5, 0.65, 0.27), (0.45, -0.35, 0.45, 0.22))):
+    def gota(t, a, P, k=k):
+        c = mezcla(lleno(rgb("#584f49"), P), lleno(rgb("#a5988a"), P), suave(-0.35, 0.4, ruido(P * [1, 1, 0.45], 5, 3, k)))
+        return mezcla(c, lleno(rgb("#d8ccb8"), P), 0.5 * suave(0.6, 1.0, P[..., 2] / h))
+    m.torno([(h, 0.015, 0.015), (h * 0.93, r * 0.16, r * 0.16), (h * 0.72, r * 0.3, r * 0.3), (h * 0.62, r * 0.4, r * 0.37), (h * 0.4, r * 0.5, r * 0.52), (h * 0.27, r * 0.72, r * 0.68), (h * 0.1, r * 0.9, r * 0.95), (-0.05, r * 1.25, r * 1.2)], gota, centro=(x, y), seg=30, anillos=44, brillo=0.0)
+m.objeto("estalagmita", ao=0.7, alcance=0.4, lejos=0)
+
+m = Figura()  # racimo de cristales
+for k in range(7):
+    a, inc, h, r = k * 2.4, 0.15 + 0.55 * (k / 7), 0.85 - 0.09 * k, 0.11 - 0.008 * k
+    d = np.array([np.cos(a) * inc, np.sin(a) * inc, 1.0])
+    d /= np.linalg.norm(d)
+    b = np.array([0.13 * np.cos(a), 0.13 * np.sin(a), -0.05]) * (k > 0)
+    tono = [rgb("#3f9fd6") * 1.5, rgb("#7a5fd0") * 1.4][k % 2]
+    P = [b, b + d * h * 0.1, b + d * h * 0.75, b + d * h]
+    m.tubo(P, [r * 0.8, r, r * 0.9, 0.006], np.array([tono * 0.35, tono * 0.5, tono, tono * 1.5]), seg=6, brillo=0.0, redondo=False)
+m.objeto("cristal", ao=0.3, alcance=0.2, lejos=0)
+
+for k in range(3):  # peñascos de las paredes de una cueva
+    m = Figura()
+    pena(m, (0, 0, 0.75), ((0.95, 0.8, 1.35), (0.85, 1.0, 1.0), (1.0, 0.85, 1.15))[k], 600.0 + k * 7, n=26, seg=36, musgo=0.0)
+    pena(m, ((0.7, -0.5, 0.3), (-0.6, 0.6, 0.35), (0.55, 0.65, 0.25))[k], (0.45, 0.5, 0.5), 640.0 + k * 7, n=16, seg=24, musgo=0.0)
+    m.objeto(f"pena{k + 1}", ao=0.7, alcance=0.5, lejos=0)

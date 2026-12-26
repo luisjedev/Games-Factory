@@ -166,7 +166,7 @@ export function createStage(canvas: HTMLCanvasElement) {
   const SUN = new THREE.Vector3(-24, 25, 8), toSun = new THREE.Quaternion();
   const sunTurn = new THREE.Quaternion().setFromRotationMatrix(new THREE.Matrix4().lookAt(SUN, new THREE.Vector3(), new THREE.Vector3(0, 1, 0)));
   let shake = 0, distance = 28, night = 0;
-  const DAYLIGHT = new THREE.Color('#ffb56b'), MOON = new THREE.Color('#7f9df0'), HAZE = new THREE.Color('#2a3040'), GLOOM = new THREE.Color('#0d1426');
+  const DAYLIGHT = new THREE.Color('#ffb56b'), MOON = new THREE.Color('#7f9df0'), HAZE = new THREE.Color('#2a3040'), GLOOM = new THREE.Color('#0d1426'), CAVERN = new THREE.Color('#9db4e6');
   const ray = new THREE.Raycaster(), plane = new THREE.Plane(new THREE.Vector3(0, 1, 0), -0.8), hit = new THREE.Vector3(), ndc = new THREE.Vector2();
   let slow = 0, fires: THREE.Vector3[] = [];
   const iconMat = lifeMaterial('#c0261c', 0.3);
@@ -182,13 +182,19 @@ export function createStage(canvas: HTMLCanvasElement) {
     /** Empujón de la cámara en la dirección del golpe. */
     kick(a: number, n: number) { kick.set(Math.sin(a) * n, 0, Math.cos(a) * n).multiplyScalar(JOLT); },
     /** Oscuridad de 0 a 1. Se acerca poco a poco, también si el tiempo salta al dormir. */
-    dusk(k: number, dt: number) {
+    dusk(k: number, dt: number, cave = false) {
       night += (k - night) * (1 - Math.exp(-dt * 1.6));
       sun.color.lerpColors(DAYLIGHT, MOON, night);
       sun.intensity = 4.1 - night * 2.7;
       sky.intensity = 0.95 - night * 0.18;
       scene.environmentIntensity = 0.6 - night * 0.42;
       (scene.fog as THREE.Fog).color.lerpColors(HAZE, GLOOM, night);
+      if (!cave) return;
+      sun.color.copy(CAVERN); // bajo tierra: una claridad fría, y el resto lo ponen los braseros
+      sun.intensity = 2.7;
+      sky.intensity = 1.25;
+      scene.environmentIntensity = 0.3;
+      (scene.fog as THREE.Fog).color.set('#000000');
     },
     /** Punto del suelo bajo un píxel; por defecto, a la altura del pecho. */
     pick(x: number, y: number, height = 0.8) {

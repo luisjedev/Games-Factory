@@ -8,7 +8,7 @@ import { GEMS } from './items.ts';
 import { lifeMaterial, type LifeUniforms } from './material.ts';
 import { ATTACKS, BITE, ENEMY, FALLEN, FISHING, FLINCH, GATHERING, GUARD, IDLE, TUCK, BULL, BULL_ROAR, BULL_RUN, DAZED, HARPY } from './poses.ts';
 import { Rig, add, applyPose, at, grip, mixPose, sample, set, type Grip, type Pose } from './rig.ts';
-import { KINDS, ROLL, SWING, angleDiff, biting, moveOf, type Enemy, type Kind, type Player, strikeOf, type Strike } from './sim.ts';
+import { KINDS, ROLL, SWING, angleDiff, biting, moveOf, type Enemy, type Kind, type Player, kin, strikeOf, type Strike } from './sim.ts';
 
 export const COLORS = ['#c0261c', '#1f63b8', '#d99a1e', '#2f8a4c'];
 const files = import.meta.glob<string>('./assets/*.glb', { eager: true, query: '?url', import: 'default' });
@@ -50,7 +50,9 @@ for (const g of ghosts) {
 type Mark = { size: [number, number]; arc?: number };
 const sector = (s: Strike): Mark => ({ size: [s.range + 0.3, 0], arc: s.arc });
 const [chopB, runB, slamB] = KINDS.minotauro.moves!;
+const three = (k: Kind): Mark[] => { const [hit, run, slam] = KINDS[k].moves!; return [hit.dash ? { size: [hit.dash * hit.atk + 1.4, 2.4] } : sector(hit), { size: [run.dash * run.atk + 1, 2.4] }, sector(slam)]; };
 const MARKS: Record<Kind, Mark[]> = {
+  erimanto: three('erimanto'), centurion: three('centurion'), celeno: three('celeno'),
   ciervo: [{ size: [0.1, 0.1] }], jabali: [{ size: [KINDS.jabali.dash * KINDS.jabali.atk + 1, 1.5] }], lobo: [{ size: [4.6, 1.1] }], satiro: [{ size: [11, 0.2] }], legionario: [sector(KINDS.legionario)], arpia: [{ size: [KINDS.arpia.dash * KINDS.arpia.atk + 0.8, 1.2] }],
   minotauro: [sector(chopB), { size: [runB.dash * runB.atk + 1, 2.4] }, sector(slamB)],
 };
@@ -198,12 +200,13 @@ export function createPlayer(id: number, color?: string): Actor {
 }
 
 export function createEnemy(k: Kind, elite = false): Actor {
-  const a = shell(k, '#ffffff', ghosts[COLORS.length]);
-  if (k === 'legionario') { a.held.right = item('espada', a); a.held.left = item('escudo', a); }
+  const body = kin(k), a = shell(body, { erimanto: '#d8a48c', centurion: '#e6b7a0', celeno: '#b9a6ff' }[k as string] ?? '#ffffff', ghosts[COLORS.length]);
+  if (body === 'legionario') { a.held.right = item('espada', a); a.held.left = item('escudo', a); }
   if (k === 'satiro') a.held.right = item('jabalina', a);
   a.root.traverse((o) => { if (o instanceof THREE.SkinnedMesh && o.name.endsWith('_ojos')) { o.material = eyeGlow; o.castShadow = false; } });
   if (k === 'minotauro') { a.held.right = item('labrys', a); a.rig.reach = -0.26; }
-  const size = { legionario: 1.12, minotauro: 1.85, arpia: 1.08, ciervo: 1, jabali: 1.12, lobo: 1, satiro: 1 }[k] * (elite ? 1.24 : 1);
+  const size = { legionario: 1.12, minotauro: 1.85, arpia: 1.08, ciervo: 1, jabali: 1.12, lobo: 1, satiro: 1, erimanto: 2, centurion: 1.75, celeno: 1.75 }[k] * (elite ? 1.24 : 1);
+  if (body !== k) (a.mat as ReturnType<typeof lifeMaterial>).emissive.set({ erimanto: '#5a1408', centurion: '#5a2a08', celeno: '#2c1466' }[k as string]!).multiplyScalar(0.7);
   if (elite) (a.mat as ReturnType<typeof lifeMaterial>).emissive.set('#ffb52e').multiplyScalar(0.85);
   a.root.scale.setScalar(size);
   a.warns = telegraphs[k].map((shape, i) => {
@@ -424,11 +427,12 @@ export function poseEnemy(a: Actor, foe: Enemy, dt: number) {
   a.warn.visible = wind > 0;
   // Se llena según se acerca el golpe y da un destello justo antes.
   a.warn.material.uniforms.uT.value = wind;
+  if (kin(foe.k) !== foe.k) foe = { ...foe, k: kin(foe.k) }; // los jefes de las cuevas se mueven como su especie
   if (foe.k === 'lobo' || foe.k === 'ciervo' || foe.k === 'jabali') { poseWolf(a, foe, wind, atk, dt); return; }
 
   if (foe.k === 'arpia') { poseHarpy(a, foe, wind, atk, dt); return; }
 
-  const bull = foe.k === 'minotauro', set = foe.k === 'minotauro' ? BULL[foe.mv] : ENEMY[foe.k];
+  const bull = foe.k === 'minotauro', set = foe.k === 'minotauro' ? BULL[foe.mv] : ENEMY[foe.k as 'satiro' | 'legionario'];
   let rate = 16;
   if (bull && foe.act === 'stun') {
     a.goal.set(DAZED);

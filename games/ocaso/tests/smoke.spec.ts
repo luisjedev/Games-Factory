@@ -136,6 +136,17 @@ test('se tala, se construye, se fabrica y al volver sigue todo ahí', async ({ p
   await page.keyboard.press('KeyB');
   await expect(page.locator('#build')).toBeHidden();
 
+  // Entrar en una cueva y salir.
+  const [cave] = (await hook(page, 'caves')) as { mouth: { x: number; z: number } }[];
+  await hook(page, 'place', cave.mouth.x + 2.2, cave.mouth.z + 2.2);
+  await expect(page.locator('#prompt')).toContainText('Entrar en la cueva');
+  await page.keyboard.press('KeyE');
+  await expect.poll(async () => (await state(page)).player.x).toBeGreaterThan(900);
+  await expect(page.locator('#prompt')).toContainText('Salir de la cueva');
+  await page.screenshot({ path: 'artifacts/cueva.png' });
+  await page.keyboard.press('KeyE');
+  await expect.poll(async () => (await state(page)).player.x).toBeLessThan(200);
+
   // Con comida ya hecha, la tecla abre la hoguera igual.
   await hook(page, 'place', 9.6, 18.4);
   await hook(page, 'give', { carne: 3 });
@@ -148,7 +159,7 @@ test('se tala, se construye, se fabrica y al volver sigue todo ahí', async ({ p
   await page.keyboard.press('Escape');
   // Fabricar en el taller.
   await hook(page, 'place', 17, 15.4);
-  await expect(page.locator('#prompt')).toBeVisible();
+  await expect(page.locator('#prompt')).toContainText('taller');
   await page.keyboard.press('KeyE');
   await page.getByRole('button', { name: /^Lanza/ }).click();
   await expect.poll(async () => (await state(page)).player.eq.arma2?.k).toBe('lanza');

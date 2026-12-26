@@ -239,6 +239,7 @@ export function createTerrain(stage: Stage) {
     });
     for (const o of land!.props) if (o.name !== 'arca' && inside(o)) {
       put(o.name, { x: o.x, z: o.z, s: 1, r: o.a });
+      if (o.name === 'boca') for (const s of [-1, 1]) fires.push({ x: o.x + (1 + s * 1.28) * Math.SQRT1_2, y: 1.78, z: o.z + (1 - s * 1.28) * Math.SQRT1_2, size: 0.5 });
       if (o.name === 'brasero') fires.push({ x: o.x, y: 2.2, z: o.z, size: 1 });
     }
     stage.setFires(p.key, fires);
