@@ -116,8 +116,8 @@ function saveNow() {
 const since = (seconds: number) => (seconds < 3600 ? `${Math.max(1, Math.round(seconds / 60))} min` : `${Math.floor(seconds / 3600)} h ${Math.round((seconds % 3600) / 60)} min`);
 
 const HELP = {
-  teclado: [['WASD', 'moverte'], ['Ratón', 'apuntar'], ['Clic izquierdo', 'atacar: 3 clics, 3 golpes'], ['Clic derecho', 'especial, o cubrirte'], ['Espacio', 'rodar'], ['1 2 o rueda', 'cambiar de arma'], ['E', 'usar, o mantener para recolectar'], ['F', 'comer'], ['B', 'construir'], ['Tab, C y M', 'bolsa, equipo y mapa'], ['Esc', 'menú']],
-  mando: [['Stick izquierdo', 'moverte'], ['Stick derecho', 'apuntar (opcional)'], ['X o RT', 'atacar: 3 pulsaciones, 3 golpes'], ['Y o LT', 'ataque especial'], ['B', 'rodar'], ['A', 'usar o rodar; mantener, recolectar'], ['LB y RB', 'cambiar de arma'], ['Cruceta ↑', 'construir'], ['Cruceta ↓', 'comer'], ['Vista', 'bolsa y mapa'], ['Menú', 'abrir el menú']],
+  teclado: [['WASD', 'moverte'], ['Ratón', 'apuntar'], ['Clic izquierdo', 'atacar: 3 clics, 3 golpes'], ['Clic derecho', 'especial, o cubrirte'], ['Espacio', 'rodar'], ['1 2 o rueda', 'cambiar de arma'], ['E', 'usar, o mantener para recolectar'], ['F', 'comer'], ['B', 'construir'], ['Tab, C, T y M', 'bolsa, equipo, talentos y mapa'], ['Esc', 'menú']],
+  mando: [['Stick izquierdo', 'moverte'], ['Stick derecho', 'apuntar (opcional)'], ['X o RT', 'atacar: 3 pulsaciones, 3 golpes'], ['Y o LT', 'ataque especial'], ['B', 'rodar'], ['A', 'usar o rodar; mantener, recolectar'], ['LB y RB', 'cambiar de arma'], ['Cruceta ↑', 'construir'], ['Cruceta ↓', 'comer'], ['Vista', 'bolsa; LB y RB, equipo y más'], ['Menú', 'abrir el menú']],
 };
 let helpFor = '';
 function showHelp() {
@@ -471,6 +471,7 @@ function clearActors() {
 }
 
 const CHIPS: Record<string, string> = { cipres: '#a9764a', olivo: '#a9764a', roca: '#b7aa98', veta: '#e08a4a', mata: '#8fa04a', higuera: '#93b04e', rama: '#a9764a', canto: '#b7aa98' };
+let crit = false; // el siguiente golpe es certero
 function react(e: Ev) {
   const mine = e.by === view.me?.id;
   if (e.k === 'chip' || e.k === 'fell') {
@@ -507,6 +508,14 @@ function react(e: Ev) {
     play(e.k === 'parry' ? 'parry' : 'guard');
     return;
   }
+  if (e.k === 'level') {
+    fx.shock(e.x, e.z, 2.6, '#ffd36a');
+    fx.burst(e.x, 1, e.z, 26, '#ffe2a0', 4, 1, 3);
+    if (mine) { ui.title(`Nivel ${e.n}`, 'Tienes un punto de talento'); play('clear'); } else ui.say(`${view.players.find((p) => p.id === e.by)?.name ?? 'Un amigo'} sube a nivel ${e.n}`);
+    return;
+  }
+  if (e.k === 'breath') { fx.shock(e.x, e.z, 2.2, '#fff0c0'); fx.number(e.x, e.z, 'Último aliento', 'big'); play('parry'); return; }
+  if (e.k === 'crit') { crit = true; return; }
   if (e.k === 'equip') { if (mine) play('build'); return; }
   if (e.k === 'socket') { if (mine) play(e.who ? 'gem' : 'got'); return; }
   if (e.k === 'crack' || e.k === 'break') {
@@ -540,9 +549,10 @@ function react(e: Ev) {
   if (e.k === 'hit' || e.k === 'block') {
     let near: Actor | undefined, best = 1.5;
     for (const f of foes.values()) { const d = Math.hypot(f.x - e.x, f.z - e.z); if (d < best) { best = d; near = f; } }
-    const strong = e.n >= 20, by = view.players.find((p) => p.id === e.by), dir = by ? Math.atan2(e.x - by.x, e.z - by.z) : 0;
+    const sure = crit, strong = crit || e.n >= 20, by = view.players.find((p) => p.id === e.by), dir = by ? Math.atan2(e.x - by.x, e.z - by.z) : 0;
     if (near) near.flash = 1;
-    fx.number(e.x, e.z, String(e.n), e.k === 'block' ? 'block' : strong ? 'big' : '');
+    fx.number(e.x, e.z, sure ? `${e.n}!` : String(e.n), e.k === 'block' ? 'block' : sure ? 'big crit' : strong ? 'big' : '');
+    crit = false;
     fx.impact(e.x, e.z, dir, strong, e.k === 'block' ? '#9dbcff' : '#ffb050');
     // Cuerpo a cuerpo, el arma se queda clavada un instante en lo que golpea.
     const hitter = actors.get(e.by);
@@ -652,7 +662,7 @@ function gatherable(): { i: number; ok: boolean; prompt: Prompt } | null {
   if (i < 0) return null;
   const { k, x, z } = land.nodes[i], at = above(x, z, NODES[k].soft ? 1.5 : 2.5), { tool, label } = NODES[k], ok = mine >= 0;
   return {
-    i, ok, prompt: ok ? { at, text: 'Recolectar', note: label, k: me.act === 'rec' ? me.t / gatherTime(k, me.tools) : 0 }
+    i, ok, prompt: ok ? { at, text: 'Recolectar', note: label, k: me.act === 'rec' ? me.t / gatherTime(k, me) : 0 }
       : { at, text: `${label}: necesitas ${tool ? 'un pico' : 'un hacha'}`, note: '', no: true },
   };
 }
@@ -660,8 +670,8 @@ const spotOf = (key: string) => { const c = key.startsWith('arca|') ? land.sites
 function press(k: Press) {
   const me = view.me;
   if (!me || me.act === 'down') return;
-  if ((k === 'mapa' || k === 'equipo') && ui.open !== k) { setBuilding(false); return ui.show(k); }
-  if (ui.open) { if (k === 'bolsa' || k === 'usar' || k === 'mapa' || k === 'equipo') closePanel(); return; }
+  if ((k === 'mapa' || k === 'equipo' || k === 'talentos') && ui.open !== k) { setBuilding(false); return ui.show(k); }
+  if (ui.open) { if (k === 'bolsa' || k === 'usar' || k === 'mapa' || k === 'equipo' || k === 'talentos') closePanel(); return; }
   if (k === 'obra') return setBuilding(input.mode !== 'obra');
   if (k === 'bolsa') { setBuilding(false); return ui.show('bolsa'); }
   if (k === 'comer') {
@@ -935,6 +945,7 @@ if (testing) {
         Object.assign(p, { eq: { ...bare(), ...Object.fromEntries(Object.entries(eq).map(([s, o]) => [s, one(o)])) }, pack: pack.map((o) => one(o)), tools });
         wield(p, p.hand);
       },
+      xp: (xp: number, tal: string[] = []) => { Object.assign(host().world.players[0], { xp, tal }); },
       gems: (gems: Record<string, number>) => { Object.assign(host().world.players[0], { gems }); },
       /** Pone el reloj a los segundos del día que se pidan. `raid`: con asedio seguro. */
       hour: (h: number, raid = false) => {

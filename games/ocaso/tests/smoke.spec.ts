@@ -48,6 +48,12 @@ test('se juega con teclado y ratón, y al caer se vuelve', async ({ page }) => {
   await page.keyboard.press('Space');
   await expect.poll(async () => (await state(page)).player.act).toBe('roll');
 
+  await hook(page, 'xp', 60);
+  await page.keyboard.press('KeyT');
+  await page.getByRole('button', { name: /^Brazo firme/ }).click();
+  await expect.poll(async () => (await state(page)).player.tal).toEqual(['brazo']);
+  await page.keyboard.press('Escape');
+
   // En solitario el menú detiene la partida.
   await hook(page, 'spawn', 'lobo', 0, 12);
   await page.keyboard.press('Escape');

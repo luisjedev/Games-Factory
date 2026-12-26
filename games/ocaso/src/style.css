@@ -22,6 +22,7 @@ canvas { position: fixed; inset: 0; width: 100%; height: 100%; }
 #labels, #hud { position: fixed; inset: 0; pointer-events: none; overflow: hidden; text-shadow: 0 1px 3px #1b0d06e0, 0 0 2px #1b0d06; }
 #labels span { position: absolute; font: 800 21px/1 Cinzel, serif; color: #fff; -webkit-text-stroke: 3px #2a140a; paint-order: stroke fill; will-change: transform; }
 #labels .big { font-size: 28px; color: #ffcf5a; }
+#labels .crit { color: #ff9040; }
 #labels .block { font-size: 15px; color: #c3cedb; }
 #labels .mine { font-size: 24px; color: #ff6a55; }
 #labels .name { font-size: 13px; font-weight: 600; }
@@ -91,6 +92,10 @@ kbd { display: inline-block; min-width: 27px; margin-right: 9px; padding: 1px 7p
 .bar.st i { background: linear-gradient(#f3cb5e, #c08a22); }
 .bar.st::after { content: ''; position: absolute; left: var(--coste, 45%); top: 0; bottom: 0; width: 2px; background: #2a140a90; }
 .bar.low i { background: #94794a; }
+#level { position: absolute; left: -58px; bottom: 0; display: grid; place-items: center; width: 42px; height: 42px; border-radius: 50%; background: radial-gradient(#6d3423 62%, #0000 63%), conic-gradient(var(--oro) var(--xp, 0deg), #3a1c12 0); box-shadow: 0 0 0 1px #2a140a, 0 0 0 3px var(--bronce), 0 0 0 4px #2a140a; }
+#level b { font: 700 18px/1 Cinzel, serif; color: var(--oro); }
+#level.new { animation: calls 1.4s ease-in-out infinite alternate; }
+@keyframes calls { to { filter: brightness(1.35); box-shadow: 0 0 0 1px #2a140a, 0 0 0 3px var(--oro), 0 0 0 4px #2a140a, 0 0 16px #f2c868; } }
 #build { position: relative; display: grid; justify-items: center; gap: 9px; padding: 8px 16px 10px; border-radius: 3px; }
 #piece { display: flex; flex-wrap: wrap; justify-content: center; align-items: center; gap: 4px 14px; }
 #piece > b { font: 700 19px Cinzel, serif; color: var(--teja2); }
@@ -127,7 +132,7 @@ button:focus-visible, input:focus-visible, button.pick { outline: 3px solid var(
 #panel.wide { width: min(900px, 94vw); }
 #panel header { display: flex; align-items: center; gap: 8px; }
 #panel header h2 { margin-right: auto; }
-.tab { padding: 6px 16px; }
+.tab { padding: 6px 11px; }
 .tab.on { border-color: #4e150b; background: linear-gradient(#bd4a31, #96301e); color: #fff3da; font-weight: 700; }
 .close { width: 38px; padding: 6px 0; }
 .body { display: flex; gap: 26px; min-height: 0; }
@@ -175,6 +180,22 @@ button:focus-visible, input:focus-visible, button.pick { outline: 3px solid var(
 .list p.sum { text-align: center; }
 h3 button + button { margin-left: 0 !important; }
 .soft.on { border-color: #4e150b; background: var(--teja2); color: #fff3da; }
+
+.bar.xp { height: 19px; margin: 2px 4px 16px; }
+.bar.xp i { background: linear-gradient(#f3cb5e, #c08a22); }
+.bar.xp span { font-size: 13px; line-height: 17px; }
+.tree { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; }
+.tree > div { display: grid; gap: 14px; padding: 10px 8px 14px; border: 1px solid #a9772f80; border-radius: 4px; background: #fff6dc60; }
+.tree h4 { margin: 0; text-align: center; font: 700 16px Cinzel, serif; color: var(--teja2); }
+.talent { position: relative; display: grid; justify-items: center; gap: 4px; padding: 0; border: 0; background: none; color: inherit; box-shadow: none; }
+.talent + .talent::before { content: ''; position: absolute; top: -16px; width: 3px; height: 14px; background: #a9772f; }
+.talent img { width: 50px; height: 50px; padding: 3px; border-radius: 50%; background: radial-gradient(#7a3b28, #4a2215); box-shadow: 0 0 0 1px #2a140a, 0 0 0 3px var(--bronce), 0 0 0 4px #2a140a; }
+.talent b { font: 700 14px/1.1 Alegreya, serif; }
+.talent.has img { box-shadow: 0 0 0 1px #2a140a, 0 0 0 4px var(--oro), 0 0 0 5px #2a140a, 0 0 12px #f2c868; }
+.talent.shut img { filter: grayscale(.8) brightness(.8); }
+.talent.shut b { opacity: .6; }
+.talent:focus-visible { outline: none; }
+.talent:focus-visible img { outline: 3px solid var(--teja); outline-offset: 4px; }
 
 /* --- Menú --- */
 #menu { position: fixed; left: 34px; top: 50%; display: flex; flex-direction: column; gap: 9px; width: min(440px, calc(100% - 40px)); max-height: calc(100vh - 30px); padding: 34px 30px 22px; overflow-y: auto; transform: translateY(-50%); border-radius: 4px; }

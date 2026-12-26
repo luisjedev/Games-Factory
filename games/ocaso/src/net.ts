@@ -7,7 +7,7 @@ import {
   type Act, type Cmd, type Drop, type Enemy, type Ev, type Kind, type Player, type Raid, type SavedPlayer, type Shot, type World,
 } from './sim.ts';
 
-export const VERSION = 8; // súbelo al cambiar el protocolo o las reglas
+export const VERSION = 9; // súbelo al cambiar el protocolo o las reglas
 const SNAP_EVERY = 3; // pasos entre fotos: 20 por segundo
 const DELAY = 6; // pasos de retraso con los que el invitado ve a los demás, para interpolar
 const SILENCE = 8; // segundos sin noticias para dar por perdido a alguien

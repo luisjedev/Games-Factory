@@ -3,7 +3,8 @@ import { COLORS, gearShape } from './actors.ts';
 import { ARMS, FAMILIES, GEAR, PACK, ROMAN, SLOTS, SLOT_NAMES, fitsSlot, gearName, gearNote, homeOf, isGear, make, statsOf, tellStats, upgradeCost, type Family, type Gear, type Slot } from './equipo.ts';
 import { FOOD, GEMS, GEM_LIST, ITEMS, MAX_LEVEL, POWER, PIECE_LIST, TOOLS, nameOf, pieceInfo, recipes, type Bag, type Gem, type Item, type Piece, type Station } from './items.ts';
 import { SEEN, seenAt, spot, type Land } from './land.ts';
-import { WAVES, WEAPONS, maxHp, maxSt, statsFor, RESPAWN, type Act, type Player } from './sim.ts';
+import { WAVES, maxHp, maxSt, specialCost, statsFor, RESPAWN, type Act, type Player } from './sim.ts';
+import { BRANCHES, TALENTS, TOP_LEVEL, inBranch, levelOf, pointsLeft, whyNot, type Branch } from './talentos.ts';
 import { DUSK, NIGHT, dayOf, hour } from './noche.ts';
 import { focusable } from './focus.ts';
 import type * as THREE from 'three';
@@ -25,7 +26,7 @@ export const heading8 = (a: number) => ['por el sur', 'por el sureste', 'por el 
 export type Prompt = { text: string; note: string; k?: number; /** Falta algo para poder hacerlo. */ no?: boolean; at: { x: number; y: number } };
 export type Device = 'teclado' | 'mando';
 const KEY = {
-  usar: { teclado: 'E', mando: 'A' }, obra: { teclado: 'B', mando: 'Cruceta ↑' }, comer: { teclado: 'F', mando: 'Cruceta ↓' }, bolsa: { teclado: 'Tab', mando: 'Vista' }, equipo: { teclado: 'C', mando: 'Vista y RB' },
+  usar: { teclado: 'E', mando: 'A' }, obra: { teclado: 'B', mando: 'Cruceta ↑' }, comer: { teclado: 'F', mando: 'Cruceta ↓' }, bolsa: { teclado: 'Tab', mando: 'Vista' }, equipo: { teclado: 'C', mando: 'Vista y RB' }, talentos: { teclado: 'T', mando: 'Vista y RB' },
 };
 
 export function createUi(icon: (name: string, custom?: THREE.BufferGeometry) => string, pieceIcon: (p: Piece) => string, terrain: Terrain, act: (a: Act) => boolean, portrait: (me: Player) => HTMLCanvasElement) {
@@ -43,6 +44,7 @@ export function createUi(icon: (name: string, custom?: THREE.BufferGeometry) => 
     $('#weapons').append(e);
     return e;
   });
+  let xpSign = '';
   const tools = TOOLS.map((t) => {
     const e = el('span');
     e.append(img(t.id), el('b'));
@@ -208,7 +210,7 @@ export function createUi(icon: (name: string, custom?: THREE.BufferGeometry) => 
     $('#hud').classList.toggle('panel', Boolean(what));
     if (!what) (document.activeElement as HTMLElement | null)?.blur();
   }
-  const TABS = [['bolsa', 'Bolsa'], ['equipo', 'Equipo'], ['gemas', 'Gemas'], ['mapa', 'Mapa']] as const;
+  const TABS = [['bolsa', 'Bolsa'], ['equipo', 'Equipo'], ['gemas', 'Gemas'], ['talentos', 'Talentos'], ['mapa', 'Mapa']] as const;
   /** Pasa a la pestaña siguiente o a la anterior. */
   function turn(by: number) {
     const i = TABS.findIndex(([k]) => k === open);
@@ -262,7 +264,7 @@ export function createUi(icon: (name: string, custom?: THREE.BufferGeometry) => 
     const key = open, b = land.builds.get(key), tab = TABS.find(([k]) => k === key);
     if ((!tab && !b) || me.act === 'down') return show(null);
     if (key === 'mapa') drawMap(big, 0, 0, 2.18, view, true);
-    const sign = JSON.stringify([key, me.bag, me.eq, me.pack, me.hand, me.tools, me.gems, arm, pick, scrapping, bench, b?.bag, me.food.map((f) => [f.k, Math.ceil(f.t / 60)])]);
+    const sign = JSON.stringify([key, me.bag, me.eq, me.pack, me.hand, me.tools, me.gems, me.xp, me.tal, arm, pick, scrapping, bench, b?.bag, me.food.map((f) => [f.k, Math.ceil(f.t / 60)])]);
     if (sign === panelSign) return;
     const first = panelSign === '';
     panelSign = sign;
@@ -342,6 +344,21 @@ export function createUi(icon: (name: string, custom?: THREE.BufferGeometry) => 
       list.append(heading(`Gemas sueltas: van a ${GEAR[target.k].name.toLowerCase()}`), loose);
       if (!have.length) list.append(el('p', '', 'Las gemas salen de las arcas de las ruinas, de los asedios y, a veces, de los enemigos.'));
       body.append(list);
+    } else if (key === 'talentos') {
+      const l = levelOf(me.xp), left = pointsLeft(me.xp, me.tal), tree = el('div', 'tree'), bar = el('div', 'bar xp');
+      bar.append(el('i'), el('span', '', l.n < TOP_LEVEL ? `${l.have} / ${l.need}` : 'Nivel máximo'));
+      fill(bar, l.have / l.need);
+      for (const k of Object.keys(BRANCHES) as Branch[]) {
+        const col = el('div');
+        col.append(el('h4', '', BRANCHES[k]), ...inBranch(k).map((t) => {
+          const { icon, name, note } = TALENTS[t], has = me.tal.includes(t), why = whyNot(me.xp, me.tal, t), s = button(`talent${has ? ' has' : why ? ' shut' : ''}`, '', () => act(['talento', t]));
+          s.append(img(icon), el('b', '', name));
+          return explain(s, name, `${note}${has ? '' : why ? `. ${why}` : '. Pulsa para aprenderlo'}`);
+        }));
+        tree.append(col);
+      }
+      list.append(heading(`Nivel ${l.n} · ${left === 1 ? 'Queda 1 punto' : left ? `Quedan ${left} puntos` : 'Sin puntos'}`, ...(me.tal.length ? [button('soft', 'Repartir de nuevo', () => act(['olvidar']))] : [])), bar, tree);
+      body.append(list);
     } else if (b!.piece === 'cofre') {
       const mine = el('div', 'list'), chest = b!.bag!, all = (from: Bag, ok: (k: Item) => boolean, kind: 'meter' | 'sacar') => () => {
         for (const k of Object.keys(from) as Item[]) if (ok(k) && !act([kind, key, k])) return;
@@ -368,7 +385,7 @@ export function createUi(icon: (name: string, custom?: THREE.BufferGeometry) => 
       body.append(list);
     }
     panel.replaceChildren(head, body);
-    if (body.querySelector('.slot')) panel.append(detail);
+    if (body.querySelector('.slot, .talent')) panel.append(detail);
     const can = focusable(panel), start = can.indexOf((body.querySelector('button:not(:disabled):not(h3 button)') ?? close) as HTMLElement);
     can[first ? Math.max(0, start) : Math.max(0, Math.min(was, can.length - 1))]?.focus();
     list.scrollTop = scroll;
@@ -381,6 +398,7 @@ export function createUi(icon: (name: string, custom?: THREE.BufferGeometry) => 
       const need = me.tools[0] ? { m: 3, p: 3, what: 'un pico' } : { m: 3, p: 2, what: 'un hacha' };
       return madera >= need.m && piedra >= need.p ? `Abre la bolsa (${KEY.bolsa[d]}) y haz ${need.what}` : `Recoge ramas y piedras sueltas para hacer ${need.what}: madera ${Math.min(need.m, madera)}/${need.m}, piedra ${Math.min(need.p, piedra)}/${need.p}`;
     }
+    if (pointsLeft(me.xp, me.tal) > 0) return `Has subido de nivel: elige un talento (${KEY.talentos[d]})`;
     if (!built.has('taller')) return madera >= 10 && piedra >= 4 ? `Construye un taller: pulsa ${key}` : `Tala árboles y pica rocas: madera ${Math.min(10, madera)}/10, piedra ${Math.min(4, piedra)}/4`;
     if (!built.has('hoguera')) return `Construye una hoguera (${key}) para cocinar: comer sube tu vida`;
     if (!built.has('cama')) return `Construye una cama (${key}) y úsala: volverás ahí al caer`;
@@ -430,8 +448,17 @@ export function createUi(icon: (name: string, custom?: THREE.BufferGeometry) => 
         fill(hpBar, me.hp / top);
         text(hpBar.lastElementChild!, `${Math.ceil(me.hp)} / ${top}`);
         fill(stBar, me.st / maxSt(me));
-        stBar.classList.toggle('low', me.st < WEAPONS[me.w].cost);
-        stBar.style.setProperty('--coste', `${(WEAPONS[me.w].cost / maxSt(me)) * 100}%`);
+        const cost = specialCost(me);
+        stBar.classList.toggle('low', me.st < cost);
+        stBar.style.setProperty('--coste', `${(cost / maxSt(me)) * 100}%`);
+        if (xpSign !== `${me.xp}|${me.tal.length}`) {
+          xpSign = `${me.xp}|${me.tal.length}`;
+          const l = levelOf(me.xp);
+          text($('#level b'), String(l.n));
+          $('#level').style.setProperty('--xp', `${(l.have / l.need) * 360}deg`);
+          $('#level').classList.toggle('new', pointsLeft(me.xp, me.tal) > 0);
+          $('#level').title = l.n < TOP_LEVEL ? `Nivel ${l.n}: ${l.have} de ${l.need}` : `Nivel ${l.n}, el máximo`;
+        }
         $('#hud').classList.toggle('hurt', me.act !== 'down' && me.hp < top * 0.3);
         weapons.forEach((e, i) => {
           const g = me.eq[ARMS[i]], sign = JSON.stringify(g);

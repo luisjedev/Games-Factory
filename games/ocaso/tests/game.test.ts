@@ -1,3 +1,4 @@
+import { TOP_LEVEL, cleanTalents, levelOf } from '../src/talentos.ts';
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import {
@@ -231,7 +232,7 @@ test('recolectar pide la herramienta, mantener el botón y estarse quieto; las a
   run(w, 4, { b: GATHER });
   assert.ok(!w.land.gone.has(i) && p.act !== 'rec');
   p.tools = [1, 1];
-  const all = gatherTime('cipres', p.tools);
+  const all = gatherTime('cipres', p);
   run(w, all - 0.1, { b: GATHER });
   assert.equal(p.act, 'rec');
   run(w, STEP); // soltar lo deja como estaba
@@ -446,6 +447,37 @@ test('las seis armas hieren con el ataque normal y con el especial', () => {
     assert.ok(e.hp < 900, `${k} ${b}`);
     if (b === SPECIAL && ['dobles', 'espadon', 'baston'].includes(k)) assert.ok(other.hp < 900, `${k} alcanza a varios`);
   }
+});
+
+test('niveles y talentos: orden, puntos, efectos y reparto de nuevo', () => {
+  const w = arena(), p = w.players[0];
+  assert.equal(levelOf(0).n, 1);
+  assert.equal(levelOf(60).n, 2);
+  assert.equal(levelOf(1e9).n, TOP_LEVEL);
+  assert.ok(act(w, p, ['talento', 'piel']), 'sin puntos no');
+  p.xp = 55;
+  p.hp = 20;
+  const e = spawnEnemy(w, 'lobo', { x: 0, z: 1.5 });
+  e.hp = 1;
+  run(w, 0.5, { b: ATTACK });
+  assert.equal(levelOf(p.xp).n, 2, 'matar da experiencia');
+  assert.equal(p.hp, MAX_HP, 'subir de nivel cura');
+  assert.ok(act(w, p, ['talento', 'reflejos']), 'primero el anterior de su rama');
+  assert.equal(act(w, p, ['talento', 'piel']), null);
+  assert.equal(maxHp(p), MAX_HP + 20);
+  assert.ok(act(w, p, ['talento', 'brazo']), 'sin más puntos');
+  p.xp = 1e6;
+  for (const t of ['reflejos', 'egida', 'aliento'] as const) assert.equal(act(w, p, ['talento', t]), null, t);
+  p.inv = 0;
+  assert.ok(hurtPlayer(w, p, 999, 0));
+  assert.equal(p.hp, 1, 'último aliento');
+  p.inv = 0;
+  hurtPlayer(w, p, 999, 0);
+  assert.equal(p.act, 'down', 'solo una vez');
+  p.act = 'idle';
+  assert.equal(act(w, p, ['olvidar']), null);
+  assert.deepEqual(p.tal, []);
+  assert.deepEqual(cleanTalents(60, ['egida', 'brazo', 'piel', 'x']), ['brazo'], 'lo guardado se comprueba');
 });
 
 test('equipar, guardar, mejorar y deshacer piezas', () => {

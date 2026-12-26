@@ -1,4 +1,5 @@
 // Formato de una partida guardada. Un archivo importado no es de fiar: `readSave` solo deja pasar lo que entiende.
+import { cleanTalents } from './talentos.ts';
 import { GEAR, MAX_GEAR, PACK, SLOTS, bare, fitsSlot, isGear, make, type Gear, type Outfit } from './equipo.ts';
 import { FOOD, GEM_LIST, isGem, MAX_FOOD, MAX_LEVEL, isItem, type Bag } from './items.ts';
 import { COAST, cleanBag, type LandState } from './land.ts';
@@ -44,7 +45,9 @@ function readOutfit(p: any): { eq: Outfit; pack: Gear[] } {
 }
 
 function readPlayer(p: any): SavedPlayer {
+  const xp = int(p?.xp, 0, 1e9);
   return {
+    xp, tal: cleanTalents(xp, list(p?.tal)),
     x: num(p?.x, -COAST, COAST, 0), z: num(p?.z, -COAST, COAST, 0), hp: num(p?.hp, 0, 300, 100), w: 0, kills: int(p?.kills, 0, 1e9),
     bag: cleanBag(p?.bag), ...readOutfit(p), hand: int(p?.hand, 0, 1), bed: text(p?.bed, 12),
     tools: [0, 1].map((i) => int(p?.tools?.[i], 0, MAX_LEVEL)),

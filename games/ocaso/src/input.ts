@@ -26,8 +26,8 @@ export function gamepads(): Gamepad[] {
 export const toWorld = (x: number, y: number) => ({ x: (x + y) * Math.SQRT1_2, z: (y - x) * Math.SQRT1_2 });
 
 /** Pulsaciones que no son combate. Un número elige pieza en modo construcción. */
-export type Press = 'usar' | 'obra' | 'bolsa' | 'equipo' | 'mapa' | 'comer' | 'poner' | 'quitar' | 'girar' | 'sig' | 'ant' | number;
-const KEYS: Record<string, Press> = { KeyE: 'usar', KeyB: 'obra', Tab: 'bolsa', KeyM: 'mapa', KeyC: 'equipo', KeyI: 'bolsa', KeyF: 'comer', KeyR: 'girar', KeyX: 'quitar' };
+export type Press = 'usar' | 'obra' | 'bolsa' | 'equipo' | 'talentos' | 'mapa' | 'comer' | 'poner' | 'quitar' | 'girar' | 'sig' | 'ant' | number;
+const KEYS: Record<string, Press> = { KeyE: 'usar', KeyB: 'obra', Tab: 'bolsa', KeyM: 'mapa', KeyC: 'equipo', KeyT: 'talentos', KeyI: 'bolsa', KeyF: 'comer', KeyR: 'girar', KeyX: 'quitar' };
 
 export type Input = {
   read(view: View, mouseAim: (x: number, y: number) => number): Omit<Cmd, 'n'>;
