@@ -35,7 +35,7 @@ export const geometry = (name: string) => {
 const eyeGlow = new THREE.MeshBasicMaterial({ color: new THREE.Color('#ff5a22').multiplyScalar(2.2) });
 const stringMat = new THREE.LineBasicMaterial({ color: '#e9dfc8' });
 // Silueta de jugadores y enemigos a través de las ruinas: se pinta después del escenario y antes que el cuerpo.
-const ghosts = [...COLORS, '#4f1c18'].map((color) => new THREE.MeshBasicMaterial({ color, depthFunc: THREE.GreaterDepth, depthWrite: false }));
+const ghosts = [...COLORS.map((c) => new THREE.Color(c).multiplyScalar(0.4)), '#4f1c18'].map((color) => new THREE.MeshBasicMaterial({ color, depthFunc: THREE.GreaterDepth, depthWrite: false }));
 for (const g of ghosts) {
   // Se compara como si estuviera algo más cerca: el suelo que pisa y su propia arma no cuentan como tapado.
   g.onBeforeCompile = (s) => {

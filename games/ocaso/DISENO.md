@@ -14,7 +14,7 @@ Supervivencia isométrica 3D en línea, 1-4 jugadores. Referentes: Valheim (estr
 - Solo servicios gratuitos: se entra con código.
 
 ## Primera versión: un bioma (bosque mediterráneo con ruinas)
-Gladius, lanza y arco. Gemas: fuego, hielo, rayo en cadena, robo de vida, golpe doble, onda expansiva. Lobos, jabalíes que embisten y se aturden al chocar, sátiros, legionarios muertos, arpías; ciervos que huyen (carne y cuero); jefe Minotauro. Las arcas de las ruinas se rellenan cada 4 días. Suelos, muros, puertas, tejados, antorchas, taller, cocina, cofres, camas, estacas, huerto, estandarte, mesa, escorpión. Unos 12 talentos.
+Gladius, lanza y arco. Gemas: fuego, hielo, rayo en cadena, robo de vida, golpe doble, onda expansiva. Lobos, jabalíes que embisten y se aturden al chocar, sátiros, legionarios muertos, arpías; ciervos que huyen (carne y cuero); jefe Minotauro. Las arcas de las ruinas se rellenan cada 4 días. Suelos, muros, puertas, tejados, antorchas, taller, cocina, cofres, camas, estacas, huerto, estandarte, mesa, escorpión. Unos 12 talentos. Las armas muestran su nivel y el color de sus gemas. En grupo, quedarse junto a un caído lo levanta.
 
 ## Fases
 1. [x] Combate con formas simples y partida en línea (arena por oleadas, provisional)
