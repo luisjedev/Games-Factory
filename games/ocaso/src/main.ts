@@ -7,7 +7,7 @@ import { bare, make, wield } from './equipo.ts';
 import { TREES, type Tree } from './talentos.ts';
 import { ruinOf } from './ruinas.ts';
 import { createRods } from './pesca.ts';
-import { type Gem, GEMS, ITEMS, PIECE_LIST, ROD, isGem, FOOD, pieceInfo, type Item } from './items.ts';
+import { type Gem, GEMS, ITEMS, PIECE_LIST, ROD, isGem, FOOD, pieceInfo, readyOf, recipeOf, type Item, type Station } from './items.ts';
 import { moveFocus, type Way } from './focus.ts';
 import { Land, NODES, dist, keyAt, spot, type NodeKind } from './land.ts';
 import { CODE_CHARS, CODE_LENGTH, cleanCode, joinRoom, openRoom, type Room } from './link.ts';
@@ -564,6 +564,7 @@ function react(e: Ev) {
   if (e.k === 'dawn' && e.n) { ui.title('Base saqueada', 'Se retiran tras romper media base: repara lo que queda'); play('horn'); return; }
   if (e.k === 'dawn') { ui.title('Amanece', 'Los que quedaban han huido'); play('clear'); return; }
   if (e.k === 'sleep') { ui.title(`Día ${dayOf(view.time)}`, `${mine ? 'Has' : `${e.who} ha`} dormido hasta el alba`); play('clear'); return; }
+  if (e.k === 'cook') { if (mine) play(e.who === 'horno' ? 'thud' : 'craft'); return; }
   if (e.k === 'craft' || e.k === 'eat') {
     if (mine) play(e.k);
     if (e.k === 'eat') fx.burst(e.x, 1.2, e.z, 10, '#9dff8a', 2.5, 0.8, 1.6);
@@ -709,8 +710,10 @@ function handy(): [key: string, text: string, cost?: string, no?: boolean] | nul
   if (!key) return null;
   if (key.startsWith('arca|')) return [key, 'Abrir el arca'];
   if (land.builds.get(key)!.piece === 'cama' && canSleep(view.time) && !view.raid) return [key, 'Dormir hasta el alba'];
-  return key === me.bed ? null : [key, pieceInfo(land.builds.get(key)!.piece).use!];
+  const { piece, job } = land.builds.get(key)!, n = job ? readyOf(job, recipeOf(piece as Station, job.k).secs!, view.time) : 0;
+  return key === me.bed ? null : [key, pieceInfo(piece).use!, n ? `${n} por recoger` : undefined];
 }
+const working = new Set<string>(); // hogueras y hornos trabajando
 /** Píxel de la pantalla de un punto del mundo, sin salirse por los bordes. */
 const aloft = new THREE.Vector3();
 function above(x: number, z: number, y: number) {
@@ -767,7 +770,7 @@ function press(k: Press) {
   if (use[0] === 'pesca') { doAct(['pescar']); return; }
   const kind = land.builds.get(use[0])?.piece;
   if (use[2]) doAct(['reparar', use[0]]);
-  else if (kind === 'taller' || kind === 'hoguera' || kind === 'cofre') ui.show(use[0]);
+  else if (kind === 'taller' || kind === 'hoguera' || kind === 'horno' || kind === 'cofre') ui.show(use[0]);
   else doAct(['usar', use[0]]);
 }
 
@@ -856,6 +859,11 @@ function draw(dt: number) {
   drawLoot(dt);
   stage.dusk(dark(view.time), dt);
   if (me && dt > 0) {
+    for (const [key, { piece, job }] of land.builds) {
+      const left = job ? job.at + job.n * recipeOf(piece as Station, job.k).secs! - view.time : 0;
+      if (left > 0) working.add(key);
+      else if (working.delete(key) && job) ui.say(`${pieceInfo(piece).name}: ${ITEMS[job.k].toLowerCase()}, todo listo`, 3);
+    }
     const fire = Math.min(99, ...stage.fires.map((f) => Math.hypot(f.x - me.x, f.z - me.z)));
     ambience(me.x, me.z, dark(view.time), !!view.raid?.wave || enemies.some((e) => e.k === 'minotauro' && e.mad), Math.max(0, 1 - Math.max(0, land.shore(me.x, me.z)) / 26), Math.max(0, 1 - fire / 9));
   }
@@ -1041,6 +1049,7 @@ if (testing) {
       lair: () => { const { x, z } = land.sites[land.lair]; return { x, z }; },
       zoom: (distance = 28) => { far = distance; snapCamera = true; },
       /** Quita los enemigos y no deja que vengan más, para probar sin sobresaltos. */
+      act: (a: Act) => host().act(a),
       calm: () => { Object.assign(host().world, { enemies: [], wild: 1e9 }); },
       spawn: (k: Kind, x: number, z: number, elite = false) => { const e = spawnEnemy(host().world, k, { x, z }); e.mad = true; if (elite) promote(e); },
       /** Cambia al último enemigo aparecido, para preparar una escena. */

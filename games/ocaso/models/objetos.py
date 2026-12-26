@@ -70,6 +70,15 @@ for k, (y, z, g) in enumerate(((-0.1, 0.06, 0.0), (0.1, 0.06, 0.05), (0.0, 0.17,
     m.bloque((0.02 * k, y, z + 0.054), (0.07, 0.03, 0.006), rgb("#5f646e"), forma=0.3, ejes=L, brillo=0.9, n=8, m=14)
 m.objeto("item_hierro", ao=0.5, alcance=0.15, lejos=0)
 
+m = Figura()  # mineral de hierro
+for k, (x, y, z, r) in enumerate(((-0.1, 0.03, 0.12, 0.17), (0.14, -0.08, 0.09, 0.13), (0.07, 0.15, 0.08, 0.11))):
+    canto(m, (x, y, z), (r, r * 0.88, r * 0.85), sem=41.0 + k, musgo=0, claro=rgb("#8f7f78"), oscuro=rgb("#463c3c"), facetas=0.8)
+    for j in range(9):
+        a, t = j * 2.4 + k, r * (0.2 + 0.07 * (j % 3))
+        d = np.array([np.cos(a) * 0.75, np.sin(a) * 0.75, 0.1 + 0.11 * j])
+        m.esfera(np.array([x, y, z]) + d / np.linalg.norm(d) * r * 0.8, (t, t, t), lambda D: mezcla(lleno(rgb("#c8622c"), D), lleno(rgb("#f0b070"), D), suave(0.0, 0.35, ruido(D, 1.8, 2, j))), n=10, m=14, brillo=0.8, deforma=lambda D: 1 + 0.35 * ruido(D, 1.4, 2, j * 3.0))
+m.objeto("item_mineral", ao=0.5, alcance=0.15, lejos=0)
+
 m = Figura()  # cuero enrollado
 s = np.linspace(0, 1, 60)
 q = s * TAU * 2.6

@@ -2,7 +2,7 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { geometry } from './actors.ts';
-import { pieceInfo, type Piece } from './items.ts';
+import { pieceInfo, recipeOf, type Piece } from './items.ts';
 import { CELL, spot, type Land, type Vec } from './land.ts';
 import { lifeMaterial } from './material.ts';
 import { quarry, type Enemy } from './sim.ts';
@@ -105,6 +105,8 @@ export function createBase(stage: Stage, terrain: Terrain) {
   scene.add(group);
   type Door = { m: THREE.Mesh; x: number; z: number; turn: number; open: number; side: number };
   let lids: { m: THREE.Mesh; key: string; open: number }[] = [];
+  let still: Parameters<Stage['setFires']>[1] = [], lit = ''; // fuegos fijos, y qué hornos arden
+  const ovens = new Map<string, Parameters<Stage['setFires']>[1][number]>();
   let doors: Door[] = [], roofs: { m: THREE.Mesh<THREE.BufferGeometry, ReturnType<typeof lifeMaterial>>; cells: Set<string>; fade: number }[] = [];
   const dummy = new THREE.Object3D();
   dummy.rotation.order = 'YXZ';
@@ -151,6 +153,7 @@ export function createBase(stage: Stage, terrain: Terrain) {
     parts.clear();
     worn.clear();
     const lists = new Map<string, { x: number; z: number; r: number; key?: string }[]>(), posts = new Set<string>(), pillars = new Set<string>(), fires: Parameters<Stage['setFires']>[1] = [];
+    ovens.clear();
     const put = (name: string, x: number, z: number, r: number, key?: string) => { if (lists.has(name)) lists.get(name)!.push({ x, z, r, key }); else lists.set(name, [{ x, z, r, key }]); };
     for (const [key, b] of land!.builds) {
       const c = spot(key), turn = c.layer === 'v' ? Math.PI / 2 : 0;
@@ -186,6 +189,7 @@ export function createBase(stage: Stage, terrain: Terrain) {
       }
       if (b.piece === 'antorcha') fires.push({ x: c.x, y: 1.88, z: c.z, size: 0.5 });
       if (b.piece === 'hoguera') fires.push({ x: c.x, y: 0.62, z: c.z, size: 0.72 });
+      if (b.piece === 'horno') ovens.set(key, { x: c.x + Math.cos((b.rot * Math.PI) / 2) * 0.72, y: 0.3, z: c.z - Math.sin((b.rot * Math.PI) / 2) * 0.72, size: 0.42 });
     }
     for (const k of pillars) { const [i, j] = k.split('|').map(Number); put('pilar', i * CELL, j * CELL, 0); posts.delete(k); }
     for (const k of posts) { const [i, j] = k.split('|').map(Number); put('poste', i * CELL, j * CELL, 0); }
@@ -209,7 +213,8 @@ export function createBase(stage: Stage, terrain: Terrain) {
       group.add(m);
       roofs.push({ m, cells: new Set(cells.map(([i, j]) => `${i}|${j}`)), fade: 0 });
     }
-    stage.setFires('base', fires);
+    still = fires;
+    lit = '-';
     terrain.floors();
   }
 
@@ -224,6 +229,9 @@ export function createBase(stage: Stage, terrain: Terrain) {
         const k = b.hp === undefined ? 1 : b.hp / pieceInfo(b.piece).hp!;
         if ((worn.get(key) ?? 1) !== k) { worn.set(key, k); wear(key, k); }
       }
+      // El horno solo arde mientras funde.
+      const hot = [...ovens].filter(([k]) => { const j = land!.builds.get(k)?.job; return j && time < j.at + j.n * recipeOf('horno', j.k).secs!; }), now = hot.map(([k]) => k).join();
+      if (now !== lit) { lit = now; stage.setFires('base', [...still, ...hot.map(([, f]) => f)]); }
       for (const g of guns) {
         const c = spot(g.key), e = quarry(land, enemies, g.key);
         if (e) {

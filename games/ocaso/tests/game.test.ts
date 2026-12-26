@@ -7,7 +7,7 @@ import {
   type Cmd, type World,
 } from '../src/sim.ts';
 import { GEAR, SLOTS, bare as naked, compare, make, times, wield } from '../src/equipo.ts';
-import { GEM_LIST, PIECES, PIECE_LIST } from '../src/items.ts';
+import { readyOf, GEM_LIST, PIECES, PIECE_LIST } from '../src/items.ts';
 import { Land, NODES, dist, keyAt, spot } from '../src/land.ts';
 import { DAWN, DAY, DUSK, NIGHT, dark, raidOn } from '../src/noche.ts';
 import { packSave, readSave } from '../src/save.ts';
@@ -353,7 +353,11 @@ test('taller, cocina, cofre y comida', () => {
   run(w, 0.1, { w: 1 });
   assert.equal(p.w, 1);
   assert.ok(act(w, p, ['hacer', 'm|0|1', 'lanza'])); // en la cocina no hay lanzas
-  assert.equal(act(w, p, ['hacer', 'm|0|1', 'asado']), null);
+  assert.ok(act(w, p, ['hacer', 'm|0|1', 'asado']), 'la comida tarda: se pone al fuego');
+  assert.equal(act(w, p, ['cocer', 'm|0|1', 'asado', 1]), null);
+  assert.ok(act(w, p, ['recoger', 'm|0|1']), 'aún está cruda');
+  run(w, 5.1);
+  assert.equal(act(w, p, ['recoger', 'm|0|1']), null);
   p.hp = 50;
   assert.equal(act(w, p, ['comer', 'asado']), null);
   assert.deepEqual([p.hp, maxHp(p)], [80, 130]);
@@ -439,6 +443,39 @@ test('cada cuatro días se llenan las arcas saqueadas, salvo donde hay alguien',
   w.time = 4 * DAY - 1; run(w, 2);
   assert.deepEqual(full(), [false, true]);
   assert.equal(new Land(8, w.land.save()).looted.size, 1, 'se guarda');
+});
+
+test('hoguera y horno trabajan solos: tandas de 20, se recoge a medias y se guarda', () => {
+  const host = new HostSession({ id: 'mundo-2', name: 'M', seed: 8 }, 'Ana'), w = host.world, p = w.players[0], key = 'm|1|0', job = () => w.land.builds.get(key)!.job;
+  w.wild = 1e9;
+  Object.assign(p, { x: 0.5, z: 1, inv: 1e9, bag: { mineral: 30, madera: 25, carne: 3 } });
+  w.land.apply(['b', key, 'horno', 0]);
+  assert.ok(act(w, p, ['cocer', key, 'asado', 1]), 'en el horno no se cocina');
+  assert.ok(act(w, p, ['cocer', key, 'hierro', -5]));
+  assert.equal(act(w, p, ['cocer', key, 'hierro', 99]), null);
+  assert.deepEqual([job()!.n, p.bag.mineral, p.bag.madera], [20, 10, 5], 'no caben más de 20');
+  assert.ok(act(w, p, ['cocer', key, 'hierro', 1]), 'lleno');
+  w.time += 20; // da para dos y media
+  assert.equal(act(w, p, ['recoger', key]), null);
+  assert.deepEqual([p.bag.hierro, job()!.n], [2, 18]);
+  assert.equal(act(w, p, ['cocer', key, 'hierro', 2]), null, 'se añade a la tanda');
+  w.time += 4.1; // la que iba a medias no empieza de cero
+  assert.equal(act(w, p, ['recoger', key]), null);
+  assert.deepEqual([p.bag.hierro, job()!.n], [3, 19]);
+  assert.ok(act(w, p, ['quitar', key]), 'con algo dentro no se desmonta');
+  const again = new HostSession(readSave(JSON.parse(JSON.stringify(host.save())))!, 'Ana').world.land.builds.get(key)!.job!;
+  assert.deepEqual([again.k, again.n], ['hierro', 19]);
+  assert.ok(Math.abs(again.at - job()!.at) <= 0.5);
+  // Acabada hace rato, lo que se añade tarda lo suyo.
+  w.time += 1000;
+  assert.equal(act(w, p, ['cocer', key, 'hierro', 1]), null);
+  assert.equal(readyOf(job()!, 8, w.time), 19);
+  w.time += 8.1;
+  assert.equal(act(w, p, ['recoger', key]), null);
+  assert.deepEqual([p.bag.hierro, job()], [23, undefined]);
+  // Los datos de un archivo tocado se ignoran.
+  const odd = new Land(8, { ...w.land.save(), j: [[key, 'asado', 3, 0], ['m|9|9', 'hierro', 3, 0], [key, 'hierro', 1e9, 0]] as any });
+  assert.equal(odd.builds.get(key)!.job!.n, 20);
 });
 
 test('cada ruina es de una clase, y a las lejanas llegan refuerzos antes de poder abrir el arca', () => {

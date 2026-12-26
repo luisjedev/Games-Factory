@@ -1,7 +1,7 @@
 // El mundo: isla generada por semilla, lo que ha cambiado en ella y sus choques. Sin three.js ni DOM.
 // Anfitrión e invitados generan la misma isla; por la red solo viajan los cambios (`Change`).
 import { ruinAt, ruinOf, type Ruin } from './ruinas.ts';
-import { PIECES, isItem, isPiece, pieceInfo, type Bag, type Item, type Piece } from './items.ts';
+import { BATCH, PIECES, isItem, isPiece, pieceInfo, timed, type Bag, type Item, type Job, type Piece } from './items.ts';
 
 export type Vec = { x: number; z: number };
 export const COAST = 112; // radio medio de la isla
@@ -48,7 +48,7 @@ export const NODES: Record<NodeKind, { label: string; time: number; tool?: numbe
   cipres: { label: 'Ciprés', time: 2.2, tool: 0, r: 0.42, back: 900, gives: [['madera', 5]] },
   olivo: { label: 'Olivo', time: 2.6, tool: 0, r: 0.5, back: 900, gives: [['madera', 6], ['fibra', 1]] },
   roca: { label: 'Roca', time: 2.4, tool: 1, r: 0.85, back: 1200, gives: [['piedra', 5]] },
-  veta: { label: 'Veta de hierro', time: 3.3, tool: 1, r: 0.9, back: 1500, gives: [['hierro', 3], ['piedra', 2]] },
+  veta: { label: 'Veta de hierro', time: 3.3, tool: 1, r: 0.9, back: 1500, gives: [['mineral', 3], ['piedra', 2]] },
   mata: { label: 'Mata de fibra', time: 0.6, tool: 0, r: 0.5, soft: true, back: 600, gives: [['fibra', 2]] },
   higuera: { label: 'Higuera', time: 0.8, r: 0.6, soft: true, back: 480, gives: [['higo', 3], ['fibra', 1]] },
   rama: { label: 'Ramas', time: 0.4, r: 0.35, soft: true, back: 420, gives: [['madera', 2]] },
@@ -59,17 +59,18 @@ export type Prop = Vec & { name: string; a: number; r: number };
 export type Site = Vec & { name: string; r: number; ring: number; arca: Vec; /** Qué clase de ruina es; el laberinto no tiene. */ kind?: Ruin };
 export type Solid = Vec & { r: number; hx?: number; hz?: number; node?: number; build?: string; soft?: boolean; door?: boolean; low?: boolean };
 /** `hp`: lo que le queda a una pieza golpeada; sin él, está entera. */
-export type Build = { piece: Piece; rot: number; bag?: Bag; hp?: number; /** Segundo en que el huerto está a punto. */ at?: number };
+export type Build = { piece: Piece; rot: number; bag?: Bag; hp?: number; /** Segundo en que el huerto está a punto. */ at?: number; /** Lo que se está haciendo en una hoguera o un horno. */ job?: Job };
 
 export type Change =
   | ['t', number] | ['r', number] // recurso agotado, recurso de vuelta
   | ['b', string, Piece, number] | ['x', string] | ['c', string, Bag] // pieza puesta, quitada, contenido de un cofre
   | ['l', number] | ['e', number] // arca vaciada, casilla explorada
   | ['g', string, number] // cuándo da fruto un huerto
+  | ['j', string, Job | null] // tanda de una hoguera o un horno
   | ['h', string, number] // aguante que le queda a una pieza
   | ['v', number] // arca llena otra vez
   | ['m']; // el Minotauro ha caído
-export type LandState = { g: [number, number][]; b: [string, Piece, number, Bag?, number?, number?][]; l: number[]; e: number[]; /** Veces que ha caído el Minotauro. */ m?: number };
+export type LandState = { g: [number, number][]; b: [string, Piece, number, Bag?, number?, number?][]; l: number[]; e: number[]; /** Veces que ha caído el Minotauro. */ m?: number; /** Tandas en marcha. */ j?: [string, Item, number, number][] };
 
 
 /** Centro y forma de una casilla. `s|i|j` suelo, `t` techo, `m` mueble, `h` borde a lo largo de x, `v` a lo largo de z. */
@@ -362,6 +363,7 @@ export class Land {
       case 'c': { const b = this.builds.get(c[1]); if (b) b.bag = c[2]; break; }
       case 'h': { const b = this.builds.get(c[1]); if (b) b.hp = c[2] < (pieceInfo(b.piece).hp ?? 0) ? c[2] : undefined; break; }
       case 'g': { const b = this.builds.get(c[1]); if (b) b.at = c[2]; break; }
+      case 'j': { const b = this.builds.get(c[1]); if (b) b.job = c[2] ?? undefined; break; }
       case 'l': this.looted.add(c[1]); break;
       case 'v': this.looted.delete(c[1]); break;
       case 'e': this.seen.add(c[1]); break;
@@ -378,6 +380,7 @@ export class Land {
   save(): LandState {
     return {
       g: [...this.gone], l: [...this.looted], e: [...this.seen], m: this.beaten,
+      j: [...this.builds].flatMap(([k, { job }]) => (job ? [[k, job.k, job.n, Math.round(job.at)] as [string, Item, number, number]] : [])),
       b: [...this.builds].map(([k, b]) => (b.at !== undefined ? [k, b.piece, b.rot, {}, b.hp ?? 0, Math.round(b.at)] : b.hp ? [k, b.piece, b.rot, b.bag ?? {}, b.hp] : b.bag ? [k, b.piece, b.rot, b.bag] : [k, b.piece, b.rot])),
     };
   }
@@ -389,6 +392,10 @@ export class Land {
       this.place(b[0], { piece: b[1], rot: Math.abs(Math.trunc(Number(b[2]) || 0)) % 4, bag: b[1] === 'cofre' ? cleanBag(b[3]) : undefined });
       if (b[1] === 'huerto') this.apply(['g', b[0], Number.isFinite(b[5]) ? b[5] : 0]);
       if (Number(b[4]) > 0) this.apply(['h', b[0], Number(b[4])]);
+    }
+    for (const j of list(s.j)) {
+      const b = this.builds.get(j?.[0]), at = b?.piece;
+      if ((at === 'hoguera' || at === 'horno') && timed(at).some((r) => r.id === j[1]) && Number.isInteger(j[2]) && j[2] > 0 && Number.isFinite(j[3])) b!.job = { k: j[1], n: Math.min(BATCH, j[2]), at: j[3] };
     }
     for (const i of list(s.l)) if (this.sites[i]) this.looted.add(i);
     this.beaten = Number.isInteger(s.m) ? Math.max(0, Math.min(99, s.m!)) : 0;

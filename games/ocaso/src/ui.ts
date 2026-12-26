@@ -1,7 +1,7 @@
 // Interfaz durante la partida: barras, bolsa, mapa, avisos, construcción y paneles de taller, cocina y cofre.
 import { COLORS, gearShape } from './actors.ts';
 import { ARMS, FAMILIES, GEAR, PACK, ROMAN, SLOTS, SLOT_NAMES, compare, fitsSlot, gearName, gearNote, homeOf, isGear, make, statsOf, tellStats, upgradeCost, type Family, type Gear, type Slot } from './equipo.ts';
-import { FOOD, GEMS, GEM_LIST, ITEMS, MAX_LEVEL, POWER, PIECE_LIST, ROD, TOOLS, foodNote, nameOf, pieceInfo, recipes, type Bag, type Gem, type Item, type Piece, type Station } from './items.ts';
+import { BATCH, FOOD, GEMS, GEM_LIST, ITEMS, MAX_LEVEL, POWER, PIECE_LIST, ROD, TOOLS, foodNote, nameOf, pieceInfo, readyOf, recipeOf, recipes, timed, type Bag, type Gem, type Item, type Piece, type Station } from './items.ts';
 import { SEEN, seenAt, spot, type Land } from './land.ts';
 import { ruinOf } from './ruinas.ts';
 import { REFILL, WAVES, ruined, stock, maxHp, maxSt, priceFor, specialCost, statsFor, RESPAWN, type Act, type Player } from './sim.ts';
@@ -279,9 +279,10 @@ export function createUi(icon: (name: string, custom?: THREE.BufferGeometry) => 
     return g;
   }
   const bagNote = (k: Item) => {
-    return FOOD[k] ? `Pulsa para comer: ${foodNote(k)}` : k === 'carne' ? 'Cruda no se come: ásala en una hoguera' : 'Material para construir y fabricar';
+    return FOOD[k] ? `Pulsa para comer: ${foodNote(k)}` : k === 'carne' || k === 'pescado' ? 'Crudo no se come: hazlo en una hoguera' : k === 'mineral' ? 'Fúndelo en un horno para hacer lingotes' : 'Material para construir y fabricar';
   };
 
+  let cooking: ((time: number) => void) | null = null; // lo que cambia cada segundo sin rehacer el panel
   function drawPanel(view: View) {
     const me = view.me;
     if (!open || !me || !land) return;
@@ -290,9 +291,10 @@ export function createUi(icon: (name: string, custom?: THREE.BufferGeometry) => 
     if (key === 'mapa') drawMap(big, 0, 0, 2.18, view, true);
     const bag = b?.piece === 'cofre' ? me.bag : stock(land, me.bag, key);
     const broken = b?.piece === 'taller' ? ruined(land, key, me) : { keys: [], cost: {} };
-    const sign = JSON.stringify([key, me.bag, bag, broken, me.eq, me.pack, me.hand, me.tools, me.gems, me.xp, me.oficio, me.tal, grove, arm, pick, scrapping, bench, b?.bag, me.food.map((f) => [f.k, Math.ceil(f.t / 60)])]);
-    if (sign === panelSign) return;
+    const sign = JSON.stringify([key, me.bag, bag, broken, me.eq, me.pack, me.hand, me.tools, me.gems, me.xp, me.oficio, me.tal, grove, arm, pick, scrapping, bench, b?.bag, b?.job, b?.job && readyOf(b.job, recipeOf(b.piece as Station, b.job.k).secs!, view.time), me.food.map((f) => [f.k, Math.ceil(f.t / 60)])]);
+    if (sign === panelSign) return cooking?.(view.time);
     const first = panelSign === '';
+    cooking = null;
     panelSign = sign;
     const was = focusable(panel).indexOf(document.activeElement as HTMLElement), scroll = panel.querySelector('.list')?.scrollTop ?? 0;
     const head = el('header'), body = el('div', 'body'), list = el('div', 'list');
@@ -303,7 +305,7 @@ export function createUi(icon: (name: string, custom?: THREE.BufferGeometry) => 
     close.setAttribute('aria-label', 'Cerrar');
     head.append(close);
     hush();
-    panel.classList.toggle('wide', b?.piece === 'cofre' || key === 'talentos');
+    panel.classList.toggle('wide', b?.piece === 'cofre' || b?.piece === 'hoguera' || b?.piece === 'horno' || key === 'talentos');
     const craft = (at: Station, from: string) => recipes(at, me).map((r) => row(r.icon, r.name, r.note, r.cost && at === 'taller' ? priceFor(me, r.cost) : r.cost, bag, () => act(['hacer', from, r.id])));
     if (key === 'mapa') {
       const map = el('div', 'chart');
@@ -425,11 +427,35 @@ export function createUi(icon: (name: string, custom?: THREE.BufferGeometry) => 
       }
       body.append(list);
     } else {
-      list.append(...craft(b!.piece as Station, key));
+      const at = b!.piece as Station, { job } = b!, most = (cost: Bag) => Math.min(BATCH - (job?.n ?? 0), ...(Object.entries(cost) as [Item, number][]).map(([k, n]) => Math.floor((bag[k] ?? 0) / n)));
+      const card = el('div', 'job'), words = el('div');
+      if (job) {
+        const secs = recipeOf(at, job.k).secs!, n = readyOf(job, secs, view.time), line = el('small'), bar = el('div', 'bar xp');
+        bar.append(el('i'));
+        words.append(el('b', '', `${ITEMS[job.k]}: ${n} de ${job.n}`), line, bar);
+        card.append(img(job.k), words, button('soft', n ? `Recoger ${n}` : 'Recoger', () => act(['recoger', key])));
+        cooking = (time) => {
+          const done = readyOf(job, secs, time), left = job.at + job.n * secs - time;
+          text(line, done >= job.n ? 'Todo listo' : `Siguiente en ${Math.ceil(job.at + (done + 1) * secs - time)} s · todo en ${left > 90 ? `${Math.ceil(left / 60)} min` : `${Math.ceil(left)} s`}`);
+          fill(bar, done >= job.n ? 1 : (time - job.at) / secs - done);
+        };
+      } else {
+        words.append(el('b', '', at === 'horno' ? 'El horno está vacío' : 'No hay nada al fuego'), el('small', '', `Pon hasta ${BATCH}: se hacen solas, y puedes irte y recogerlas luego`));
+        card.append(words);
+      }
+      list.append(card, ...timed(at).map((r) => {
+        const line = el('div', 'batch'), n = most(r.cost!), put = (many: number) => () => act(['cocer', key, r.id, many]), busy = Boolean(job && job.k !== r.id);
+        const one = row(r.icon, r.name, `${r.secs} s · ${r.note}`, r.cost, bag, put(1)), all = button('soft', n > 1 ? `Poner ${n}` : 'Poner todo', put(BATCH));
+        one.classList.toggle('poor', n < 1 || busy);
+        all.classList.toggle('poor', n < 1 || busy);
+        line.append(one, all);
+        return line;
+      }));
       body.append(list);
     }
     if (!tab && b!.piece !== 'cofre' && JSON.stringify(bag) !== JSON.stringify(me.bag)) list.prepend(el('p', '', 'Cuenta también lo guardado en los cofres cercanos'));
     panel.replaceChildren(head, body);
+    cooking?.(view.time);
     const can = focusable(panel), start = can.indexOf((body.querySelector('button:not(:disabled):not(h3 button)') ?? close) as HTMLElement);
     can[first ? Math.max(0, start) : Math.max(0, Math.min(was, can.length - 1))]?.focus();
     list.scrollTop = scroll;
@@ -446,6 +472,7 @@ export function createUi(icon: (name: string, custom?: THREE.BufferGeometry) => 
     if (GEM_LIST.some((g) => me.gems[g]) && ARMS.some((s) => { const g = me.eq[s]; return g && (g.g ?? []).filter(Boolean).length < g.n; })) return `Tienes una gema suelta: engárzala en un arma (${KEY.bolsa[d]}, pestaña Gemas)`;
     if (!built.has('taller')) return madera >= 10 && piedra >= 4 ? `Construye un taller: pulsa ${key}` : `Tala árboles y pica rocas: madera ${Math.min(10, madera)}/10, piedra ${Math.min(4, piedra)}/4`;
     if (!built.has('hoguera')) return `Construye una hoguera (${key}) para cocinar: comer sube tu vida`;
+    if (me.bag.mineral && !built.has('horno')) return `Construye un horno (${key}) para fundir el mineral en lingotes`;
     if (!built.has('cama')) return `Construye una cama (${key}) y úsala: volverás ahí al caer`;
     if (!me.eq.arma1 || !me.eq.arma2) return me.pack.some((g) => GEAR[g.k].slot === 'arma') ? `Equipa tu segunda arma (${KEY.equipo[d]})` : 'Haz una segunda arma en el taller. Lobos y ciervos dan cuero';
     if (!SLOTS.some((s) => me.eq[s] && GEAR[me.eq[s].k].family)) return 'Hazte alguna pieza de armadura en el taller: basta fibra o cuero';

@@ -3,7 +3,7 @@ import { ruinOf } from './ruinas.ts';
 import { TALENT_LIST, TREE_LIST, levelOf, treeOf, whyNot, type Talent, type Tree } from './talentos.ts';
 import { DAWN, DAY, DUSK, NIGHT, dayOf, hour, raidOn } from './noche.ts';
 import { ARMS, GEAR, MAX_GEAR, PACK, SLOTS, bare, dismantle, equip, fitsSlot, homeOf, isGear, make, times, total, unequip, upgradeCost, wield, type Gear, type Outfit, type Slot, type Stats } from './equipo.ts';
-import { FOOD, MAX_FOOD, POWER, ROD, TOOL_SPEED, GEM_LIST, finish, give, has, isGem, isItem, isPiece, move, pay, pieceInfo, recipes, type Bag, type Gem, type GemBag, type Item, type Piece } from './items.ts';
+import { BATCH, FOOD, ITEMS, MAX_FOOD, POWER, ROD, TOOL_SPEED, GEM_LIST, finish, give, has, isGem, isItem, isPiece, move, pay, pieceInfo, readyOf, recipeOf, recipes, timed, type Bag, type Gem, type GemBag, type Item, type Piece } from './items.ts';
 import { CELL, Land, NODES, REACH, dist, fits, rand, seenAt, spot, type Build, type Change, type LandState, type NodeKind, type Vec } from './land.ts';
 
 export { rand, type Vec };
@@ -138,7 +138,7 @@ export type Enemy = Vec & {
 export type Shot = Vec & { id: number; a: number; v: number; own: number; dmg: number; push: number; heavy: boolean; life: number; /** Radio en que estalla un orbe. */ orb?: number; set?: (Gem | null)[] };
 export type Ev = {
   id: number; tick: number;
-  k: 'hit' | 'block' | 'die' | 'hurt' | 'down' | 'spawn' | 'alert' | 'chip' | 'fell' | 'got' | 'cast' | 'fish' | 'flee' | 'build' | 'unbuild' | 'craft' | 'eat' | 'loot' | 'aid' | 'refill' | 'call' | 'bed' | 'clear'
+  k: 'hit' | 'block' | 'die' | 'hurt' | 'down' | 'spawn' | 'alert' | 'chip' | 'fell' | 'got' | 'cast' | 'fish' | 'flee' | 'build' | 'unbuild' | 'craft' | 'eat' | 'loot' | 'aid' | 'refill' | 'call' | 'cook' | 'bed' | 'clear'
     | 'warn' | 'wave' | 'held' | 'dawn' | 'sleep' | 'crack' | 'break' | 'repair' | 'bolt' | 'harvest' | 'burn' | 'zap' | 'wave2' | 'socket' | 'guard' | 'parry' | 'open' | 'blast' | 'quake' | 'equip' | 'level' | 'breath' | 'crit' | 'roar' | 'stagger' | 'won';
   x: number; z: number; n: number; who: string; by: number;
 };
@@ -475,7 +475,7 @@ function harvest(w: World, i: number, p: Player) {
   const extra = (big ? p.tools[info.tool!] - 1 : 0) + (has(mined ? 'cantero' : 'lenador') ? 1 : 0), twice = has('abundancia') && rand(w) < 0.25 ? 2 : 1;
   gain(w, [p], big ? 6 : 2, 'oficio');
   for (const [k, n] of info.gives) for (let left = (n + extra) * twice; left > 0; left -= 2) drop(w, node, k, Math.min(2, left));
-  if (has('veta') && node.k === 'roca' && rand(w) < 0.25) drop(w, node, 'hierro', 2);
+  if (has('veta') && node.k === 'roca' && rand(w) < 0.25) drop(w, node, 'mineral', 2);
   if (has('zahori') && big && rand(w) < 0.05) drop(w, node, pickGem(w), 1);
 }
 
@@ -854,6 +854,7 @@ function batter(w: World, key: string, dmg: number, by?: Enemy) {
   if (by && b.piece === 'estacas') hurtEnemy(w, by, { dmg: crew(w, 'puas') ? 21 : 7, push: 2 }, angleTo(c, by));
   if (left > 0) { change(w, ['h', key, left]); emit(w, 'crack', c, left / full, b.piece); return; }
   if (b.bag && Object.keys(b.bag).length) Object.assign(drop(w, c, 'saco', 1), { bag: b.bag, name: 'el cofre' });
+  if (b.job) drop(w, c, b.job.k, b.job.n); // no se pierde: cae al suelo ya hecho
   change(w, ['x', key]);
   emit(w, 'break', c, 0, b.piece);
   for (const k of w.land.loose()) { change(w, ['x', k]); emit(w, 'break', spot(k), 0, 'tejado'); }
@@ -1025,6 +1026,7 @@ export type Act =
   | ['poner', Piece, string, number] | ['quitar', string] | ['hacer', string, string] | ['comer', Item]
   | ['meter' | 'sacar', string, Item] | ['usar', string] | ['reparar', string] | ['restaurar', string] // restaurar: toda la base, desde un taller
   | ['gema', number, number, Gem | ''] // mano, hueco y gema; vacía, la quita
+  | ['cocer', string, string, number] | ['recoger', string] // poner una tanda en la hoguera o el horno, y sacar lo hecho
   | ['pescar'] // lanza el sedal y, cuando pica, lo recoge
   | ['talento', Talent] | ['olvidar', Tree] // olvidar devuelve todos los puntos de ese árbol
   | ['equipar', number, Slot] | ['guardar', Slot] | ['deshacer', number] | ['mejorar', string, Slot | number]; // número: lugar entre lo suelto
@@ -1117,6 +1119,7 @@ export function act(w: Pick<World, 'land'> & Partial<World>, p: Player, a: Act, 
     const c = spot(x as string);
     if (Math.hypot(c.x - p.x, c.z - p.z) > REACH) return 'Demasiado lejos';
     if (b.bag && Object.keys(b.bag).length) return 'Vacía el cofre antes';
+    if (b.job) return 'Recoge antes lo que está haciendo';
     if (dry) return null;
     for (const [k, n] of Object.entries(pieceInfo(b.piece).cost)) give(p.bag, k as Item, n);
     change(real, ['x', x as string]);
@@ -1127,7 +1130,7 @@ export function act(w: Pick<World, 'land'> & Partial<World>, p: Player, a: Act, 
     emit(real, 'unbuild', c, 0, b.piece, p.id);
   } else if (kind === 'hacer') {
     const at = x === 'mano' ? x : typeof x === 'string' ? land.builds.get(x)?.piece : undefined;
-    if ((at !== 'taller' && at !== 'hoguera' && at !== 'mano') || (at !== 'mano' && !isNear(x as string, p))) return 'Acércate más';
+    if ((at !== 'taller' && at !== 'mano') || (at !== 'mano' && !isNear(x as string, p))) return 'Acércate más';
     if (at === 'taller' && isGear(y) && !GEAR[y].rare) {
       const cost = priceFor(p, GEAR[y].cost);
       if (!has(stock(land, p.bag, x as string), cost)) return 'Faltan materiales';
@@ -1148,8 +1151,34 @@ export function act(w: Pick<World, 'land'> & Partial<World>, p: Player, a: Act, 
     if (dry) return null;
     spend(real, p, x as string, cost);
     finish(p, recipe.id);
-    gain(real, [p], at === 'hoguera' ? 4 : 18, 'oficio');
+    gain(real, [p], 18, 'oficio');
     emit(real, 'craft', p, 0, recipe.id, p.id);
+  } else if (kind === 'cocer' || kind === 'recoger') {
+    const b = typeof x === 'string' ? land.builds.get(x) : undefined, at = b?.piece;
+    if ((at !== 'hoguera' && at !== 'horno') || !isNear(x as string, p)) return 'Acércate más';
+    const { job } = b!, now = w.time ?? 0;
+    if (kind === 'recoger') {
+      const secs = job && recipeOf(at, job.k).secs!, n = job ? readyOf(job, secs!, now) : 0;
+      if (!job || !n) return dry ? null : 'Aún no hay nada hecho'; // el invitado puede ir un instante por detrás
+      if (dry) return null;
+      give(p.bag, job.k, n);
+      change(real, ['j', x as string, job.n > n ? { ...job, n: job.n - n, at: job.at + n * secs! } : null]);
+      emit(real, 'got', p, n, job.k, p.id);
+      gain(real, [p], n * 3, 'oficio');
+      return null;
+    }
+    const recipe = timed(at).find((r) => r.id === y), many = Math.trunc(Number(z)) || 0;
+    if (!recipe || many < 1) return 'Eso no se hace aquí';
+    if (job && job.k !== y) return `Recoge antes: ${ITEMS[job.k].toLowerCase()}`;
+    const room = BATCH - (job?.n ?? 0), all = stock(land, p.bag, x as string), can = Math.min(many, room, ...(Object.entries(recipe.cost!) as [Item, number][]).map(([k, n]) => Math.floor((all[k] ?? 0) / n)));
+    if (room < 1) return `No caben más de ${BATCH}`;
+    if (can < 1) return 'Faltan materiales';
+    if (dry) return null;
+    spend(real, p, x as string, times(recipe.cost!, can));
+    // Si ya había acabado, lo nuevo empieza a contar ahora.
+    const start = job ? Math.max(job.at, now - job.n * recipe.secs!) : now;
+    change(real, ['j', x as string, { k: recipe.id as Item, n: (job?.n ?? 0) + can, at: start }]);
+    emit(real, 'cook', spot(x as string), can, at, p.id);
   } else if (kind === 'comer') {
     const food = isItem(x) ? FOOD[x] : undefined;
     if (!food || !p.bag[x as Item]) return 'No tienes nada que comer';

@@ -1,6 +1,6 @@
 // Objetos, piezas de construcción y recetas. Solo datos y cuentas, sin estado.
 export const ITEMS = {
-  madera: 'Madera', piedra: 'Piedra', fibra: 'Fibra', hierro: 'Hierro', cuero: 'Cuero',
+  madera: 'Madera', piedra: 'Piedra', fibra: 'Fibra', mineral: 'Mineral de hierro', hierro: 'Lingotes de hierro', cuero: 'Cuero',
   higo: 'Higos', carne: 'Carne cruda', pescado: 'Pescado', asado: 'Carne asada', lubina: 'Pescado a la brasa', guiso: 'Guiso', brocheta: 'Brocheta de Marte', vino: 'Vino dulce', garum: 'Garum',
 } as const;
 export type Item = keyof typeof ITEMS;
@@ -48,6 +48,7 @@ export const PIECES = {
   antorcha: { name: 'Antorcha', slot: 'mueble', hp: 30, cost: { madera: 1, fibra: 1 }, r: 0.16, note: 'Da luz.' },
   taller: { name: 'Taller', slot: 'mueble', hp: 120, cost: { madera: 10, piedra: 4 }, r: 0.8, use: 'Usar el taller', note: 'Para hacer y mejorar armas.' },
   hoguera: { name: 'Hoguera', slot: 'mueble', hp: 100, cost: { piedra: 5, madera: 3 }, r: 0.6, use: 'Cocinar', note: 'Para cocinar.' },
+  horno: { name: 'Horno', slot: 'mueble', hp: 160, cost: { piedra: 14, madera: 4 }, r: 0.75, use: 'Usar el horno', note: 'Funde el mineral en lingotes, con madera.' },
   cofre: { name: 'Cofre', slot: 'mueble', hp: 160, cost: { madera: 8 }, r: 0.55, use: 'Abrir el cofre', note: 'Lo guardado no se pierde al caer.' },
   cama: { name: 'Cama', slot: 'mueble', hp: 70, cost: { madera: 6, fibra: 6 }, r: 0.75, use: 'Usar la cama', note: 'Vuelves aquí al caer. De noche, duermes.' },
   sillar: { name: 'Muro de piedra', slot: 'borde', hp: 380, cost: { piedra: 7 }, note: 'Aguanta casi el triple que el de madera.' },
@@ -65,7 +66,7 @@ export const MAX_LEVEL = 3;
 export const POWER = [0, 1, 1.3, 1.65]; // daño según el nivel del arma
 
 /** Herramientas, en el orden de sus ranuras. No ocupan sitio en la bolsa y se usan solas. */
-export const TOOLS = [{ id: 'hacha', name: 'Hacha', use: 'Árboles y plantas' }, { id: 'pico', name: 'Pico', use: 'Piedra y hierro' }, { id: 'cana', name: 'Caña', use: 'Pescar en la orilla' }] as const;
+export const TOOLS = [{ id: 'hacha', name: 'Hacha', use: 'Árboles y plantas' }, { id: 'pico', name: 'Pico', use: 'Piedra y mineral' }, { id: 'cana', name: 'Caña', use: 'Pescar en la orilla' }] as const;
 export const ROD = 2;
 export const TOOL_SPEED = [0, 1, 1.45, 2.1];
 const TOOL_COSTS: (Bag | null)[][] = [
@@ -75,8 +76,8 @@ const TOOL_COSTS: (Bag | null)[][] = [
 ];
 
 type Hands = { tools: number[] };
-export type Station = 'taller' | 'hoguera' | 'mano';
-export type Recipe = { id: string; name: string; note: string; icon: string; cost: Bag | null };
+export type Station = 'taller' | 'hoguera' | 'horno' | 'mano';
+export type Recipe = { id: string; name: string; note: string; icon: string; cost: Bag | null; /** Segundos por unidad: se hace sola en su estación, por tandas. */ secs?: number };
 const ROMAN = ['', 'I', 'II', 'III'];
 
 function toolRecipe(p: Hands, i: number): Recipe {
@@ -89,12 +90,21 @@ function toolRecipe(p: Hands, i: number): Recipe {
 /** Recetas de una estación para un jugador (las de equipo están en `equipo.ts`); `mano`: sin estación, las primeras herramientas. Sin `cost`, ya está al máximo. */
 export function recipes(at: Station, p: Hands): Recipe[] {
   if (at === 'mano') return TOOLS.flatMap((_, i) => (p.tools[i] ? [] : [toolRecipe(p, i)]));
+  if (at === 'horno') return [{ id: 'hierro', name: ITEMS.hierro, note: 'Para armas, armaduras y herramientas', icon: 'hierro', cost: { mineral: 1, madera: 1 }, secs: 8 }];
   if (at === 'hoguera') return [
-    ...([['asado', { carne: 1 }], ['lubina', { pescado: 1 }], ['guiso', { carne: 2, higo: 2 }], ['brocheta', { carne: 2, madera: 1, fibra: 1 }], ['vino', { higo: 4 }], ['garum', { pescado: 2, fibra: 1 }]] as [Item, Bag][])
-      .map(([k, cost]) => ({ id: k, name: ITEMS[k], note: foodNote(k), icon: k, cost })),
+    ...([['asado', { carne: 1 }, 5], ['lubina', { pescado: 1 }, 5], ['guiso', { carne: 2, higo: 2 }, 12], ['brocheta', { carne: 2, madera: 1, fibra: 1 }, 8], ['vino', { higo: 4 }, 8], ['garum', { pescado: 2, fibra: 1 }, 10]] as [Item, Bag, number][])
+      .map(([k, cost, secs]) => ({ id: k, name: ITEMS[k], note: foodNote(k), icon: k, cost, secs })),
   ];
   return TOOLS.map((_, i) => toolRecipe(p, i));
 }
+// --- Lo que se hace solo: hoguera y horno ---
+export const BATCH = 20;
+/** Tanda en marcha: qué, cuántas sin recoger (hechas o no) y en qué segundo empezó la primera. */
+export type Job = { k: Item; n: number; at: number };
+export const timed = (at: Station) => recipes(at, { tools: [] }).filter((r) => r.secs);
+export const recipeOf = (at: Station, k: Item) => timed(at).find((r) => r.id === k)!;
+/** Cuántas están ya hechas. */
+export const readyOf = (j: Job, secs: number, time: number) => Math.max(0, Math.min(j.n, Math.floor((time - j.at) / secs)));
 /** Aplica una receta ya pagada. */
 export function finish(p: Hands & { bag: Bag }, id: string) {
   const t = TOOLS.findIndex((o) => o.id === id);

@@ -421,3 +421,33 @@ for k in range(6):  # higos
 for x, y in ((-0.22, -0.2), (0.24, 0.22), (0.24, -0.24)):  # vasos
     m.torno([(0.84, 0.03, 0.03), (0.845, 0.042, 0.042), (0.8, 0.04, 0.04), (0.755, 0.026, 0.026), (0.745, 0.034, 0.034)], barro, centro=(x, y), seg=18, anillos=12)
 m.objeto("mesa", ao=0.6, alcance=0.2, lejos=0)
+
+BARRO, BARRO2 = rgb("#b06a44"), rgb("#5e3523")
+m = Figura()  # horno de fundición: torre de barro sobre piedra, con la boca hacia +X
+for k in range(13):
+    a = k * TAU / 13
+    if abs(np.angle(np.exp(1j * a))) > 0.45:
+        canto(m, (0.62 * np.cos(a), 0.62 * np.sin(a), 0.09), (0.2, 0.17, 0.17), sem=300.0 + k, n=14, seg=20, musgo=0.1)
+
+
+def barro(t, a, P):
+    c = mezcla(lleno(BARRO2, P), lleno(BARRO, P), suave(-0.35, 0.35, ruido(P, 5, 3)))
+    c = mezcla(c, lleno(rgb("#231713"), P), 0.85 * suave(1.25, 1.75, P[..., 2] + 0.12 * ruido(P, 6, 2)))
+    return mezcla(c, lleno(rgb("#231713"), P), 0.8 * suave(0.62, 0.3, np.hypot(P[..., 1] / 1.0, P[..., 2] - 0.45)) * (P[..., 0] > 0.2))
+
+
+m.torno([(1.2, 0.05, 0.05), (1.3, 0.15, 0.15), (1.7, 0.19, 0.19), (1.76, 0.235, 0.235), (1.7, 0.28, 0.28), (1.5, 0.29, 0.29), (1.15, 0.38, 0.38), (0.75, 0.53, 0.53), (0.4, 0.6, 0.6), (0.0, 0.63, 0.63)], barro, seg=54, anillos=50, brillo=0.12)
+for z, r in ((1.42, 0.325), (0.98, 0.465)):  # aros de hierro
+    m.tubo([(r * np.cos(q), r * np.sin(q), z) for q in np.linspace(0, TAU, 40)], 0.022, HIERRO, seg=8, brillo=0.7)
+m.esfera((0.5, 0, 0.32), (0.17, 0.2, 0.27), rgb("#140b08"), n=16, m=22, brillo=0.05)
+for k in range(12):  # brasas
+    m.esfera((rng.uniform(0.56, 0.74), rng.uniform(-0.15, 0.15), 0.06 + rng.uniform(0, 0.05)), (0.05, 0.045, 0.04), mezcla(rgb("#241410")[None], rgb("#ff6a18")[None] * 2.4, [rng.random()])[0], n=8, m=10)
+for k in range(7):  # arco de la boca
+    q = np.pi * (k + 0.5) / 7
+    L = np.array([[1.0, 0, 0], [0, -np.sin(q), np.cos(q)], [0, np.cos(q), np.sin(q)]])
+    m.bloque((0.6, 0.29 * np.cos(q), 0.32 + 0.29 * np.sin(q)), (0.13, 0.06, 0.075), PIEDRA * rng.uniform(0.62, 0.85), forma=0.25, ejes=L, n=12, m=20)
+for s in (-1, 1):
+    m.bloque((0.6, 0.3 * s, 0.17), (0.14, 0.08, 0.16), PIEDRA * rng.uniform(0.62, 0.82), forma=0.22, n=12, m=22)
+for k, (y, z) in enumerate(((0.55, 0.05), (0.7, 0.05), (0.62, 0.14))):  # lingotes al lado
+    m.bloque((0.45, y, z), (0.15, 0.06, 0.042), mezcla(rgb("#8d929c")[None], rgb("#c9ced6")[None], [k / 2])[0], forma=0.22, brillo=0.95, n=12, m=22)
+m.objeto("horno", ao=0.75, alcance=0.35, lejos=0)

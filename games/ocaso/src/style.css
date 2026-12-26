@@ -184,6 +184,17 @@ button:focus-visible, input:focus-visible, button.pick { outline: 3px solid var(
 .row small { font-size: 15px; color: var(--tinta2); }
 .row.poor > img { filter: grayscale(.6) brightness(.8); }
 .items { display: flex; flex-wrap: wrap; gap: 9px; }
+.batch { display: flex; gap: 8px; }
+.batch .row { flex: 1; min-width: 0; }
+.batch > :last-child { width: 118px; flex: none; }
+.batch .poor { opacity: .6; }
+.job { display: flex; align-items: center; gap: 14px; min-height: 74px; padding: 8px 12px; }
+.job > img { width: 58px; border-radius: 4px; box-shadow: 0 0 0 2px var(--bronce); }
+.job > div { flex: 1; min-width: 0; }
+.job b, .job small { display: block; }
+.job small { font-size: 15px; color: var(--tinta2); }
+.job .bar.xp { height: 11px; margin: 6px 0 0; }
+.job > button { width: 118px; flex: none; }
 .row .items { flex-wrap: nowrap; }
 .item { width: 42px; height: 42px; }
 .item.short { box-shadow: 0 0 0 2px var(--teja), 0 0 0 3px #2a140a; }

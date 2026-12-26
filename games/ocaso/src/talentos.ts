@@ -55,9 +55,9 @@ export const TALENTS = T({
 
   manos: ['ceres', 0, 1, 'Manos hábiles', 'guantes_cuero', 'Recolectas un 40 % más rápido'],
   lenador: ['ceres', 1, 0, 'Leñador', 'hacha', 'Árboles y plantas dan 1 más de cada material'],
-  cantero: ['ceres', 1, 2, 'Cantero', 'pico', 'La piedra y el hierro dan 1 más de cada material'],
+  cantero: ['ceres', 1, 2, 'Cantero', 'pico', 'La piedra y el mineral dan 1 más de cada material'],
   raices: ['ceres', 2, 0, 'Raíces hondas', 'fibra', 'Lo que recolectas vuelve a crecer en la mitad de tiempo'],
-  veta: ['ceres', 2, 2, 'Ojo de minero', 'hierro', 'Una de cada cuatro rocas esconde 2 de hierro'],
+  veta: ['ceres', 2, 2, 'Ojo de minero', 'hierro', 'Una de cada cuatro rocas esconde 2 de mineral de hierro'],
   siega: ['ceres', 3, 0, 'Golpe maestro', 'madera', 'Al sacar un recurso cae también otro igual que esté a menos de 5 metros'],
   abundancia: ['ceres', 3, 1, 'Abundancia', 'higo', 'Uno de cada cuatro recursos da el doble'],
   zahori: ['ceres', 3, 2, 'Zahorí', 'rayo', 'Uno de cada veinte árboles, rocas o vetas esconde una gema'],
