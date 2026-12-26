@@ -1,13 +1,14 @@
 // Reglas del juego, sin three.js ni DOM. El anfitrión ejecuta `step`; los invitados solo `stepPlayer`, para predecirse.
 import { DAWN, DAY, DUSK, NIGHT, dayOf, hour, raidOn } from './noche.ts';
-import { ARMOR, FOOD, MAX_FOOD, POWER, TOOL_SPEED, GEM_LIST, finish, give, has, isGem, isItem, isPiece, move, pay, pieceInfo, recipes, type Bag, type Gem, type GemBag, type Item, type Piece, type Sockets } from './items.ts';
+import { ARMS, GEAR, MAX_GEAR, PACK, SLOTS, bare, dismantle, equip, fitsSlot, homeOf, isGear, make, total, unequip, upgradeCost, wield, type Gear, type Outfit, type Slot, type Stats } from './equipo.ts';
+import { FOOD, MAX_FOOD, POWER, TOOL_SPEED, GEM_LIST, finish, give, has, isGem, isItem, isPiece, move, pay, pieceInfo, recipes, type Bag, type Gem, type GemBag, type Item, type Piece } from './items.ts';
 import { CELL, Land, NODES, REACH, dist, fits, rand, seenAt, spot, type Build, type Change, type LandState, type NodeKind, type Vec } from './land.ts';
 
 export { rand, type Vec };
 /** Orden de un jugador para un paso. `a`: ángulo al que apunta, con dirección (sin a, cos a). `b`: botones.
  * `l`: parte del avance del golpe que se usa (0-1), para llegar al enemigo sin pasarse de largo. */
 export type Cmd = { n: number; x: number; z: number; a: number; b: number; w: number; l: number };
-export const ATTACK = 1, SPECIAL = 2, DODGE = 4, GATHER = 8;
+export const ATTACK = 1, SPECIAL = 2, DODGE = 4, GATHER = 8, GUARD = 16; // `GUARD`: el secundario, mientras se mantiene
 
 export const STEP = 1 / 60;
 export const MAX_PLAYERS = 4;
@@ -28,19 +29,20 @@ export type Move = {
   /** `free`: desde aquí se puede encadenar otro golpe o salir andando; `lunge`: metros de avance. */
   dur: number; hits: number[]; free: number; dmg: number; range: number; arc: number;
   lunge: number; push: number; heavy?: boolean; arrows?: number; walk: number;
+  /** El proyectil es un orbe que estalla con este radio; el golpe sacude el suelo. */
+  orb?: number; quake?: boolean;
 };
-export type Weapon = { name: string; combo: Move[]; special: Move; cost: number };
+/** `guard`: el secundario no golpea: cubre mientras se mantiene. */
+export type Weapon = { name: string; combo: Move[]; special: Move; cost: number; guard?: boolean };
 const TAU = Math.PI * 2;
+const sword: Move[] = [
+  { dur: 0.44, hits: [0.12], free: 0.25, dmg: 13, range: 2.3, arc: 2.2, lunge: 0.6, push: 2, walk: 0.3 },
+  { dur: 0.44, hits: [0.11], free: 0.25, dmg: 13, range: 2.3, arc: 2.2, lunge: 0.6, push: 2, walk: 0.3 },
+  { dur: 0.68, hits: [0.23], free: 0.46, dmg: 28, range: 2.6, arc: 2, lunge: 0.9, push: 6, heavy: true, walk: 0.1 },
+];
+const far = { range: 0, arc: 0, lunge: 0, arrows: 1 };
 export const WEAPONS: Weapon[] = [
-  {
-    name: 'Gladius', cost: 45,
-    combo: [
-      { dur: 0.44, hits: [0.12], free: 0.25, dmg: 13, range: 2.3, arc: 2.2, lunge: 0.6, push: 2, walk: 0.3 },
-      { dur: 0.44, hits: [0.11], free: 0.25, dmg: 13, range: 2.3, arc: 2.2, lunge: 0.6, push: 2, walk: 0.3 },
-      { dur: 0.68, hits: [0.23], free: 0.46, dmg: 28, range: 2.6, arc: 2, lunge: 0.9, push: 6, heavy: true, walk: 0.1 },
-    ],
-    special: { dur: 0.66, hits: [0.16, 0.38], free: 0.52, dmg: 22, range: 2.9, arc: TAU, lunge: 0, push: 5, heavy: true, walk: 0.5 },
-  },
+  { name: 'Espada y escudo', cost: 0, guard: true, combo: sword, special: sword[0] },
   {
     name: 'Lanza', cost: 45,
     combo: [
@@ -53,26 +55,56 @@ export const WEAPONS: Weapon[] = [
   {
     name: 'Arco', cost: 45,
     combo: [
-      { dur: 0.52, hits: [0.18], free: 0.34, dmg: 15, range: 0, arc: 0, lunge: 0, push: 2, arrows: 1, walk: 0.5 },
-      { dur: 0.52, hits: [0.18], free: 0.34, dmg: 15, range: 0, arc: 0, lunge: 0, push: 2, arrows: 1, walk: 0.5 },
-      { dur: 0.7, hits: [0.28], free: 0.5, dmg: 28, range: 0, arc: 0, lunge: 0, push: 5, arrows: 1, heavy: true, walk: 0.35 },
+      { ...far, dur: 0.52, hits: [0.18], free: 0.34, dmg: 15, push: 2, walk: 0.5 },
+      { ...far, dur: 0.52, hits: [0.18], free: 0.34, dmg: 15, push: 2, walk: 0.5 },
+      { ...far, dur: 0.7, hits: [0.28], free: 0.5, dmg: 28, push: 5, heavy: true, walk: 0.35 },
     ],
     special: { dur: 0.78, hits: [0.3], free: 0.56, dmg: 15, range: 0, arc: 0.8, lunge: 0, push: 4, arrows: 5, heavy: true, walk: 0.15 },
   },
+  {
+    name: 'Doble espada', cost: 45,
+    combo: [
+      { dur: 0.36, hits: [0.09], free: 0.19, dmg: 10, range: 2.1, arc: 2.1, lunge: 0.55, push: 1.4, walk: 0.4 },
+      { dur: 0.36, hits: [0.09], free: 0.19, dmg: 10, range: 2.1, arc: 2.1, lunge: 0.55, push: 1.4, walk: 0.4 },
+      { dur: 0.36, hits: [0.09], free: 0.2, dmg: 11, range: 2.1, arc: 2.1, lunge: 0.55, push: 1.4, walk: 0.4 },
+      { dur: 0.62, hits: [0.17, 0.25], free: 0.42, dmg: 13, range: 2.4, arc: 2.6, lunge: 0.9, push: 4, heavy: true, walk: 0.15 },
+    ],
+    special: { dur: 0.74, hits: [0.14, 0.28, 0.42], free: 0.58, dmg: 15, range: 2.7, arc: TAU, lunge: 0.9, push: 2.5, heavy: true, walk: 0.55 },
+  },
+  {
+    name: 'Espadón', cost: 50,
+    combo: [
+      { dur: 0.82, hits: [0.28], free: 0.52, dmg: 32, range: 3.1, arc: 2.7, lunge: 0.7, push: 5, heavy: true, walk: 0.15 },
+      { dur: 0.82, hits: [0.26], free: 0.52, dmg: 32, range: 3.1, arc: 2.7, lunge: 0.7, push: 5, heavy: true, walk: 0.15 },
+      { dur: 1, hits: [0.36], free: 0.7, dmg: 54, range: 3.4, arc: 1.7, lunge: 0.9, push: 8, heavy: true, walk: 0.05 },
+    ],
+    special: { dur: 1.02, hits: [0.42], free: 0.78, dmg: 52, range: 3.7, arc: TAU, lunge: 0.6, push: 8, heavy: true, quake: true, walk: 0 },
+  },
+  {
+    name: 'Bastón', cost: 50,
+    combo: [
+      { ...far, dur: 0.5, hits: [0.17], free: 0.33, dmg: 13, push: 1.5, orb: 0.9, walk: 0.45 },
+      { ...far, dur: 0.5, hits: [0.17], free: 0.33, dmg: 13, push: 1.5, orb: 0.9, walk: 0.45 },
+      { ...far, dur: 0.72, hits: [0.27], free: 0.5, dmg: 22, push: 4, orb: 1.8, heavy: true, walk: 0.3 },
+    ],
+    special: { ...far, dur: 0.95, hits: [0.42], free: 0.7, dmg: 44, push: 7, orb: 3.1, heavy: true, walk: 0.1 },
+  },
 ];
 
-export type PlayerAct = 'idle' | 'atk' | 'esp' | 'roll' | 'rec' | 'down';
+export type PlayerAct = 'idle' | 'atk' | 'esp' | 'cub' | 'roll' | 'rec' | 'down';
 export type Player = Vec & {
   id: number; name: string; a: number; hp: number; st: number; w: number;
   act: PlayerAct; t: number; combo: number; gap: number; inv: number;
   q: number; qt: number; dx: number; dz: number; mx: number; mz: number; vx: number; vz: number; go: number; kills: number;
-  bag: Bag; up: number[]; armor: number; food: { k: Item; t: number }[]; bed: string; calm: number;
+  bag: Bag; food: { k: Item; t: number }[]; bed: string; calm: number;
   /** Nivel del hacha y del pico; `node`: lo que está recolectando; `wait`: segundos hasta que vuelve la energía. */
   tools: number[]; node: number; wait: number;
-  /** Gemas sueltas y engarzadas. `zap` y `wave`: momento y paso del último rayo y de la última onda. */
-  gems: GemBag; set: Sockets; zap: number; wave: number;
+  /** Lo puesto, lo suelto y la mano (0 o 1) del arma en uso; `w` es el tipo de esa arma. */
+  eq: Outfit; pack: Gear[]; hand: number;
+  /** Gemas sueltas. `zap` y `wave`: momento y paso del último rayo y de la última onda. */
+  gems: GemBag; zap: number; wave: number;
 };
-const KEEP = ['x', 'z', 'hp', 'w', 'kills', 'bag', 'up', 'armor', 'food', 'bed', 'tools', 'gems', 'set'] as const;
+const KEEP = ['x', 'z', 'hp', 'w', 'kills', 'bag', 'eq', 'pack', 'hand', 'food', 'bed', 'tools', 'gems'] as const;
 /** Lo que se guarda de un jugador entre partidas. */
 export type SavedPlayer = Pick<Player, (typeof KEEP)[number]>;
 export type Kind = 'lobo' | 'satiro' | 'legionario';
@@ -87,18 +119,18 @@ export type Enemy = Vec & {
   /** Daño que le queda por arder, cuánto de cada vez y quién lo prendió; y segundos que sigue helado. */
   burn: number; sear: number; by: number; cold: number;
 };
-export type Shot = Vec & { id: number; a: number; v: number; own: number; dmg: number; push: number; heavy: boolean; life: number };
+export type Shot = Vec & { id: number; a: number; v: number; own: number; dmg: number; push: number; heavy: boolean; life: number; /** Radio en que estalla un orbe. */ orb?: number; set?: (Gem | null)[] };
 export type Ev = {
   id: number; tick: number;
   k: 'hit' | 'block' | 'die' | 'hurt' | 'down' | 'spawn' | 'alert' | 'chip' | 'fell' | 'got' | 'build' | 'unbuild' | 'craft' | 'eat' | 'loot' | 'bed' | 'clear'
-    | 'warn' | 'wave' | 'held' | 'dawn' | 'sleep' | 'crack' | 'break' | 'repair' | 'burn' | 'zap' | 'wave2' | 'socket';
+    | 'warn' | 'wave' | 'held' | 'dawn' | 'sleep' | 'crack' | 'break' | 'repair' | 'burn' | 'zap' | 'wave2' | 'socket' | 'guard' | 'parry' | 'open' | 'blast' | 'quake' | 'equip';
   x: number; z: number; n: number; who: string; by: number;
 };
 /** Asedio en marcha: centro de la base, de dónde vienen, oleada (0: aún no ha empezado) y segundos hasta la siguiente. */
 export type Raid = Vec & { a: number; wave: number; t: number; left: number };
 export const WAVES = 3;
 /** Botín en el suelo. Con `bag`, es el saco de quien cayó. */
-export type Drop = Vec & { id: number; k: Item | Gem | 'saco'; n: number; t: number; v: number; bag?: Bag; name?: string };
+export type Drop = Vec & { id: number; k: Item | Gem | 'saco' | 'pieza'; n: number; t: number; v: number; bag?: Bag; name?: string; gear?: Gear };
 export type World = {
   seed: number; rng: number; tick: number; time: number; nextId: number; nextEv: number;
   players: Player[]; enemies: Enemy[]; shots: Shot[]; events: Ev[]; drops: Drop[];
@@ -133,16 +165,26 @@ function change(w: World, c: Change) {
   w.changes.push(c);
 }
 
-export const maxHp = (p: Pick<Player, 'food'>) => p.food.reduce((n, f) => n + FOOD[f.k]!.hp, MAX_HP);
-export const maxSt = (p: Pick<Player, 'food'>) => p.food.reduce((n, f) => n + FOOD[f.k]!.st, MAX_ST);
+type Body = Pick<Player, 'food' | 'eq'>;
+// El equipo no se modifica nunca en su sitio: cada cambio crea un objeto nuevo, y por eso su suma se puede recordar.
+const sums = new WeakMap<Outfit, Stats>();
+export function statsFor(p: Pick<Player, 'eq'>): Stats {
+  let s = sums.get(p.eq);
+  if (!s) sums.set(p.eq, (s = total(p.eq)));
+  return s;
+}
+export const maxHp = (p: Body) => p.food.reduce((n, f) => n + FOOD[f.k]!.hp, MAX_HP + Math.round(statsFor(p).hp));
+export const maxSt = (p: Body) => p.food.reduce((n, f) => n + FOOD[f.k]!.st, MAX_ST + Math.round(statsFor(p).st));
+export const weaponOf = (p: Pick<Player, 'eq' | 'hand'>) => p.eq[ARMS[p.hand]]!;
 
 export function addPlayer(w: World, id: number, name: string, saved?: SavedPlayer): Player {
   const a = Math.PI * 0.75 + (id * TAU) / MAX_PLAYERS;
   const p: Player = {
     id, name, x: Math.sin(a) * 1.5, z: Math.cos(a) * 1.5, a: Math.PI / 4, hp: MAX_HP, st: MAX_ST, w: 0, act: 'idle', t: 0,
     combo: 0, gap: 0, inv: 2, q: 0, qt: 0, dx: 0, dz: 0, mx: 0, mz: 0, vx: 0, vz: 0, go: 0, kills: 0,
-    bag: {}, up: [1, 0, 0], armor: 0, food: [], bed: '', calm: 0, tools: [0, 0], node: -1, wait: 0, gems: {}, set: [[], [], []], zap: 0, wave: 0, ...structuredClone(saved),
+    bag: {}, eq: bare(), pack: [], hand: 0, food: [], bed: '', calm: 0, tools: [0, 0], node: -1, wait: 0, gems: {}, zap: 0, wave: 0, ...structuredClone(saved),
   };
+  wield(p, p.hand);
   if (p.hp <= 0) revive(w, p); // se fue estando caído
   w.players.push(p);
   return p;
@@ -188,23 +230,24 @@ export function stepPlayer(p: Player, cmd: Cmd, land: Land): Blow[] {
   const out: Blow[] = [];
   p.inv = Math.max(0, p.inv - STEP);
   if (p.act === 'down') return out;
-  if ((p.wait = Math.max(0, p.wait - STEP)) <= 0) p.st = Math.min(maxSt(p), p.st + REGEN * STEP);
+  if ((p.wait = Math.max(0, p.wait - STEP)) <= 0) p.st = Math.min(maxSt(p), p.st + REGEN * (1 + statsFor(p).regen) * (p.act === 'cub' ? 0.4 : 1) * STEP);
   p.gap = Math.max(0, p.gap - STEP);
 
   const len = Math.hypot(cmd.x, cmd.z);
   const k = len > 1 ? 1 / len : 1;
   const mx = cmd.x * k, mz = cmd.z * k;
 
-  const pressed = cmd.b & DODGE || cmd.b & SPECIAL || cmd.b & ATTACK;
+  const { guard } = WEAPONS[p.w];
+  const pressed = cmd.b & DODGE || (!guard && cmd.b & SPECIAL) || cmd.b & ATTACK;
   if (pressed) { p.q = pressed; p.qt = QUEUE; }
   else if ((p.qt -= STEP) <= 0) p.q = p.qt = 0;
 
   // Antes que los botones: con el ataque mantenido también se cambia de arma, entre golpe y golpe.
-  const free = p.act === 'idle' || p.act === 'rec' || ((p.act === 'atk' || p.act === 'esp') && p.t >= moveOf(p).free);
-  if (free && cmd.w !== p.w && p.up[cmd.w]) {
+  const free = p.act === 'idle' || p.act === 'rec' || p.act === 'cub' || ((p.act === 'atk' || p.act === 'esp') && p.t >= moveOf(p).free);
+  if (free && cmd.w !== p.hand && p.eq[ARMS[cmd.w]]) {
     p.act = 'idle';
     p.t = 0;
-    p.w = cmd.w;
+    wield(p, cmd.w);
     p.combo = p.gap = 0;
   }
   // La esquiva corta cualquier ataque: es lo que hace ágil el combate.
@@ -220,10 +263,15 @@ export function stepPlayer(p: Player, cmd: Cmd, land: Land): Blow[] {
     p.st -= WEAPONS[p.w].cost;
     p.wait = WAIT;
   } else if (free && p.q & (ATTACK | SPECIAL)) {
-    p.combo = p.act === 'atk' || p.gap > 0 ? (p.combo + 1) % 3 : 0;
+    p.combo = p.act === 'atk' || p.gap > 0 ? (p.combo + 1) % WEAPONS[p.w].combo.length : 0;
     begin(p, 'atk', cmd);
   }
 
+  // Cubrirse: mientras se mantenga el secundario, siempre que no esté haciendo otra cosa.
+  if (p.act === 'cub' ? !(cmd.b & GUARD) || !WEAPONS[p.w].guard : p.act === 'idle' && WEAPONS[p.w].guard && cmd.b & GUARD && p.st > 1) {
+    p.act = p.act === 'cub' ? 'idle' : 'cub';
+    p.t = 0;
+  }
   // Recolectar: hay que estarse quieto y mantener el botón. Moverse, golpear o rodar lo corta.
   if (p.act === 'idle' || p.act === 'rec') {
     // -2: acaba de sacar algo. Hay que soltar el botón antes de ir a por lo siguiente.
@@ -232,7 +280,7 @@ export function stepPlayer(p: Player, cmd: Cmd, land: Land): Blow[] {
   } else p.node = -1;
 
   // La velocidad propia persigue a la pedida: da peso sin perder respuesta.
-  const pace = SPEED * (p.act === 'atk' || p.act === 'esp' ? moveOf(p).walk : 1);
+  const run = SPEED * (1 + statsFor(p).speed), pace = run * (p.act === 'atk' || p.act === 'esp' ? moveOf(p).walk : p.act === 'cub' ? 0.45 : 1);
   p.mx += (mx * pace - p.mx) * GRIP;
   p.mz += (mz * pace - p.mz) * GRIP;
   let vx = p.mx, vz = p.mz;
@@ -243,8 +291,8 @@ export function stepPlayer(p: Player, cmd: Cmd, land: Land): Blow[] {
     if (p.t >= ROLL.dur) { // sale corriendo, sin frenazo
       p.act = 'idle';
       p.t = 0;
-      p.mx = mx * SPEED;
-      p.mz = mz * SPEED;
+      p.mx = mx * run;
+      p.mz = mz * run;
     }
   } else if (p.act === 'atk' || p.act === 'esp') {
     const m = moveOf(p);
@@ -271,6 +319,9 @@ export function stepPlayer(p: Player, cmd: Cmd, land: Land): Blow[] {
       p.node = -2;
       p.t = 0;
     } else if ((before + SWING * (1 - SWING_HIT)) % SWING > (p.t + SWING * (1 - SWING_HIT)) % SWING) out.push({ node: p.node, done: false });
+  } else if (p.act === 'cub') {
+    p.t += STEP;
+    p.a += angleDiff(cmd.a, p.a) * 0.35;
   } else if (len > 0.1) {
     p.a += angleDiff(Math.atan2(mx, mz), p.a) * 0.3;
   }
@@ -282,9 +333,35 @@ export function stepPlayer(p: Player, cmd: Cmd, land: Land): Blow[] {
   return out;
 }
 
-export function hurtPlayer(w: World, p: Player, dmg: number, a: number) {
+/** Segundos desde que se levanta el escudo en los que el golpe se devuelve. */
+export const PARRY = 0.2;
+/** Hiere a un jugador. Devuelve true si el golpe ha llegado, aunque lo pare el escudo. */
+export function hurtPlayer(w: World, p: Player, dmg: number, a: number, by?: Enemy) {
   if (p.act === 'down' || p.inv > 0 || (p.act === 'roll' && p.t < ROLL.safe)) return false;
-  dmg = Math.max(1, Math.round(dmg * ARMOR[p.armor]));
+  if (p.act === 'cub' && Math.abs(angleDiff(a + Math.PI, p.a)) < 1.25) {
+    if (p.t < PARRY) {
+      p.st = Math.min(maxSt(p), p.st + 15);
+      p.inv = 0.25;
+      if (by) Object.assign(by, { act: 'stun', t: -0.9 });
+      emit(w, 'parry', p, 0, String(p.id), p.id);
+      return true;
+    }
+    if (p.st >= dmg * 0.9) {
+      p.st -= dmg * 0.9;
+      p.wait = 0.5;
+      p.inv = 0.12;
+      p.vx = Math.sin(a) * 2;
+      p.vz = Math.cos(a) * 2;
+      emit(w, 'guard', p, 0, String(p.id), p.id);
+      return true;
+    }
+    p.st = 0; // sin energía, el golpe abre la guardia
+    p.wait = 1.4;
+    p.act = 'idle';
+    dmg *= 0.6;
+    emit(w, 'open', p, 0, String(p.id), p.id);
+  }
+  dmg = Math.max(1, Math.round(dmg * (1 - Math.min(0.7, statsFor(p).armor))));
   p.hp = Math.max(0, p.hp - dmg);
   p.inv = 0.45;
   p.calm = 0;
@@ -361,19 +438,26 @@ function slain(w: World, e: Enemy, a: number, p?: Player) {
   emit(w, 'die', e, a, e.k, p?.id);
   if (p) p.kills++;
   for (const [k, n] of LOOT[e.k]) drop(w, e, k, n);
-  if (rand(w) < GEM_LUCK[e.k]) drop(w, e, pickGem(w), 1);
+  if (rand(w) < GEM_LUCK[e.k] * (1 + (p ? statsFor(p).luck : 0))) drop(w, e, pickGem(w), 1);
+  if (e.k === 'legionario' && rand(w) < 0.1) dropGear(w, e, 'hierro', 1);
 }
 const GEM_LUCK: Record<Kind, number> = { lobo: 0.02, satiro: 0.04, legionario: 0.07 };
 /** Una gema al azar, entre las que menos tiene el grupo: así no salen siempre las mismas. */
 function pickGem(w: World): Gem {
-  const count = (g: Gem) => w.players.reduce((n, p) => n + (p.gems[g] ?? 0) + p.set.flat().filter((o) => o === g).length, 0) + w.drops.filter((d) => d.k === g).length;
+  const count = (g: Gem) => w.players.reduce((n, p) => n + (p.gems[g] ?? 0) + [...Object.values(p.eq), ...p.pack].filter((o) => o?.g?.includes(g)).length, 0) + w.drops.filter((d) => d.k === g).length;
   const least = Math.min(...GEM_LIST.map(count)), few = GEM_LIST.filter((g) => count(g) === least);
   return few[Math.floor(rand(w) * few.length)];
 }
 
+/** Suelta una pieza de armadura o una joya al azar. Con `family`, de esa familia. */
+function dropGear(w: World, at: Vec, family: string | null, n: number) {
+  const all = Object.keys(GEAR).filter((k) => GEAR[k].slot !== 'arma' && (!family || GEAR[k].family === family)), k = all[Math.floor(rand(w) * all.length)];
+  Object.assign(drop(w, at, 'pieza', 1), { gear: make(k, n), name: k });
+}
+
 /** Golpe de un arma, con lo que añaden sus gemas. */
-function blow(w: World, p: Player, e: Enemy, hit: { dmg: number; push: number; heavy?: boolean }, a: number, weapon: number) {
-  const set = p.set[weapon], graze = (o: Enemy, k: number, push = 0.5) => hurtEnemy(w, o, { dmg: Math.max(1, Math.round(hit.dmg * k)), push }, o === e ? a : angleTo(e, o), p);
+function blow(w: World, p: Player, e: Enemy, hit: { dmg: number; push: number; heavy?: boolean }, a: number, set: (Gem | null)[]) {
+  const graze = (o: Enemy, k: number, push = 0.5) => hurtEnemy(w, o, { dmg: Math.max(1, Math.round(hit.dmg * k)), push }, o === e ? a : angleTo(e, o), p);
   let dealt = hurtEnemy(w, e, hit, a, p);
   if (!set.length) return;
   if (set.includes('doble') && e.hp > 0 && rand(w) < 0.25) dealt += graze(e, 0.7);
@@ -397,13 +481,14 @@ function blow(w: World, p: Player, e: Enemy, hit: { dmg: number; push: number; h
 }
 
 function strike(w: World, p: Player, move: Move) {
-  const m = { ...move, dmg: Math.round(move.dmg * POWER[p.up[p.w]]) };
+  const arm = weaponOf(p), m = { ...move, dmg: Math.round(move.dmg * POWER[arm.n] * (1 + statsFor(p).dmg)) };
+  if (m.quake) emit(w, 'quake', p, m.range, '', p.id);
   if (m.arrows) {
     for (let i = 0; i < m.arrows; i++) {
       const a = p.a + (m.arrows > 1 ? (i / (m.arrows - 1) - 0.5) * m.arc : 0);
       w.shots.push({
-        id: w.nextId++, x: p.x + Math.sin(a) * 0.7, z: p.z + Math.cos(a) * 0.7, a, v: 24,
-        own: p.id, dmg: m.dmg, push: m.push, heavy: Boolean(m.heavy), life: 0.8,
+        id: w.nextId++, x: p.x + Math.sin(a) * 0.7, z: p.z + Math.cos(a) * 0.7, a, v: m.orb ? 15 : 24,
+        own: p.id, dmg: m.dmg, push: m.push, heavy: Boolean(m.heavy), life: m.orb ? 0.85 : 0.8, orb: m.orb, set: arm.g,
       });
     }
     return;
@@ -413,8 +498,15 @@ function strike(w: World, p: Player, move: Move) {
     if (e.hp <= 0 || d > m.range + r || w.land.walled(p, e)) continue;
     const slack = Math.asin(Math.min(1, r / Math.max(d, r)));
     if (Math.abs(angleDiff(angleTo(p, e), p.a)) > m.arc / 2 + slack) continue;
-    blow(w, p, e, m, d > 0.01 ? angleTo(p, e) : p.a, p.w);
+    blow(w, p, e, m, d > 0.01 ? angleTo(p, e) : p.a, arm.g!);
   }
+}
+
+/** Un orbe estalla: hiere a todo lo que pille cerca. */
+function burst(w: World, s: Shot) {
+  const p = w.players.find((o) => o.id === s.own);
+  emit(w, 'blast', s, s.orb, '', s.own);
+  if (p) for (const e of w.enemies) if (e.hp > 0 && dist(e, s) < s.orb! + KINDS[e.k].r && !w.land.walled(s, e)) blow(w, p, e, s, dist(e, s) > 0.5 ? angleTo(s, e) : s.a, s.set ?? []);
 }
 
 function setAct(e: Enemy, act: EnemyAct) {
@@ -475,7 +567,7 @@ function stepEnemy(w: World, e: Enemy) {
     if (K.range && !e.hit) {
       for (const p of w.players) {
         if (dist(p, e) > K.range + PLAYER_R || Math.abs(angleDiff(angleTo(e, p), e.a)) > K.arc / 2 + 0.2 || w.land.walled(e, p)) continue;
-        if (hurtPlayer(w, p, K.dmg, angleTo(e, p))) e.hit = true;
+        if (hurtPlayer(w, p, K.dmg, angleTo(e, p), e)) e.hit = true;
       }
     }
     if (e.t >= K.atk) setAct(e, 'rest');
@@ -695,7 +787,8 @@ function revive(w: World, p: Player) {
 export type Act =
   | ['poner', Piece, string, number] | ['quitar', string] | ['hacer', string, string] | ['comer', Item]
   | ['meter' | 'sacar', string, Item] | ['usar', string] | ['reparar', string]
-  | ['gema', number, number, Gem | '']; // arma, hueco y gema; vacía, la quita
+  | ['gema', number, number, Gem | ''] // mano, hueco y gema; vacía, la quita
+  | ['equipar', number, Slot] | ['guardar', Slot] | ['deshacer', number] | ['mejorar', string, Slot | number]; // número: lugar entre lo suelto
 
 /** Pieza dañada a mano, y lo que cuesta dejarla como nueva: parte de su material principal. */
 export function damaged(land: Land, p: Vec): { key: string; cost: Bag } | null {
@@ -758,6 +851,17 @@ export function act(w: Pick<World, 'land'> & Partial<World>, p: Player, a: Act, 
   } else if (kind === 'hacer') {
     const at = x === 'mano' ? x : typeof x === 'string' ? land.builds.get(x)?.piece : undefined;
     if ((at !== 'taller' && at !== 'hoguera' && at !== 'mano') || (at !== 'mano' && !isNear(x as string, p))) return 'Acércate más';
+    if (at === 'taller' && isGear(y)) {
+      if (!has(p.bag, GEAR[y].cost)) return 'Faltan materiales';
+      const slot = homeOf(p, y), wear = !p.eq[slot];
+      if (!wear && p.pack.length >= PACK) return 'No te cabe más equipo: deshaz algo';
+      if (dry) return null;
+      pay(p.bag, GEAR[y].cost);
+      p.pack = [...p.pack, make(y)];
+      if (wear) equip(p, p.pack.length - 1, slot);
+      emit(real, 'craft', p, 0, y, p.id);
+      return null;
+    }
     const recipe = recipes(at, p).find((o) => o.id === y);
     if (!recipe?.cost) return 'Ya está al máximo';
     if (!has(p.bag, recipe.cost)) return 'Faltan materiales';
@@ -796,6 +900,7 @@ export function act(w: Pick<World, 'land'> & Partial<World>, p: Player, a: Act, 
       change(real, ['l', i]);
       for (const [k, n] of [['hierro', 4 + site.ring * 3], ['cuero', 2 + site.ring], ['asado', 1]] as [Item, number][]) for (let left = n; left > 0; left -= 3) drop(real, site.arca, k, Math.min(3, left));
       for (let i = real.players.length * site.ring; i > 0; i--) drop(real, site.arca, pickGem(real), 1);
+      for (const _ of real.players) dropGear(real, site.arca, null, site.ring);
       emit(real, 'loot', site.arca, i, site.name, p.id);
     } else {
       if (land.builds.get(x)?.piece !== 'cama' || !isNear(x, p)) return 'Acércate más';
@@ -810,18 +915,54 @@ export function act(w: Pick<World, 'land'> & Partial<World>, p: Player, a: Act, 
       }
     }
   } else if (kind === 'gema') {
-    const set = typeof x === 'number' ? p.set[x] : undefined;
-    if (!set || !Number.isInteger(y) || (y as number) < 0) return 'Ahora no';
-    if ((y as number) >= p.up[x as number]) return 'Mejora el arma para abrir ese hueco';
+    const slot = ARMS[x as 0 | 1], gun = slot && p.eq[slot], set = gun ? [...gun.g!] : null;
+    if (!set || !gun || !Number.isInteger(y) || (y as number) < 0) return 'Ahora no';
+    if ((y as number) >= gun.n) return 'Mejora el arma para abrir ese hueco';
     if (z !== '' && (!isGem(z) || !p.gems[z])) return 'No tienes esa gema';
     if (z !== '' && set.includes(z as Gem)) return 'Esa arma ya lleva una igual';
     if (dry) return null;
     const old = set[y as number];
     if (old) p.gems[old] = (p.gems[old] ?? 0) + 1;
-    while (set.length < p.up[x as number]) set.push(null);
+    while (set.length < gun.n) set.push(null);
     set[y as number] = z === '' ? null : z as Gem;
+    p.eq = { ...p.eq, [slot]: { ...gun, g: set } };
     if (z !== '' && !--p.gems[z as Gem]!) delete p.gems[z as Gem];
     emit(real, 'socket', p, 0, z as string, p.id);
+  } else if (kind === 'equipar') {
+    const g = p.pack[x as number];
+    if (!g || !(SLOTS as readonly unknown[]).includes(y) || !fitsSlot(g.k, y as Slot)) return 'Ahí no va';
+    if (p.act !== 'idle') return 'Ahora no';
+    if (dry) return null;
+    equip(p, x as number, y as Slot);
+    p.hp = Math.min(p.hp, maxHp(p));
+    emit(real, 'equip', p, 0, g.k, p.id);
+  } else if (kind === 'guardar') {
+    if (!(SLOTS as readonly unknown[]).includes(x) || !p.eq[x as Slot]) return 'Ahí no hay nada';
+    if (p.act !== 'idle') return 'Ahora no';
+    if (x === 'arma1' ? !p.eq.arma2 : x === 'arma2' && !p.eq.arma1) return 'Necesitas llevar al menos un arma';
+    if (p.pack.length >= PACK) return 'No te cabe más equipo: deshaz algo';
+    if (dry) return null;
+    unequip(p, x as Slot);
+    p.hp = Math.min(p.hp, maxHp(p));
+    emit(real, 'equip', p, 0, '', p.id);
+  } else if (kind === 'deshacer') {
+    const g = p.pack[x as number];
+    if (!g) return 'Ahora no';
+    if (dry) return null;
+    for (const k of g.g ?? []) if (k) p.gems[k] = (p.gems[k] ?? 0) + 1; // las gemas no se pierden
+    dismantle(p, x as number);
+    emit(real, 'unbuild', p, 0, '', p.id);
+  } else if (kind === 'mejorar') {
+    if (typeof x !== 'string' || land.builds.get(x)?.piece !== 'taller' || !isNear(x, p)) return 'Acércate más';
+    const g = typeof y === 'number' ? p.pack[y] : (SLOTS as readonly unknown[]).includes(y) ? p.eq[y as Slot] : null, cost = g && upgradeCost(g);
+    if (!g || g.n >= MAX_GEAR || !cost) return 'Ya está al máximo';
+    if (!has(p.bag, cost)) return 'Faltan materiales';
+    if (dry) return null;
+    pay(p.bag, cost);
+    const better = { ...g, n: g.n + 1 };
+    if (typeof y === 'number') p.pack = p.pack.map((o, i) => (i === y ? better : o));
+    else p.eq = { ...p.eq, [y as Slot]: better };
+    emit(real, 'craft', p, 0, g.k, p.id);
   } else if (kind === 'reparar') {
     const b = typeof x === 'string' ? land.builds.get(x) : undefined;
     if (b?.hp === undefined || !isNear(x as string, p)) return 'Acércate más';
@@ -842,7 +983,7 @@ function stepDrops(w: World) {
     d.t += STEP;
     if (d.t < 0.5) continue; // un momento para verlo caer
     let who: Player | null = null;
-    for (const p of w.players) if (p.act !== 'down' && dist(p, d) < (who ? dist(who, d) : 2.8)) who = p;
+    for (const p of w.players) if (p.act !== 'down' && (d.k !== 'pieza' || p.pack.length < PACK) && dist(p, d) < (who ? dist(who, d) : 2.8)) who = p;
     if (!who) { d.v = 0; continue; }
     const gap = dist(who, d);
     d.v = Math.min(16, d.v + 40 * STEP);
@@ -854,9 +995,10 @@ function stepDrops(w: World) {
     }
     d.n = -d.n; // recogido
     if (d.bag) move(d.bag, who.bag);
+    else if (d.k === 'pieza') who.pack = [...who.pack, d.gear!];
     else if (isGem(d.k)) who.gems[d.k] = (who.gems[d.k] ?? 0) - d.n;
     else give(who.bag, d.k as Item, -d.n);
-    emit(w, 'got', who, -d.n, d.k, who.id);
+    emit(w, 'got', who, -d.n, d.gear?.k ?? d.k, who.id);
   }
   w.drops = w.drops.filter((d) => d.n > 0 && (d.k === 'saco' || d.t < 300));
 }
@@ -895,14 +1037,15 @@ export function step(w: World, cmds: Map<number, Cmd[]>) {
       const hit = s.own < 0 && s.heavy && w.land.near(s.x, s.z).find((o) => o.build && w.land.gap(o.build, s) < 0.3);
       if (hit) batter(w, hit.build!, s.dmg);
     }
-    if (s.life <= 0) continue;
+    if (s.life <= 0) { if (s.orb) burst(w, s); continue; }
     if (s.own < 0) {
       for (const p of w.players) if (s.life > 0 && dist(p, s) < PLAYER_R + 0.2 && hurtPlayer(w, p, s.dmg, s.a)) s.life = 0;
     } else {
       const e = w.enemies.find((o) => o.hp > 0 && dist(o, s) < KINDS[o.k].r + 0.3);
       if (e) {
         const p = w.players.find((o) => o.id === s.own);
-        if (p) blow(w, p, e, s, s.a, 2); else hurtEnemy(w, e, s, s.a);
+        if (s.orb) burst(w, s);
+        else if (p) blow(w, p, e, s, s.a, s.set ?? []);
         s.life = 0;
       }
     }

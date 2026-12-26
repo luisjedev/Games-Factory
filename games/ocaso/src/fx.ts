@@ -4,7 +4,7 @@ import { limp, type Actor } from './actors.ts';
 import type { Stage } from './scene.ts';
 import { moveOf, type Player } from './sim.ts';
 
-const SPARKS = 500, PUFFS = 170;
+const SPARKS = 500, PUFFS = 220;
 const TAU = Math.PI * 2;
 
 const TRAIL = {
@@ -187,6 +187,16 @@ export function createFx(stage: Stage, labels: HTMLElement) {
       for (let i = 0; i < 14; i++) { const a = (i / 14) * TAU; burst(x + Math.sin(a), 0.4, z + Math.cos(a), 1, tint, 8, 1, 2.5, a); }
       dustAt(x, z, 8, 1.6);
     },
+    /** Estallido de un orbe, del tamaño de lo que alcanza. */
+    blast(x: number, z: number, r: number) {
+      sprite(x, 1.05, z, { star: true, tint: '#f1e6ff', glow: 2, from: 0.6 * r, to: 1.5 * r, dur: 0.14, alpha: 1 });
+      sprite(x, 0.9, z, { tint: '#a06cff', glow: 1.2, from: 1.1 * r, to: 2.2 * r, dur: 0.3, alpha: 0.7 });
+      burst(x, 1, z, 8 + Math.round(r * 6), '#c9a2ff', 3 + r * 2.4, 0.9, 3);
+    },
+    /** Rastro de un orbe en vuelo. */
+    trace(x: number, z: number, r: number) {
+      sprite(x + (Math.random() - 0.5) * 0.2, 1.15 + (Math.random() - 0.5) * 0.2, z + (Math.random() - 0.5) * 0.2, { tint: '#9a66ff', glow: 1.3, from: 0.26 + r * 0.16, to: 0.05, dur: 0.28, alpha: 0.7 });
+    },
     /** Lo que se ve de un enemigo que arde o está helado. */
     ail(x: number, z: number, burning: boolean, cold: boolean) {
       const dx = (Math.random() - 0.5) * 0.7, dz = (Math.random() - 0.5) * 0.7;
@@ -197,9 +207,10 @@ export function createFx(stage: Stage, labels: HTMLElement) {
     swing(p: Player, parent: THREE.Object3D, tint: string) {
       const m = moveOf(p);
       if (m.arrows) return;
-      const spin = m.arc > 6, chop = p.act === 'atk' && p.w === 0 && p.combo === 2; // el tajo final va de arriba abajo
+      const last = p.combo === 2 && (p.w === 0 || p.w === 4); // el tajo final va de arriba abajo
+      const spin = m.arc > 6 && !m.quake, chop = m.quake || (p.act === 'atk' && last);
       const trail = new THREE.Mesh(ring(m.range, chop ? 2.1 : m.arc), trailMaterial()), u = trail.material.uniforms;
-      u.uDir.value = p.act === 'atk' && p.w === 0 && p.combo === 1 ? -1 : 1;
+      u.uDir.value = p.act === 'atk' && p.w !== 1 && p.combo === 1 ? -1 : 1;
       u.uTurns.value = spin ? 2 : 1;
       u.uColor.value.set(tint);
       trail.position.y = 1.02;

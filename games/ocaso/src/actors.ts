@@ -2,8 +2,10 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { clone } from 'three/addons/utils/SkeletonUtils.js';
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+import { SLOTS, type Outfit } from './equipo.ts';
 import { lifeMaterial, type LifeUniforms } from './material.ts';
-import { ATTACKS, ENEMY, FALLEN, FLINCH, GATHERING, IDLE, TUCK } from './poses.ts';
+import { ATTACKS, ENEMY, FALLEN, FLINCH, GATHERING, GUARD, IDLE, TUCK } from './poses.ts';
 import { Rig, add, applyPose, at, grip, mixPose, sample, set, type Grip, type Pose } from './rig.ts';
 import { KINDS, ROLL, SWING, angleDiff, moveOf, type Enemy, type Kind, type Player } from './sim.ts';
 
@@ -74,6 +76,8 @@ export type Actor = {
   held: { right?: THREE.Object3D; left?: THREE.Object3D }; weapon: number; ghost?: THREE.Material;
   arrow?: THREE.Object3D; string?: THREE.Line;
   warn?: THREE.Mesh<THREE.BufferGeometry, THREE.ShaderMaterial>;
+  /** Lo que lleva puesto, para saber si ha cambiado. */
+  worn?: Outfit;
   phase: number; flash: number; flinch: number; hold: number; lag: number;
   x: number; z: number; vx: number; vz: number; speed: number; yaw: number; swung: string;
   cape: { a: number; v: number }[]; sway: number;
@@ -82,8 +86,9 @@ export type Actor = {
 function shell(model: string, tint: string, ghost?: THREE.Material): Actor {
   const root = new THREE.Group(), mat = lifeMaterial(tint);
   const scene = clone(scenes.get(model)!);
-  const skins: THREE.SkinnedMesh[] = [];
-  scene.traverse((o) => { if (o instanceof THREE.SkinnedMesh) skins.push(o); });
+  const skins: THREE.SkinnedMesh[] = [], extra: THREE.SkinnedMesh[] = [];
+  scene.traverse((o) => { if (o instanceof THREE.SkinnedMesh) (model === 'heroe' && o.name !== 'heroe' ? extra : skins).push(o); });
+  for (const o of extra) o.removeFromParent();
   for (const s of skins) {
     s.material = mat;
     s.castShadow = true;
@@ -120,17 +125,37 @@ function item(name: string, a: Actor, ghost = a.ghost) {
   return m;
 }
 
-const WEAPON_MODELS = ['gladius', 'lanza', 'arco', 'hacha', 'pico', '']; // y las herramientas; la última, manos libres
+/** Une al cuerpo las piezas que lleva: así todo él es una sola malla. */
+const dressed = new Map<string, THREE.BufferGeometry>();
+export function bodyOf(eq: Outfit): THREE.BufferGeometry {
+  const on = SLOTS.filter((s) => s !== 'arma1' && s !== 'arma2' && eq[s]).map((s) => { const { k } = eq[s]!; return k.includes('_') ? k : `${s}_${k}`; }), key = on.join();
+  let g = dressed.get(key);
+  // shortcut: guarda cada conjunto que se ha visto sin soltarlo nunca; en una sesión son decenas, a ~1 MB cada uno.
+  if (!g) dressed.set(key, (g = mergeGeometries(['heroe', ...(eq.casco ? [] : ['pelo']), ...on].map(geometry))));
+  return g;
+}
+export function dress(a: Actor, eq: Outfit) {
+  if (a.worn === eq) return;
+  a.worn = eq;
+  const g = bodyOf(eq);
+  a.root.traverse((o) => { if (o instanceof THREE.SkinnedMesh) o.geometry = g; });
+}
+
+// Mano derecha e izquierda de cada tipo de arma, y las herramientas; la última, manos libres.
+const TOOL = 10, WEAPON_MODELS: Record<number, [right: string, left?: string]> = {
+  0: ['gladius', 'scutum'], 1: ['lanza'], 2: ['', 'arco'], 3: ['gladius', 'gladius'], 4: ['espadon'], 5: ['baston'], [TOOL]: ['hacha'], [TOOL + 1]: ['pico'], [TOOL + 2]: [''],
+};
 function arm(a: Actor, w: number) {
   for (const o of [a.held.right, a.held.left, a.arrow, a.string]) o?.removeFromParent();
   a.string?.geometry.dispose();
   a.held = {};
   a.arrow = a.string = undefined;
   a.weapon = w;
-  if (!WEAPON_MODELS[w]) return;
-  const m = item(WEAPON_MODELS[w], a);
-  if (w !== 2) { a.held.right = m; return; }
-  a.held.left = m;
+  a.rig.reach = w === 4 ? -0.2 : 0.42;
+  const [right, left] = WEAPON_MODELS[w];
+  if (right) a.held.right = item(right, a);
+  if (left) a.held.left = item(left, a);
+  if (w !== 2) return;
   a.arrow = item('flecha', a);
   a.string = new THREE.Line(new THREE.BufferGeometry().setAttribute('position', new THREE.BufferAttribute(new Float32Array(9), 3)), stringMat);
   a.string.frustumCulled = false;
@@ -157,6 +182,22 @@ export function createEnemy(k: Kind): Actor {
   a.root.add(a.warn);
   if (k === 'legionario') { a.root.scale.setScalar(1.12); a.warn.scale.setScalar(1 / 1.12); } // más corpulento, con la marca a su tamaño real
   return a;
+}
+
+/** Geometría del icono de una pieza de equipo. De guantes y hombreras basta una: en cruz, las dos saldrían diminutas. */
+export function gearShape(k: string, slot: string): THREE.BufferGeometry {
+  const turned = (name: string, y: number, z: number, x = 0) => geometry(name).clone().rotateY(y).translate(x, 0, z);
+  if (k === 'espada') return mergeGeometries([turned('gladius', 0.5, 0.1), geometry('scutum').clone().rotateY(-0.7).scale(0.85, 0.85, 0.85).translate(0.35, -0.1, -0.35)]);
+  if (k === 'dobles') return mergeGeometries([turned('gladius', 0.75, 0.3), turned('gladius', -0.75, -0.3).translate(0, 0.08, 0)]);
+  if (slot === 'arma') return geometry(k);
+  const g = geometry(k.includes('_') ? k : `${slot}_${k}`);
+  if (!/^(guantes|hombreras_[ch])/.test(k)) return g;
+  const one = g.clone(), at = g.attributes.position, all = g.index!, keep: number[] = [];
+  for (let i = 0; i < all.count; i += 3) if (at.getZ(all.getX(i)) > 0) keep.push(all.getX(i), all.getX(i + 1), all.getX(i + 2));
+  one.setIndex(keep);
+  const out = one.toNonIndexed(); // sin los vértices del otro lado, que agrandarían su caja
+  one.dispose();
+  return out;
 }
 
 /** Mueve la raíz y mide la velocidad en los ejes del propio cuerpo. */
@@ -247,7 +288,8 @@ function settle(a: Actor, rate: number, dt: number) {
 const tip = new THREE.Vector3();
 /** Devuelve true en el instante en que arranca un golpe, para lanzar su estela y su sonido. `tool`: con qué recolecta (2: a mano). */
 export function posePlayer(a: Actor, p: Player, dt: number, tool = 2): boolean {
-  const w = p.act === 'rec' ? 3 + tool : p.w;
+  dress(a, p.eq);
+  const w = p.act === 'rec' ? TOOL + tool : p.w;
   if (a.weapon !== w) arm(a, w);
   const attacking = p.act === 'atk' || p.act === 'esp';
   track(a, p.x, p.z, p.a, attacking ? 38 : p.act === 'roll' ? 60 : 17, dt);
@@ -278,11 +320,16 @@ export function posePlayer(a: Actor, p: Player, dt: number, tool = 2): boolean {
       const m = moveOf(p), t = Math.max(0, p.t - a.lag);
       sample(a.goal, p.act === 'esp' ? ATTACKS[p.w].special : ATTACKS[p.w].combo[p.combo], t);
       if (p.act === 'esp' && p.w === 1 && t < m.free) stride(a, a.goal, dt, 1, 0);
-      if (p.act === 'esp' && p.w === 0) a.root.children[0].rotation.y = Math.min(1, Math.max(0, (t - 0.05) / 0.45)) * Math.PI * 4;
+      if (p.act === 'esp' && p.w === 3) a.root.children[0].rotation.y = Math.min(1, Math.max(0, (t - 0.05) / 0.45)) * Math.PI * 4;
       rate = 48;
       const key = `${p.act}${p.combo}`;
       if (p.t >= m.hits[0] * 0.6 && a.swung !== key) { a.swung = key; started = true; }
       if (p.t < m.hits[0] * 0.4) a.swung = '';
+    } else if (p.act === 'cub') {
+      a.goal.set(GUARD);
+      stride(a, a.goal, dt, 1, 0);
+      if (a.flinch > 0) add(a.goal, 'hip', -0.1 * a.flinch); // encaja el golpe
+      rate = 34;
     } else if (p.act === 'rec') {
       sample(a.goal, GATHERING[tool], Math.max(0, p.t - a.lag) % SWING);
       rate = 30;

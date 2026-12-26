@@ -1,5 +1,6 @@
 // Teclado y ratón, o mando de Xbox. Devuelve órdenes ya giradas a los ejes del mundo.
-import { ATTACK, DODGE, GATHER, KINDS, PLAYER_R, SPECIAL, angleDiff, angleTo, type Cmd, type Vec } from './sim.ts';
+import { ARMS } from './equipo.ts';
+import { ATTACK, DODGE, GATHER, GUARD, KINDS, PLAYER_R, SPECIAL, angleDiff, angleTo, type Cmd, type Vec } from './sim.ts';
 import type { View } from './net.ts';
 
 const MOVE: Record<string, [number, number]> = {
@@ -10,7 +11,7 @@ const BUTTONS: Record<string, number> = { KeyJ: ATTACK, KeyK: SPECIAL, Space: DO
 const DEAD_ZONE = 0.2;
 // El golpe busca al enemigo que queda más de frente. Con ratón solo corrige un poco: manda quien apunta.
 const ASSIST = { keys: { range: 6, angle: 0.95 }, mouse: { range: 4.5, angle: 0.5 }, bow: { range: 14, angle: 0.13 } };
-const LUNGE = [0.6, 0.5, 0], IDEAL = [0.85, 1.7, 0]; // avance del golpe y distancia cómoda de cada arma
+const LUNGE = [0.6, 0.5, 0, 0.55, 0.7, 0], IDEAL = [0.85, 1.7, 0, 0.75, 1.35, 0]; // avance del golpe y distancia cómoda de cada tipo de arma; 0, de lejos
 
 /** Mandos con la disposición estándar, la de Xbox. */
 export function gamepads(): Gamepad[] {
@@ -25,8 +26,8 @@ export function gamepads(): Gamepad[] {
 export const toWorld = (x: number, y: number) => ({ x: (x + y) * Math.SQRT1_2, z: (y - x) * Math.SQRT1_2 });
 
 /** Pulsaciones que no son combate. Un número elige pieza en modo construcción. */
-export type Press = 'usar' | 'obra' | 'bolsa' | 'mapa' | 'comer' | 'poner' | 'quitar' | 'girar' | 'sig' | 'ant' | number;
-const KEYS: Record<string, Press> = { KeyE: 'usar', KeyB: 'obra', Tab: 'bolsa', KeyM: 'mapa', KeyI: 'bolsa', KeyF: 'comer', KeyR: 'girar', KeyX: 'quitar' };
+export type Press = 'usar' | 'obra' | 'bolsa' | 'equipo' | 'mapa' | 'comer' | 'poner' | 'quitar' | 'girar' | 'sig' | 'ant' | number;
+const KEYS: Record<string, Press> = { KeyE: 'usar', KeyB: 'obra', Tab: 'bolsa', KeyM: 'mapa', KeyC: 'equipo', KeyI: 'bolsa', KeyF: 'comer', KeyR: 'girar', KeyX: 'quitar' };
 
 export type Input = {
   read(view: View, mouseAim: (x: number, y: number) => number): Omit<Cmd, 'n'>;
@@ -52,18 +53,17 @@ export function createInput(canvas: HTMLCanvasElement): Input {
   const held = new Set<string>();
   let mouse: { x: number; y: number } | null = null;
   let taps = 0; // pulsado desde la última lectura: un toque muy corto también cuenta
-  let weapon = 0;
+  let hand = 0, both = false; // arma pedida: 0 principal, 1 secundaria
   let padBefore: boolean[] = [];
-  let device: Input['device'] = 'teclado';
+  let device: Input['device'] = 'teclado', wheeled = -1e9; // un gesto del panel táctil son muchos avisos de rueda
   let facing = Math.PI / 4;
-  let presses: Press[] = [], pollBefore: boolean[] = [], holding = false, up = [1, 0, 0];
-  /** Siguiente arma que se tiene, en un sentido u otro. */
-  const cycle = (by: number) => { for (let i = 0; i < 3; i++) { weapon = (weapon + by + 3) % 3; if (up[weapon]) return; } };
+  let presses: Press[] = [], pollBefore: boolean[] = [], holding = false, cover = false;
+  const swap = () => { if (both) hand = 1 - hand; };
 
   const clear = () => {
     held.clear();
     taps = 0;
-    holding = false;
+    holding = cover = false;
     presses = [];
     pollBefore = gamepads()[0]?.buttons.map((o) => o.pressed) ?? [];
     padBefore = gamepads()[0]?.buttons.map((o) => o.pressed) ?? []; // la A que cierra el menú no hace rodar
@@ -80,9 +80,9 @@ export function createInput(canvas: HTMLCanvasElement): Input {
       if (BUTTONS[e.code] !== DODGE) mouse = null; // quien ataca con el teclado no apunta con el ratón
       taps |= BUTTONS[e.code];
     }
-    if (e.code === 'KeyE') held.add(e.code);
-    if (/^Digit[123]$/.test(e.code) && up[Number(e.code[5]) - 1]) weapon = Number(e.code[5]) - 1;
-    if (e.code === 'KeyQ') cycle(1);
+    if (e.code === 'KeyE' || e.code === 'KeyK') held.add(e.code);
+    if (/^Digit[12]$/.test(e.code) && both) hand = Number(e.code[5]) - 1;
+    if (e.code === 'KeyQ') swap();
   });
   addEventListener('keyup', (e) => held.delete(e.code));
   addEventListener('blur', clear);
@@ -95,10 +95,11 @@ export function createInput(canvas: HTMLCanvasElement): Input {
       return;
     }
     taps |= e.button === 0 ? ATTACK : e.button === 2 ? SPECIAL : 0;
+    if (e.button === 2) cover = true;
   });
-  addEventListener('pointerup', (e) => { if (e.button === 0) holding = false; });
+  addEventListener('pointerup', (e) => { if (e.button === 0) holding = false; else if (e.button === 2) cover = false; });
   addEventListener('contextmenu', (e) => e.preventDefault());
-  canvas.addEventListener('wheel', (e) => { if (self.mode === 'obra') presses.push(e.deltaY > 0 ? 'sig' : 'ant'); else cycle(e.deltaY > 0 ? 1 : -1); }, { passive: true });
+  canvas.addEventListener('wheel', (e) => { if (self.mode === 'obra') presses.push(e.deltaY > 0 ? 'sig' : 'ant'); else if (Math.abs(e.deltaY) > 3 && e.timeStamp - wheeled > 180) { wheeled = e.timeStamp; swap(); } }, { passive: true });
 
   const self: Input = {
     clear, mode: 'lucha', usable: false, gatherable: false,
@@ -116,13 +117,14 @@ export function createInput(canvas: HTMLCanvasElement): Input {
     },
     get device() { return device; },
     read(view, mouseAim) {
-      if (view.me) { up = view.me.up; if (!up[weapon]) weapon = view.me.w; }
+      if (view.me) { both = ARMS.every((s) => view.me!.eq[s]); if (!both) hand = view.me.hand; }
       let x = 0, y = 0, aim: number | null = null;
       // Cada golpe es una pulsación: mantener el botón no encadena. Solo se mantiene recolectar.
-      let b = taps;
+      let b = taps | (cover ? GUARD : 0);
       taps = 0;
       for (const code of held) {
         if (code in MOVE) { x += MOVE[code][0]; y += MOVE[code][1]; }
+        else if (code === 'KeyK') b |= GUARD;
         else if (self.gatherable) b |= GATHER;
       }
       for (const { axes, buttons } of gamepads()) {
@@ -133,10 +135,10 @@ export function createInput(canvas: HTMLCanvasElement): Input {
         if (right) { const d = toWorld(axes[2], axes[3]); aim = Math.atan2(d.x, d.z); }
         if (tap(2) || tap(7)) b |= ATTACK;
         if (tap(3) || tap(6)) b |= SPECIAL;
+        if (on[3] || on[6]) b |= GUARD;
         if ((tap(0) && !self.usable && !self.gatherable) || tap(1)) b |= DODGE;
         if (on[0] && self.gatherable) b |= GATHER;
-        if (self.mode === 'lucha' && tap(4)) cycle(-1);
-        if (self.mode === 'lucha' && tap(5)) cycle(1);
+        if (self.mode === 'lucha' && (tap(4) || tap(5))) swap();
         padBefore = on;
         break; // un jugador, un mando
       }
@@ -147,7 +149,7 @@ export function createInput(canvas: HTMLCanvasElement): Input {
       let l = 0.55; // sin objetivo, un paso corto
       const me = view.me;
       if (me) {
-        const help = !exact ? ASSIST.keys : weapon === 2 ? ASSIST.bow : ASSIST.mouse, reach = !exact && weapon === 2 ? 14 : help.range;
+        const weapon = me.w, far = !LUNGE[weapon], help = !exact ? ASSIST.keys : far ? ASSIST.bow : ASSIST.mouse, reach = !exact && far ? 14 : help.range;
         let best = Infinity, target: Vec | null = null, size = 0;
         for (const e of view.enemies) {
           const d = Math.hypot(e.x - me.x, e.z - me.z), off = Math.abs(angleDiff(angleTo(me, e), aim));
@@ -161,10 +163,10 @@ export function createInput(canvas: HTMLCanvasElement): Input {
           const gap = Math.hypot(target.x - me.x, target.z - me.z) - size - PLAYER_R - (IDEAL[weapon] - 0.45);
           l = LUNGE[weapon] ? Math.max(0, Math.min(1, gap / LUNGE[weapon])) : 0;
         }
-        if (!exact && b & (ATTACK | SPECIAL)) facing = aim;
+        if (!exact && b & (ATTACK | SPECIAL | GUARD)) facing = aim;
       }
       if (self.mode === 'obra') b = 0;
-      return { x: dir.x, z: dir.z, a: aim, b, w: weapon, l };
+      return { x: dir.x, z: dir.z, a: aim, b, w: hand, l };
     },
   };
   return self;

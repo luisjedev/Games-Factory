@@ -1,4 +1,5 @@
 // Formato de una partida guardada. Un archivo importado no es de fiar: `readSave` solo deja pasar lo que entiende.
+import { GEAR, MAX_GEAR, PACK, SLOTS, bare, fitsSlot, isGear, make, type Gear, type Outfit } from './equipo.ts';
 import { FOOD, GEM_LIST, isGem, MAX_FOOD, MAX_LEVEL, isItem, type Bag } from './items.ts';
 import { COAST, cleanBag, type LandState } from './land.ts';
 import type { SavedPlayer, World } from './sim.ts';
@@ -23,13 +24,31 @@ const int = (v: unknown, min: number, max: number, or = min) => Math.round(num(v
 const text = (v: unknown, max: number) => (typeof v === 'string' ? v.slice(0, max) : '');
 const list = (v: unknown): any[] => (Array.isArray(v) ? v : []);
 
+function readGear(g: any): Gear | null {
+  if (!isGear(g?.k)) return null;
+  const n = int(g.n, 1, MAX_GEAR);
+  return GEAR[g.k].slot === 'arma' ? { k: g.k, n, g: list(g.g).slice(0, n).map((o, i, all) => (isGem(o) && all.indexOf(o) === i ? o : null)) } : { k: g.k, n };
+}
+/** Lo puesto y lo suelto. Las partidas de antes del equipamiento traían tres armas con nivel (`up`) y una coraza (`armor`). */
+function readOutfit(p: any): { eq: Outfit; pack: Gear[] } {
+  const eq = bare(), pack = list(p?.pack).slice(0, PACK).map(readGear).filter((g) => g !== null);
+  if (p?.eq) {
+    for (const s of SLOTS) { const g = readGear(p.eq[s]); eq[s] = g && fitsSlot(g.k, s) ? g : null; }
+    if (!eq.arma1 && !eq.arma2) eq.arma1 = make('espada');
+    return { eq, pack };
+  }
+  const old = ['espada', 'lanza', 'arco'].flatMap((k, i) => (int(p?.up?.[i], i ? 0 : 1, MAX_LEVEL) ? [readGear({ k, n: p?.up?.[i], g: p?.set?.[i] })!] : []));
+  [eq.arma1, eq.arma2 = null] = old;
+  if (int(p?.armor, 0, 2)) eq.pecho = make(p.armor === 2 ? 'pecho_hierro' : 'pecho_cuero');
+  return { eq, pack: old.slice(2) };
+}
+
 function readPlayer(p: any): SavedPlayer {
   return {
-    x: num(p?.x, -COAST, COAST, 0), z: num(p?.z, -COAST, COAST, 0), hp: num(p?.hp, 0, 300, 100), w: int(p?.w, 0, 2), kills: int(p?.kills, 0, 1e9),
-    bag: cleanBag(p?.bag), up: [1, 0, 0].map((least, i) => int(p?.up?.[i], least, MAX_LEVEL)), armor: int(p?.armor, 0, 2), bed: text(p?.bed, 12),
+    x: num(p?.x, -COAST, COAST, 0), z: num(p?.z, -COAST, COAST, 0), hp: num(p?.hp, 0, 300, 100), w: 0, kills: int(p?.kills, 0, 1e9),
+    bag: cleanBag(p?.bag), ...readOutfit(p), hand: int(p?.hand, 0, 1), bed: text(p?.bed, 12),
     tools: [0, 1].map((i) => int(p?.tools?.[i], 0, MAX_LEVEL)),
     gems: Object.fromEntries(GEM_LIST.map((g) => [g, int(p?.gems?.[g], 0, 999)]).filter(([, n]) => n)),
-    set: [0, 1, 2].map((w) => list(p?.set?.[w]).slice(0, MAX_LEVEL).map((g, i, all) => (isGem(g) && all.indexOf(g) === i ? g : null))),
     food: list(p?.food).filter((f) => isItem(f?.k) && FOOD[f.k as keyof typeof FOOD]).slice(0, MAX_FOOD).map((f) => ({ k: f.k, t: num(f.t, 0, 3600) })),
   };
 }

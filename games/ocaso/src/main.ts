@@ -3,7 +3,8 @@ import { createEnemy, createPlayer, geometry, loadModels, poseEnemy, posePlayer,
 import { createFx } from './fx.ts';
 import { createBase } from './base.ts';
 import { createInput, gamepads, type Press } from './input.ts';
-import { GEMS, ITEMS, PIECE_LIST, isGem, FOOD, pieceInfo, type Item } from './items.ts';
+import { bare, make, wield } from './equipo.ts';
+import { type Gem, GEMS, ITEMS, PIECE_LIST, isGem, FOOD, pieceInfo, type Item } from './items.ts';
 import { moveFocus, type Way } from './focus.ts';
 import { Land, NODES, keyAt, spot, type NodeKind } from './land.ts';
 import { CODE_CHARS, CODE_LENGTH, cleanCode, joinRoom, openRoom, type Room } from './link.ts';
@@ -12,7 +13,7 @@ import { lifeMaterial, veil, wind } from './material.ts';
 import { readSave, type Save } from './save.ts';
 import { QUALITY, createStage, type Quality } from './scene.ts';
 import { mute, play, wake } from './sound.ts';
-import { KINDS, STEP, addPlayer, canSleep, damaged, gatherTime, hurtPlayer, maxHp, newWorld, nodeAt, reachable, spawnEnemy, type Act, type Cmd, type Ev, type Kind } from './sim.ts';
+import { KINDS, STEP, addPlayer, canSleep, damaged, gatherTime, hurtPlayer, maxHp, moveOf, newWorld, nodeAt, reachable, spawnEnemy, type Act, type Cmd, type Ev, type Kind } from './sim.ts';
 import { createTerrain } from './terrain.ts';
 import { createUi, heading8, type Prompt } from './ui.ts';
 import { DAY, dark, dayOf, raidOn } from './noche.ts';
@@ -38,7 +39,14 @@ const input = createInput(canvas);
 const terrain = createTerrain(stage), base = createBase(stage, terrain);
 const TITLE = new Land(11);
 let land = TITLE; // la isla que se está dibujando
-const ui = createUi((name) => stage.icon(name), (p) => base.icon(p), terrain, (a) => doAct(a));
+const ui = createUi((name, custom) => stage.icon(name, custom), (p) => base.icon(p), terrain, (a) => doAct(a), (me) => {
+  // Se copia lo justo del jugador: quieto, de frente a la cámara y sin parpadeos.
+  const who = { ...hero, x: 0, z: 0, a: Math.PI / 2, eq: me.eq, w: me.w, hand: me.hand };
+  mirror ??= createPlayer(me.id);
+  posePlayer(mirror, who, 1);
+  return stage.portrait(mirror.root, 250, 280);
+});
+let mirror: Actor | undefined;
 
 let session: Session | null = null;
 let room: Room | null = null;
@@ -108,7 +116,7 @@ function saveNow() {
 const since = (seconds: number) => (seconds < 3600 ? `${Math.max(1, Math.round(seconds / 60))} min` : `${Math.floor(seconds / 3600)} h ${Math.round((seconds % 3600) / 60)} min`);
 
 const HELP = {
-  teclado: [['WASD', 'moverte'], ['Ratón', 'apuntar'], ['Clic izquierdo', 'atacar: 3 clics, 3 golpes'], ['Clic derecho', 'ataque especial'], ['Espacio', 'rodar'], ['1 2 3 o rueda', 'cambiar de arma'], ['E', 'usar, o mantener para recolectar'], ['F', 'comer'], ['B', 'construir'], ['Tab y M', 'bolsa y mapa'], ['Esc', 'menú']],
+  teclado: [['WASD', 'moverte'], ['Ratón', 'apuntar'], ['Clic izquierdo', 'atacar: 3 clics, 3 golpes'], ['Clic derecho', 'especial, o cubrirte'], ['Espacio', 'rodar'], ['1 2 o rueda', 'cambiar de arma'], ['E', 'usar, o mantener para recolectar'], ['F', 'comer'], ['B', 'construir'], ['Tab, C y M', 'bolsa, equipo y mapa'], ['Esc', 'menú']],
   mando: [['Stick izquierdo', 'moverte'], ['Stick derecho', 'apuntar (opcional)'], ['X o RT', 'atacar: 3 pulsaciones, 3 golpes'], ['Y o LT', 'ataque especial'], ['B', 'rodar'], ['A', 'usar o rodar; mantener, recolectar'], ['LB y RB', 'cambiar de arma'], ['Cruceta ↑', 'construir'], ['Cruceta ↓', 'comer'], ['Vista', 'bolsa y mapa'], ['Menú', 'abrir el menú']],
 };
 let helpFor = '';
@@ -432,8 +440,8 @@ function menuPad() {
 const actors = new Map<number, Actor>(), foes = new Map<number, Actor & { k: Kind }>();
 const names = new Map<number, HTMLElement>();
 const shotMat = lifeMaterial('#ffffff', 0.9);
-const arrows = ['flecha', 'jabalina'].map((name) => {
-  const m = new THREE.InstancedMesh(geometry(name), shotMat, 64);
+const arrows = ['flecha', 'jabalina', 'orbe'].map((name) => {
+  const m = name === 'orbe' ? new THREE.InstancedMesh(new THREE.IcosahedronGeometry(0.16, 2), new THREE.MeshBasicMaterial({ color: new THREE.Color('#b48cff').multiplyScalar(1.15) }), 64) : new THREE.InstancedMesh(geometry(name), shotMat, 64);
   m.frustumCulled = false;
   m.castShadow = true;
   m.count = 0;
@@ -488,6 +496,18 @@ function react(e: Ev) {
   if (e.k === 'burn') { fx.number(e.x, e.z, String(e.n), 'burn'); return; }
   if (e.k === 'zap') { const [x, z] = e.who.split('|').map(Number); fx.bolt(e.x, e.z, x, z); play('zap'); return; }
   if (e.k === 'wave2') { fx.shock(e.x, e.z, 3.6, GEMS.onda.color); play('fell'); return; }
+  if (e.k === 'blast') { fx.blast(e.x, e.z, e.n); play('blast'); if (mine && e.n > 2.5) stage.shake(0.1); return; }
+  if (e.k === 'quake') { fx.shock(e.x, e.z, e.n, '#ffb060'); fx.dust(e.x, e.z, 14, 1.8); play('slam'); if (mine) stage.shake(0.14); return; }
+  if (e.k === 'guard' || e.k === 'parry' || e.k === 'open') {
+    const who = actors.get(e.by), p = view.players.find((o) => o.id === e.by), dir = p?.a ?? 0, x = e.x + Math.sin(dir) * 0.6, z = e.z + Math.cos(dir) * 0.6;
+    if (who) who.flinch = 1;
+    if (e.k === 'parry') { fx.impact(x, z, dir, true, '#ffe7a0'); fx.number(e.x, e.z, 'Desviado', 'big'); if (mine) stage.kick(dir, 0.2); }
+    else fx.burst(x, 1.1, z, e.k === 'open' ? 18 : 9, '#ffd9a0', 6, 0.8, 3, dir);
+    if (e.k === 'open' && mine) ui.say('Te han abierto la guardia');
+    play(e.k === 'parry' ? 'parry' : 'guard');
+    return;
+  }
+  if (e.k === 'equip') { if (mine) play('build'); return; }
   if (e.k === 'socket') { if (mine) play(e.who ? 'gem' : 'got'); return; }
   if (e.k === 'crack' || e.k === 'break') {
     const near = view.me ? Math.hypot(view.me.x - e.x, view.me.z - e.z) < 24 : false;
@@ -526,7 +546,7 @@ function react(e: Ev) {
     fx.impact(e.x, e.z, dir, strong, e.k === 'block' ? '#9dbcff' : '#ffb050');
     // Cuerpo a cuerpo, el arma se queda clavada un instante en lo que golpea.
     const hitter = actors.get(e.by);
-    if (hitter && by && by.w !== 2) hitter.hold = Math.max(hitter.hold, strong ? 0.045 : 0.025);
+    if (hitter && by && ![2, 5].includes(by.w)) hitter.hold = Math.max(hitter.hold, strong ? 0.045 : 0.025);
     if (by && by.id === view.me?.id) { stage.kick(dir, strong ? 0.32 : 0.13); if (strong) stage.shake(0.07); }
     play(strong && e.k === 'hit' ? 'heavy' : e.k);
   } else if (e.k === 'die') {
@@ -548,7 +568,7 @@ function drawLoot(dt: number) {
   for (const d of view.drops) {
     let m = loot.get(d.id);
     if (!m) {
-      m = new THREE.Mesh(geometry(d.k === 'saco' ? 'saco' : `item_${d.k}`), lootMat);
+      m = new THREE.Mesh(geometry(d.k === 'saco' || d.k === 'pieza' ? 'saco' : `item_${d.k}`), lootMat);
       m.castShadow = true;
       m.userData.t = 0;
       m.rotation.y = d.id * 2.4;
@@ -560,7 +580,7 @@ function drawLoot(dt: number) {
     m.position.x += (d.x - m.position.x) * k;
     m.position.z += (d.z - m.position.z) * k;
     m.position.y = t < 0.45 ? Math.sin((t / 0.45) * Math.PI) * 0.9 : d.k === 'saco' ? 0 : 0.1 + Math.sin(t * 3 + d.id) * 0.05;
-    m.scale.setScalar(Math.min(1, t * 6) * (d.k === 'saco' ? 1.15 : 1.1));
+    m.scale.setScalar(Math.min(1, t * 6) * (d.k === 'saco' ? 1.15 : d.k === 'pieza' ? 0.75 : 1.1));
     if (d.k !== 'saco') m.rotation.y += dt * 1.6;
   }
 }
@@ -640,8 +660,8 @@ const spotOf = (key: string) => { const c = key.startsWith('arca|') ? land.sites
 function press(k: Press) {
   const me = view.me;
   if (!me || me.act === 'down') return;
-  if (k === 'mapa' && ui.open !== 'mapa') { setBuilding(false); return ui.show('mapa'); }
-  if (ui.open) { if (k === 'bolsa' || k === 'usar' || k === 'mapa') closePanel(); return; }
+  if ((k === 'mapa' || k === 'equipo') && ui.open !== k) { setBuilding(false); return ui.show(k); }
+  if (ui.open) { if (k === 'bolsa' || k === 'usar' || k === 'mapa' || k === 'equipo') closePanel(); return; }
   if (k === 'obra') return setBuilding(input.mode !== 'obra');
   if (k === 'bolsa') { setBuilding(false); return ui.show('bolsa'); }
   if (k === 'comer') {
@@ -690,9 +710,9 @@ function draw(dt: number) {
       actors.set(p.id, a);
     }
     if (posePlayer(a, p, dt, p.act === 'rec' ? NODES[land.nodes[p.node].k].tool : undefined)) {
-      fx.swing(p, a.root, p.act === 'esp' || p.combo === 2 ? '#ff9a3c' : '#ffd9a0');
-      if (p.w === 0 && p.act === 'atk' && p.combo === 2) fx.dust(p.x + Math.sin(p.a) * 1.6, p.z + Math.cos(p.a) * 1.6, 7, 1.2);
-      play(p.w === 2 ? 'bow' : 'swing');
+      fx.swing(p, a.root, p.act === 'esp' || moveOf(p).heavy ? '#ff9a3c' : '#ffd9a0');
+      if ((p.w === 0 || p.w === 4) && p.act === 'atk' && p.combo === 2) fx.dust(p.x + Math.sin(p.a) * 1.6, p.z + Math.cos(p.a) * 1.6, 7, 1.2);
+      play(p.w === 2 ? 'bow' : p.w === 5 ? 'cast' : 'swing');
     }
     if (p.id !== me?.id) {
       let el = names.get(p.id);
@@ -732,11 +752,12 @@ function draw(dt: number) {
   }
   for (const m of arrows) m.count = 0;
   for (const s of shots) {
-    const m = arrows[s.own < 0 ? 1 : 0];
+    const m = arrows[s.own < 0 ? 1 : s.orb ? 2 : 0];
+    if (s.orb && dt > 0) fx.trace(s.x, s.z, s.orb);
     if (m.count >= 64) continue;
     dummy.position.set(s.x, 1.15, s.z);
     dummy.rotation.y = s.a - Math.PI / 2;
-    dummy.scale.setScalar(s.heavy ? 1.35 : 1);
+    dummy.scale.setScalar(s.orb ? 0.75 + s.orb * 0.45 : s.heavy ? 1.35 : 1);
     dummy.updateMatrix();
     m.setMatrixAt(m.count++, dummy.matrix);
     m.instanceMatrix.needsUpdate = true;
@@ -769,7 +790,7 @@ const paused = () => frozen || (!menu.hidden && session?.host === true && !room)
 function advance(forced?: Omit<Cmd, 'n'>) {
   if (!session) return;
   const idle = !menu.hidden || ui.open !== null || document.hidden;
-  const cmd = forced ?? (idle ? { ...neutral, a: view.me?.a ?? 0, w: view.me?.w ?? 0 } : input.read(view, mouseAim));
+  const cmd = forced ?? (idle ? { ...neutral, a: view.me?.a ?? 0, w: view.me?.hand ?? 0 } : input.read(view, mouseAim));
   session.step(cmd);
 }
 let pending = 0;
@@ -908,8 +929,13 @@ if (testing) {
       calm: () => { Object.assign(host().world, { enemies: [], wild: 1e9 }); },
       spawn: (k: Kind, x: number, z: number) => { spawnEnemy(host().world, k, { x, z }).mad = true; },
       give: (bag: Record<string, number>, id = 0) => { const p = host().world.players.find((o) => o.id === id)!; p.bag = { ...p.bag, ...bag } as typeof p.bag; },
-      gear: (up: number[], armor = 0, tools = [1, 1]) => { Object.assign(host().world.players[0], { up, armor, tools }); },
-      gems: (gems: Record<string, number>, set = [[], [], []]) => { Object.assign(host().world.players[0], { gems, set }); },
+      /** `eq`: piezas puestas, como `{ arma2: ['lanza', 2] }`; `pack`: sueltas. Lo que no se nombra queda vacío. */
+      gear: (eq: Record<string, [string, number?, (Gem | null)[]?]>, pack: [string, number?][] = [], tools = [1, 1]) => {
+        const p = host().world.players[0], one = ([k, n = 1, g]: [string, number?, (Gem | null)[]?]) => ({ ...make(k, n), ...(g && { g }) });
+        Object.assign(p, { eq: { ...bare(), ...Object.fromEntries(Object.entries(eq).map(([s, o]) => [s, one(o)])) }, pack: pack.map((o) => one(o)), tools });
+        wield(p, p.hand);
+      },
+      gems: (gems: Record<string, number>) => { Object.assign(host().world.players[0], { gems }); },
       /** Pone el reloj a los segundos del día que se pidan. `raid`: con asedio seguro. */
       hour: (h: number, raid = false) => {
         const w = host().world;

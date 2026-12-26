@@ -7,6 +7,8 @@ const Q = () => new THREE.Quaternion(), V = () => new THREE.Vector3();
 
 export class Rig {
   readonly root: THREE.Object3D;
+  /** Separación entre las dos manos en un arma larga; negativa, la izquierda va hacia el pomo. */
+  reach = 0.42;
   private bones = new Map<string, { bone: THREE.Bone; parent: string | null; rest: THREE.Vector3; W: THREE.Quaternion; D: THREE.Quaternion; pos: THREE.Vector3 }>();
   private base = Q();
   private q = Q();
@@ -128,9 +130,6 @@ const hipQ = Q(), chestQ = Q(), headQ = Q(), ballQ = Q(), handQ = Q(), footQ = Q
 
 export type Grip = { pos: THREE.Vector3; quat: THREE.Quaternion };
 export const grip = (): Grip => ({ pos: V(), quat: Q() });
-/** Separación entre las dos manos en un arma larga. */
-const REACH = 0.42;
-
 /** Coloca todo el esqueleto y deja en `right` y `left` dónde va lo que sujeta cada mano. */
 export function applyPose(rig: Rig, p: Pose, right: Grip, left: Grip) {
   const v = (k: Field, out: THREE.Vector3) => out.fromArray(p, START[k]);
@@ -155,7 +154,7 @@ export function applyPose(rig: Rig, p: Pose, right: Grip, left: Grip) {
   for (const [side, s, hand, g] of [['R', 1, 'R', right], ['L', -1, 'L', left]] as const) {
     place(target, hand).add(hip).sub(hips.rest);
     if (side === 'L' && at(p, 'two') > 0) {
-      const w = y.copy(right.pos).addScaledVector(z.copy(X).applyQuaternion(right.quat), REACH);
+      const w = y.copy(right.pos).addScaledVector(z.copy(X).applyQuaternion(right.quat), rig.reach);
       target.lerp(w, at(p, 'two'));
     }
     pole.set(-0.5, -0.8, s * 0.55).applyQuaternion(chestQ);

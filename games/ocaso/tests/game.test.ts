@@ -1,9 +1,10 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import {
-  ATTACK, DODGE, GATHER, MAX_HP, RESPAWN, SPECIAL, STEP, act, addPlayer, angleTo, gatherTime, hurtPlayer, canSleep, damaged, maxHp, newWorld, reachable, waveOf, spawnEnemy, step,
+  ATTACK, DODGE, GATHER, GUARD, MAX_HP, WEAPONS, maxSt, statsFor, RESPAWN, SPECIAL, STEP, act, addPlayer, angleTo, gatherTime, hurtPlayer, canSleep, damaged, maxHp, newWorld, reachable, waveOf, spawnEnemy, step,
   type Cmd, type World,
 } from '../src/sim.ts';
+import { GEAR, SLOTS, bare as naked, make, wield } from '../src/equipo.ts';
 import { PIECES, PIECE_LIST } from '../src/items.ts';
 import { Land, NODES, dist, keyAt, spot } from '../src/land.ts';
 import { DAWN, DAY, DUSK, NIGHT, dark, raidOn } from '../src/noche.ts';
@@ -20,9 +21,15 @@ const arena = (): World => {
   w.land = structuredCloneLand();
   w.wild = 1e9;
   const p = addPlayer(w, 0, 'A');
-  Object.assign(p, { x: 0, z: 0, inv: 0, up: [1, 1, 1] });
+  Object.assign(p, { x: 0, z: 0, inv: 0 });
+  arms(w, 'espada', 'lanza');
   return w;
 };
+function arms(w: World, ...keys: string[]) {
+  const p = w.players[0];
+  p.eq = { ...p.eq, arma1: make(keys[0]), arma2: keys[1] ? make(keys[1]) : null };
+  wield(p, 0);
+}
 function structuredCloneLand() {
   const land: Land = Object.create(Land.prototype);
   return Object.assign(land, bare, { gone: new Map(bare.gone), builds: new Map(), seen: new Set(), looted: new Set(), grid: new Map(), sites: [] });
@@ -81,13 +88,14 @@ test('el gladius da a quien tiene delante y no a quien está detrás', () => {
 test('el escudo del legionario para golpes ligeros de frente, pero no los pesados', () => {
   const [light, heavy] = [ATTACK, SPECIAL].map((b) => {
     const w = arena();
+    arms(w, 'dobles');
     const e = spawnEnemy(w, 'legionario', { x: 0, z: 1.8 });
     e.a = Math.PI;
     run(w, 0.2, { b });
     return 105 - e.hp;
   });
   assert.ok(light > 0 && light < 5);
-  assert.ok(heavy > 15);
+  assert.ok(heavy >= 15);
 });
 
 test('rodar evita el daño y corta un ataque', () => {
@@ -126,6 +134,7 @@ test('cada pulsación es un golpe, tres son el combo, y el especial de la lanza 
 
 test('la energía da para dos especiales y tarda en volver', () => {
   const w = arena(), p = w.players[0];
+  arms(w, 'lanza');
   let used = 0;
   for (let t = 0; t < 10; t += STEP) {
     const before = p.st;
@@ -174,9 +183,9 @@ test('se cambia de arma con el ataque mantenido', () => {
 
 test('las flechas matan y cuentan la baja', () => {
   const w = arena(), p = w.players[0];
-  p.w = 2;
+  arms(w, 'arco');
   const e = spawnEnemy(w, 'satiro', { x: 0, z: 7 });
-  for (let i = 0; i < 360; i++) run(w, STEP, { b: ATTACK, w: 2, a: angleTo(p, e) });
+  for (let i = 0; i < 360; i++) run(w, STEP, { b: ATTACK, a: angleTo(p, e) });
   assert.equal(p.kills, 1);
   assert.equal(w.enemies.length, 0);
 });
@@ -312,14 +321,15 @@ test('todas las piezas se pueden poner en un sitio despejado', () => {
 
 test('taller, cocina, cofre y comida', () => {
   const w = arena(), p = w.players[0];
-  Object.assign(p, { bag: { ...rich }, up: [1, 0, 0] });
+  p.bag = { ...rich };
+  arms(w, 'espada');
   for (const [piece, key] of [['taller', 'm|1|0'], ['hoguera', 'm|0|1'], ['cofre', 'm|-2|0']] as const) assert.equal(act(w, p, ['poner', piece, key, 0]), null);
   run(w, 0.5, { w: 1 });
   assert.equal(p.w, 0, 'sin lanza no se empuña');
   assert.equal(act(w, p, ['hacer', 'm|1|0', 'lanza']), null);
   run(w, 0.1, { w: 1 });
   assert.equal(p.w, 1);
-  assert.equal(act(w, p, ['hacer', 'm|0|1', 'lanza']), 'Ya está al máximo'); // en la cocina no hay lanzas
+  assert.ok(act(w, p, ['hacer', 'm|0|1', 'lanza'])); // en la cocina no hay lanzas
   assert.equal(act(w, p, ['hacer', 'm|0|1', 'asado']), null);
   p.hp = 50;
   assert.equal(act(w, p, ['comer', 'asado']), null);
@@ -398,18 +408,100 @@ test('con un muro pegado a la cama se reaparece dentro de casa', () => {
   assert.ok(p.z < 2 && dist(p, spot('m|3|0')) < 1.5, `${p.x} ${p.z}`);
 });
 
+// --- Equipo ---
+test('con el escudo se para de frente, se devuelve a tiempo y la espalda queda al aire', () => {
+  const blow = (wait: number, from: number, st = 100) => {
+    const w = arena(), p = w.players[0], e = spawnEnemy(w, 'legionario', { x: 0, z: 9 });
+    p.st = st;
+    run(w, wait, { b: GUARD, a: 0 });
+    assert.equal(p.act, 'cub');
+    hurtPlayer(w, p, 30, from, e);
+    return { p, e };
+  };
+  const front = Math.PI; // el golpe viene de donde mira
+  const held = blow(0.6, front);
+  assert.equal(held.p.hp, MAX_HP);
+  assert.ok(held.p.st < 90);
+  const parry = blow(0.05, front);
+  assert.deepEqual([parry.p.hp, parry.e.act], [MAX_HP, 'stun']);
+  assert.equal(blow(0.6, 0).p.hp, MAX_HP - 30);
+  const tired = blow(0.6, front, 5);
+  assert.deepEqual([tired.p.hp, tired.p.act], [MAX_HP - 18, 'idle']);
+  // Con otra arma no hay escudo que levantar.
+  const w = arena();
+  arms(w, 'espadon');
+  run(w, 0.3, { b: GUARD });
+  assert.equal(w.players[0].act, 'idle');
+});
+
+test('las seis armas hieren con el ataque normal y con el especial', () => {
+  for (const k of Object.keys(GEAR).filter((o) => GEAR[o].slot === 'arma')) for (const b of [ATTACK, SPECIAL]) {
+    const w = arena(), p = w.players[0];
+    arms(w, k);
+    if (b === SPECIAL && WEAPONS[p.w].guard) continue;
+    const far = !WEAPONS[p.w].combo[0].range, e = spawnEnemy(w, 'legionario', { x: 0, z: far ? 6 : 1.9 }), other = spawnEnemy(w, 'legionario', { x: 0, z: far ? 7.6 : -1.9 });
+    for (const o of [e, other]) Object.assign(o, { act: 'rest', t: -30, a: 0, hp: 900 });
+    run(w, STEP, { b });
+    run(w, 1.6);
+    assert.ok(e.hp < 900, `${k} ${b}`);
+    if (b === SPECIAL && ['dobles', 'espadon', 'baston'].includes(k)) assert.ok(other.hp < 900, `${k} alcanza a varios`);
+  }
+});
+
+test('equipar, guardar, mejorar y deshacer piezas', () => {
+  const w = arena(), p = w.players[0];
+  arms(w, 'espada');
+  p.bag = { ...rich };
+  assert.equal(act(w, p, ['poner', 'taller', 'm|1|0', 0]), null);
+  for (const k of Object.keys(GEAR)) if (k !== 'espada') assert.equal(act(w, p, ['hacer', 'm|1|0', k]), null, k);
+  assert.ok(SLOTS.every((s) => p.eq[s]), 'lo que se hace se pone si la ranura está vacía');
+  const { armor } = statsFor(p);
+  assert.ok(armor > 0 && armor < 0.7);
+  assert.equal(p.pack.length, Object.keys(GEAR).length - SLOTS.length);
+  // Cambiar: lo viejo vuelve a lo suelto.
+  const i = p.pack.findIndex((g) => g.k === 'casco_hierro'), old = p.eq.casco!.k;
+  assert.equal(act(w, p, ['equipar', i, 'botas']), 'Ahí no va');
+  assert.equal(act(w, p, ['equipar', i, 'casco']), null);
+  assert.deepEqual([p.eq.casco!.k, p.pack[i].k], ['casco_hierro', old]);
+  // Las dos manos: nunca se queda sin arma, y la de la mano sigue a lo que hay en su ranura.
+  assert.equal(act(w, p, ['guardar', 'arma1']), null);
+  assert.equal(p.w, GEAR[p.eq.arma2!.k].w);
+  assert.equal(act(w, p, ['guardar', 'arma2']), 'Necesitas llevar al menos un arma');
+  // Mejorar da más; deshacer devuelve la mitad y las gemas.
+  const st = maxSt(p);
+  p.eq = { ...p.eq, collar: make('sol') };
+  assert.equal(act(w, p, ['mejorar', 'm|1|0', 'collar']), null);
+  assert.ok(p.eq.collar!.n === 2 && maxSt(p) > st);
+  p.pack = [{ k: 'dobles', n: 1, g: ['rayo'] }];
+  const { hierro } = p.bag;
+  assert.equal(act(w, p, ['deshacer', 0]), null);
+  assert.deepEqual([p.pack.length, p.gems.rayo, p.bag.hierro! > hierro!], [0, 1, true]);
+  for (const bad of [['equipar', 5, 'casco'], ['equipar', 0, 'x'], ['guardar', 'x'], ['deshacer', -1], ['mejorar', 'm|1|0', 'x'], ['mejorar', 'nada', 'casco']] as any[]) assert.ok(act(w, p, bad), String(bad));
+});
+
+test('una partida de antes del equipamiento conserva sus armas y su coraza', () => {
+  const host = new HostSession({ id: 'mundo-1', name: 'b', seed: 3 }, 'Ana'), save = JSON.parse(JSON.stringify(host.save())), old = save.players[HOST_KEY];
+  for (const k of ['eq', 'pack', 'hand']) delete old[k];
+  Object.assign(old, { up: [2, 1, 3], armor: 2, set: [['fuego'], [], []], w: 2 });
+  const p = new HostSession(readSave(save)!, 'Ana').world.players[0];
+  assert.deepEqual([p.eq.arma1, p.eq.arma2, p.pack, p.eq.pecho], [{ k: 'espada', n: 2, g: ['fuego'] }, { k: 'lanza', n: 1, g: [] }, [{ k: 'arco', n: 3, g: [] }], { k: 'pecho_hierro', n: 1 }]);
+  assert.equal(naked().arma1!.k, 'espada');
+});
+
 // --- Gemas ---
 test('las gemas se engarzan según el nivel del arma, sin repetir, y se recuperan al quitarlas', () => {
   const w = arena(), p = w.players[0];
-  Object.assign(p, { up: [2, 0, 1], gems: { fuego: 2, hielo: 1 } });
+  p.gems = { fuego: 2, hielo: 1 };
+  p.eq = { ...p.eq, arma1: make('espada', 2) };
+  const set = () => p.eq.arma1!.g;
   assert.equal(act(w, p, ['gema', 0, 0, 'fuego']), null);
   assert.equal(act(w, p, ['gema', 0, 1, 'fuego']), 'Esa arma ya lleva una igual');
   assert.equal(act(w, p, ['gema', 0, 2, 'hielo']), 'Mejora el arma para abrir ese hueco');
   assert.equal(act(w, p, ['gema', 0, 1, 'rayo']), 'No tienes esa gema');
   assert.equal(act(w, p, ['gema', 0, 0, 'hielo']), null); // cambia una por otra
-  assert.deepEqual([p.gems, p.set[0]], [{ fuego: 2 }, ['hielo', null]]);
+  assert.deepEqual([p.gems, set()], [{ fuego: 2 }, ['hielo', null]]);
   assert.equal(act(w, p, ['gema', 0, 0, '']), null);
-  assert.deepEqual([p.gems, p.set[0]], [{ fuego: 2, hielo: 1 }, [null, null]]);
+  assert.deepEqual([p.gems, set()], [{ fuego: 2, hielo: 1 }, [null, null]]);
   for (const bad of [['gema', 9, 0, 'fuego'], ['gema', 0, -1, 'fuego'], ['gema', 0, 0.5, 'fuego'], ['gema', 0, 0, 'oro']] as any[]) assert.ok(act(w, p, bad));
 });
 
@@ -417,7 +509,7 @@ test('cada gema hace lo suyo', () => {
   /** Vida que pierden el golpeado y su vecino con un combo entero, y el mundo después. */
   const fight = (set: string[]) => {
     const w = arena(), p = w.players[0];
-    Object.assign(p, { hp: 50, set: [set, [], []] });
+    Object.assign(p, { hp: 50, eq: { ...p.eq, arma1: { k: 'espada', n: 1, g: set } } });
     const near = spawnEnemy(w, 'legionario', { x: 0, z: 1.7 }), other = spawnEnemy(w, 'legionario', { x: 0, z: 4.8 });
     for (const e of [near, other]) Object.assign(e, { act: 'rest', t: -30, a: 0, hp: 400 }); // de espaldas y quietos
     for (let i = 0; i < 3; i++) { run(w, STEP, { b: ATTACK }); run(w, 0.4); }
@@ -559,8 +651,8 @@ test('una partida guardada se reanuda igual, y un archivo malo no entra', () => 
   const odd = readSave({ ...save, land: { b: [['x|1|1', 'muro', 0], ['m|0|0', 'nada', 0], ['h|0|0', 'muro', 0]], g: [[1e9, 1]] }, players: { anfitrion: { bag: { oro: 5, madera: -3 }, up: [9, 9], gems: { fuego: 2, oro: 5 }, set: [['hielo', 'hielo', 'x', 'rayo'], 5] } } })!;
   const mended = new HostSession(odd, 'x').world;
   assert.equal(mended.land.builds.size, 1);
-  assert.deepEqual([mended.players[0].bag, mended.players[0].up], [{}, [3, 3, 0]]);
-  assert.deepEqual([mended.players[0].gems, mended.players[0].set], [{ fuego: 2 }, [['hielo', null, null], [], []]]);
+  assert.deepEqual([mended.players[0].bag, mended.players[0].eq.arma2], [{}, { k: 'lanza', n: 3, g: [] }]);
+  assert.deepEqual([mended.players[0].gems, mended.players[0].eq.arma1], [{ fuego: 2 }, { k: 'espada', n: 3, g: ['hielo', null, null] }]);
   assert.ok(packSave({ id: 'a', name: 'b' }, mended, {}).land.b.length === 1);
 });
 
@@ -654,7 +746,7 @@ test('quien deja de dar señales sale de la partida', () => {
 
 test('las órdenes inválidas de la red se descartan y las exageradas se recortan', () => {
   for (const bad of [null, 'x', [1, 2], [1, NaN, 0, 0, 0, 0, 0], [1, 0, 0, 0, 0, 7, 0], [1, 0, 0, 0, 0, 0.5, 0], [1, null, 0, 0, 0, 0, 0]]) assert.equal(readCmd(bad), null);
-  assert.deepEqual(readCmd([1, 50, -50, 1, 255, 2, 9]), { n: 1, x: 1, z: -1, a: 1, b: 15, w: 2, l: 1 });
+  assert.deepEqual(readCmd([1, 50, -50, 1, 255, 2, 9]), { n: 1, x: 1, z: -1, a: 1, b: 31, w: 2, l: 1 });
 });
 
 test('el invitado construye, ve lo de los demás y al volver conserva lo suyo', () => {

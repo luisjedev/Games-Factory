@@ -1,10 +1,12 @@
 // Interfaz durante la partida: barras, bolsa, mapa, avisos, construcción y paneles de taller, cocina y cofre.
-import { COLORS } from './actors.ts';
-import { FOOD, GEMS, GEM_LIST, ITEMS, MAX_LEVEL, PIECE_LIST, TOOLS, nameOf, pieceInfo, recipes, type Bag, type Gem, type Item, type Piece, type Station } from './items.ts';
+import { COLORS, gearShape } from './actors.ts';
+import { ARMS, FAMILIES, GEAR, PACK, ROMAN, SLOTS, SLOT_NAMES, fitsSlot, gearName, gearNote, homeOf, isGear, make, statsOf, tellStats, upgradeCost, type Family, type Gear, type Slot } from './equipo.ts';
+import { FOOD, GEMS, GEM_LIST, ITEMS, MAX_LEVEL, POWER, PIECE_LIST, TOOLS, nameOf, pieceInfo, recipes, type Bag, type Gem, type Item, type Piece, type Station } from './items.ts';
 import { SEEN, seenAt, spot, type Land } from './land.ts';
-import { WAVES, WEAPONS, maxHp, maxSt, RESPAWN, type Act, type Player } from './sim.ts';
+import { WAVES, WEAPONS, maxHp, maxSt, statsFor, RESPAWN, type Act, type Player } from './sim.ts';
 import { DUSK, NIGHT, dayOf, hour } from './noche.ts';
 import { focusable } from './focus.ts';
+import type * as THREE from 'three';
 import type { View } from './net.ts';
 import { CHART, type Terrain } from './terrain.ts';
 
@@ -17,28 +19,27 @@ function el(tag: string, cls = '', content = '') {
   if (content) e.textContent = content;
   return e;
 }
-const ROMAN = ['', 'I', 'II', 'III'];
 /** Rumbo en palabras, con el norte arriba en la pantalla. */
 export const heading8 = (a: number) => ['por el sur', 'por el sureste', 'por el este', 'por el noreste', 'por el norte', 'por el noroeste', 'por el oeste', 'por el suroeste'][((Math.round((a - Math.PI / 4) / (Math.PI / 4)) % 8) + 8) % 8];
 /** Aviso de lo que hay a mano. `k`: progreso de lo que se hace manteniendo el botón. */
 export type Prompt = { text: string; note: string; k?: number; /** Falta algo para poder hacerlo. */ no?: boolean; at: { x: number; y: number } };
 export type Device = 'teclado' | 'mando';
 const KEY = {
-  usar: { teclado: 'E', mando: 'A' }, obra: { teclado: 'B', mando: 'Cruceta ↑' }, comer: { teclado: 'F', mando: 'Cruceta ↓' }, bolsa: { teclado: 'Tab', mando: 'Vista' },
+  usar: { teclado: 'E', mando: 'A' }, obra: { teclado: 'B', mando: 'Cruceta ↑' }, comer: { teclado: 'F', mando: 'Cruceta ↓' }, bolsa: { teclado: 'Tab', mando: 'Vista' }, equipo: { teclado: 'C', mando: 'Vista y RB' },
 };
 
-export function createUi(icon: (name: string) => string, pieceIcon: (p: Piece) => string, terrain: Terrain, act: (a: Act) => boolean) {
+export function createUi(icon: (name: string, custom?: THREE.BufferGeometry) => string, pieceIcon: (p: Piece) => string, terrain: Terrain, act: (a: Act) => boolean, portrait: (me: Player) => HTMLCanvasElement) {
   const icons = new Map<string, string>();
   for (const k of [...Object.keys(ITEMS), ...GEM_LIST]) icons.set(k, icon(`item_${k}`));
-  for (const k of ['gladius', 'lanza', 'arco', 'hacha', 'pico']) icons.set(k, icon(k));
+  for (const k of ['hacha', 'pico']) icons.set(k, icon(k));
+  for (const k of Object.keys(GEAR)) icons.set(k, icon(k, gearShape(k, GEAR[k].slot)));
   for (const k of PIECE_LIST) icons.set(k, pieceIcon(k));
   const img = (name: string) => { const i = new Image(); i.src = icons.get(name)!; i.alt = ''; return i; };
 
   // --- Barras ---
-  const weapons = WEAPONS.map((w, i) => {
+  const weapons = ARMS.map((_, i) => {
     const e = el('span');
-    e.append(img(['gladius', 'lanza', 'arco'][i]), el('small', '', String(i + 1)), el('em'), el('b'));
-    e.title = w.name;
+    e.append(new Image(), el('small', '', String(i + 1)), el('em'), el('b'));
     $('#weapons').append(e);
     return e;
   });
@@ -150,7 +151,7 @@ export function createUi(icon: (name: string) => string, pieceIcon: (p: Piece) =
     const old = toasts.get(k), total = (old?.n ?? 0) + n, e = old?.e ?? el('div', 'toast');
     if (!old) $('#toasts').append(e);
     if (k === 'saco') e.replaceChildren(el('span', '', 'Has recuperado un saco'));
-    else e.replaceChildren(img(k), el('b', '', `+${total}`), el('span', '', nameOf(k as Item | Gem)));
+    else e.replaceChildren(img(k), el('b', '', `+${total}`), el('span', '', isGear(k) ? GEAR[k].name : nameOf(k as Item | Gem)));
     toasts.set(k, { e, n: total, t: 2.6 });
   }
   let sayLeft = 0;
@@ -196,20 +197,23 @@ export function createUi(icon: (name: string) => string, pieceIcon: (p: Piece) =
 
   // --- Paneles ---
   const panel = $('#panel');
-  let open: string | null = null, panelSign = '', arm = -1; // `arm`: arma en la que se engarza
+  let open: string | null = null, panelSign = '', arm = 0; // `arm`: arma en la que se engarza
+  let pick: Slot | null = null, scrapping = false, bench = 0; // ranura elegida, deshacer piezas y sección del taller
+  const BENCH = ['Armas', 'Armadura', 'Joyas', 'Mejorar'];
   /** `bolsa`, `mapa`, o la clave de un taller, una hoguera o un cofre. */
   function show(what: string | null) {
-    if (what && what !== open) { panelSign = ''; arm = -1; }
+    if (what && what !== open) { panelSign = ''; pick = null; scrapping = false; bench = 0; }
     open = what;
     panel.hidden = !what;
     $('#hud').classList.toggle('panel', Boolean(what));
     if (!what) (document.activeElement as HTMLElement | null)?.blur();
   }
-  const TABS = [['bolsa', 'Bolsa'], ['gemas', 'Gemas'], ['mapa', 'Mapa']] as const;
+  const TABS = [['bolsa', 'Bolsa'], ['equipo', 'Equipo'], ['gemas', 'Gemas'], ['mapa', 'Mapa']] as const;
   /** Pasa a la pestaña siguiente o a la anterior. */
   function turn(by: number) {
     const i = TABS.findIndex(([k]) => k === open);
     if (i >= 0) show(TABS[(i + by + TABS.length) % TABS.length][0]);
+    else if (land?.builds.get(open ?? '')?.piece === 'taller') { bench = (bench + by + BENCH.length) % BENCH.length; panelSign = ''; }
   }
   const button = (cls: string, label: string, click: () => void) => {
     const b = el('button', cls, label) as HTMLButtonElement;
@@ -230,6 +234,8 @@ export function createUi(icon: (name: string) => string, pieceIcon: (p: Piece) =
     b.append(img(icon), typeof mark === 'string' ? el('b', '', mark) : mark);
     return explain(b, name, note);
   };
+  /** Ranura vacía, con la silueta de lo que va en ella. */
+  const empty = (s: Slot, click = () => {}) => { const b = button('slot bare', '', click); b.append(img({ collar: 'sol', abalorio: 'fortuna', arma1: 'espada', arma2: 'espada' }[s as string] ?? `${s}_hierro`)); return explain(b, `${SLOT_NAMES[s]}: nada`, 'Pulsa para ver lo que puedes ponerte aquí'); };
   const row = (name: string, label: string, note: string, cost: Bag | null, bag: Bag, onClick: () => void) => {
     const b = button('row soft', '', onClick), words = el('div');
     words.append(el('b', '', label), el('small', '', note));
@@ -256,7 +262,7 @@ export function createUi(icon: (name: string) => string, pieceIcon: (p: Piece) =
     const key = open, b = land.builds.get(key), tab = TABS.find(([k]) => k === key);
     if ((!tab && !b) || me.act === 'down') return show(null);
     if (key === 'mapa') drawMap(big, 0, 0, 2.18, view, true);
-    const sign = JSON.stringify([key, me.bag, me.up, me.armor, me.tools, me.gems, me.set, key === 'gemas' && arm, b?.bag, me.food.map((f) => [f.k, Math.ceil(f.t / 60)])]);
+    const sign = JSON.stringify([key, me.bag, me.eq, me.pack, me.hand, me.tools, me.gems, arm, pick, scrapping, bench, b?.bag, me.food.map((f) => [f.k, Math.ceil(f.t / 60)])]);
     if (sign === panelSign) return;
     const first = panelSign === '';
     panelSign = sign;
@@ -264,6 +270,7 @@ export function createUi(icon: (name: string) => string, pieceIcon: (p: Piece) =
     const head = el('header'), body = el('div', 'body'), list = el('div', 'list');
     head.append(el('h2', '', tab ? tab[1] : pieceInfo(b!.piece).name));
     if (tab) head.append(...TABS.map(([k, label]) => button(`tab soft${k === key ? ' on' : ''}`, label, () => show(k))));
+    if (b?.piece === 'taller') head.append(...BENCH.map((label, i) => button(`tab soft${i === bench ? ' on' : ''}`, label, () => { bench = i; })));
     const close = button('close soft', '✕', () => show(null));
     close.setAttribute('aria-label', 'Cerrar');
     head.append(close);
@@ -283,34 +290,56 @@ export function createUi(icon: (name: string) => string, pieceIcon: (p: Piece) =
         return s;
       };
       gear.append(
-        ...WEAPONS.map((w, i) => worn(['gladius', 'lanza', 'arco'][i], w.name, 'Arma. Se mejora en el taller', me.up[i], 'Se hace en el taller')),
         ...TOOLS.map((t, i) => worn(t.id, t.name, `${t.use}. Se usa sola y se mejora en el taller`, me.tools[i], 'Se hace a mano, aquí mismo')),
-        worn('cuero', 'Coraza', `Recibes un ${me.armor === 2 ? 35 : 20} % menos de daño`, me.armor, 'Se hace en el taller con cuero y fibra'),
       );
-      list.append(heading('Equipo'), gear, heading('Llevas'), grid(me.bag, foodNote, (k) => { if (FOOD[k]) act(['comer', k]); }, 14));
+      list.append(heading('Herramientas'), gear, heading('Llevas'), grid(me.bag, foodNote, (k) => { if (FOOD[k]) act(['comer', k]); }, 14));
+      body.append(list);
+    } else if (key === 'equipo') {
+      const doll = el('div', 'doll'), column = (names: Slot[]) => { const c = el('div'); c.append(...names.map(place)); return c; };
+      const place = (s: Slot) => {
+        const g = me.eq[s], on = () => { if (pick === s && g) act(['guardar', s]); else pick = s; };
+        const e = g ? slot(g.k, `${SLOT_NAMES[s]}: ${gearName(g)}`, `${gearNote(g)}. ${pick === s ? 'Pulsa otra vez para quitarla' : 'Pulsa para cambiarla'}`, el('i', '', ROMAN[g.n]), on) : empty(s, on);
+        e.classList.toggle('on', pick === s);
+        return e;
+      };
+      const face = el('figure'), arms = el('div', 'arms');
+      arms.append(...ARMS.map(place));
+      face.append(portrait(me), arms);
+      doll.append(column(['casco', 'hombreras', 'pecho', 'guantes']), face, column(['collar', 'abalorio', 'pantalones', 'botas']));
+      const bonus = tellStats({ ...statsFor(me), hp: 0, st: 0 }), sum = el('p', 'sum', `Vida ${maxHp(me)} · Energía ${maxSt(me)}${bonus ? ` · ${bonus}` : ''}`);
+      const fits = me.pack.map((g, i) => ({ g, i })).filter(({ g }) => !pick || fitsSlot(g.k, pick)), bag = el('div', 'grid');
+      bag.append(...fits.map(({ g, i }) => {
+        const to = pick ?? homeOf(me, g.k), s = slot(g.k, gearName(g), scrapping ? 'Pulsa para deshacerla y recuperar la mitad de los materiales' : `${gearNote(g)}. Pulsa para ponértela: ${SLOT_NAMES[to].toLowerCase()}`, el('i', '', ROMAN[g.n]), () => act(scrapping ? ['deshacer', i] : ['equipar', i, to]));
+        s.classList.toggle('scrap', scrapping);
+        return s;
+      }));
+      for (let i = fits.length; i < 7; i++) bag.append(el('div', 'slot free'));
+      const mode = button(`soft${scrapping ? ' on' : ''}`, scrapping ? 'Terminar' : 'Deshacer piezas', () => { scrapping = !scrapping; });
+      const every = button('soft', 'Ver todo', () => { pick = null; });
+      list.append(doll, sum, heading(pick ? `Para ${SLOT_NAMES[pick].toLowerCase()}` : `Sueltas: ${me.pack.length} de ${PACK}`, ...(pick ? [every] : []), mode), bag);
+      if (!me.pack.length) list.append(el('p', '', 'Armas, armadura y joyas se hacen en el taller. Las arcas también guardan piezas.'));
       body.append(list);
     } else if (key === 'gemas') {
-      if (arm < 0 || !me.up[arm]) arm = me.w;
-      WEAPONS.forEach((w, i) => {
-        const line = el('div', `arm${i === arm ? ' on' : ''}`), name = ['gladius', 'lanza', 'arco'][i];
-        const pick = slot(name, me.up[i] ? `${w.name} ${ROMAN[me.up[i]]}` : w.name, me.up[i] ? 'Pulsa para engarzar aquí las gemas que elijas abajo' : 'Aún no la tienes: se hace en el taller', '', () => { if (me.up[i]) arm = i; });
-        pick.classList.toggle('none', !me.up[i]);
-        line.append(pick, el('span', '', w.name));
+      if (!me.eq[ARMS[arm]]) arm = me.hand;
+      ARMS.forEach((s, i) => {
+        const g = me.eq[s], line = el('div', `arm${i === arm ? ' on' : ''}`);
+        if (!g) { line.append(empty(s), el('span', '', SLOT_NAMES[s])); list.append(line); return; }
+        line.append(slot(g.k, gearName(g), 'Pulsa para engarzar aquí las gemas que elijas abajo', '', () => { arm = i; }), el('span', '', gearName(g)));
         for (let n = 0; n < MAX_LEVEL; n++) {
-          const g = me.set[i][n];
-          if (n >= me.up[i]) { const s = explain(button('slot hole shut', ''  , () => {}), 'Hueco cerrado', `Se abre con el arma a nivel ${ROMAN[n + 1]}`); line.append(s); }
-          else if (g) line.append(slot(g, GEMS[g].name, `${GEMS[g].note}. Pulsa para quitarla`, '', () => act(['gema', i, n, ''])));
+          const gem = g.g![n];
+          if (n >= g.n) line.append(explain(button('slot hole shut', '', () => {}), 'Hueco cerrado', `Se abre con el arma a nivel ${ROMAN[n + 1]}`));
+          else if (gem) line.append(slot(gem, GEMS[gem].name, `${GEMS[gem].note}. Pulsa para quitarla`, '', () => act(['gema', i, n, ''])));
           else line.append(explain(button('slot hole', '', () => { arm = i; }), 'Hueco libre', 'Elige una gema de abajo'));
         }
         list.append(line);
       });
-      const loose = el('div', 'grid'), have = GEM_LIST.filter((g) => me.gems[g]);
+      const target = me.eq[ARMS[arm]]!, loose = el('div', 'grid'), have = GEM_LIST.filter((g) => me.gems[g]);
       loose.append(...have.map((g) => slot(g, GEMS[g].name, GEMS[g].note, String(me.gems[g]), () => {
-        const free = Array.from({ length: me.up[arm] }, (_, n) => n).find((n) => !me.set[arm][n]);
-        act(['gema', arm, free ?? me.up[arm] - 1, g]);
+        const free = Array.from({ length: target.n }, (_, n) => n).find((n) => !target.g![n]);
+        act(['gema', arm, free ?? target.n - 1, g]);
       })));
       for (let i = have.length; i < GEM_LIST.length; i++) loose.append(el('div', 'slot free'));
-      list.append(heading(`Gemas sueltas: van a tu ${WEAPONS[arm].name.toLowerCase()}`), loose);
+      list.append(heading(`Gemas sueltas: van a ${GEAR[target.k].name.toLowerCase()}`), loose);
       if (!have.length) list.append(el('p', '', 'Las gemas salen de las arcas de las ruinas, de los asedios y, a veces, de los enemigos.'));
       body.append(list);
     } else if (b!.piece === 'cofre') {
@@ -320,6 +349,20 @@ export function createUi(icon: (name: string) => string, pieceIcon: (p: Piece) =
       mine.append(heading('Tu bolsa', button('soft', 'Guardar repetidos', all(me.bag, (k) => Boolean(chest[k]), 'meter')), ), grid(me.bag, () => 'Pulsa para guardarlo en el cofre', (k) => act(['meter', key, k]), 15));
       list.append(heading('En el cofre', button('soft', 'Sacar todo', all(chest, () => true, 'sacar'))), grid(chest, () => 'Pulsa para llevártelo', (k) => act(['sacar', key, k]), 15));
       body.append(mine, list);
+    } else if (b!.piece === 'taller') {
+      const make1 = (k: string) => row(k, GEAR[k].name, gearNote(make(k)), GEAR[k].cost, me.bag, () => act(['hacer', key, k])), all = Object.keys(GEAR);
+      if (bench === 0) list.append(...all.filter((k) => GEAR[k].slot === 'arma').map(make1));
+      else if (bench === 1) for (const f of Object.keys(FAMILIES) as Family[]) list.append(heading(`Armadura ${FAMILIES[f].name}`), ...all.filter((k) => GEAR[k].family === f).map(make1));
+      else if (bench === 2) list.append(...all.filter((k) => GEAR[k].slot === 'collar' || GEAR[k].slot === 'abalorio').map(make1));
+      else {
+        const better = (g: Gear, where: Slot | number) => {
+          const cost = upgradeCost(g), next = { ...g, n: g.n + 1 };
+          return row(g.k, cost ? gearName(next) : gearName(g), !cost ? 'Al máximo' : GEAR[g.k].slot === 'arma' ? `Daño +${Math.round((POWER[next.n] / POWER[g.n] - 1) * 100)} % y un hueco más para gemas` : tellStats(statsOf(next)), cost, me.bag, () => act(['mejorar', key, where]));
+        };
+        list.append(heading('Lo que llevas puesto'), ...SLOTS.filter((s) => me.eq[s]).map((s) => better(me.eq[s]!, s)), heading('Herramientas'), ...craft('taller', key));
+        if (me.pack.length) list.append(heading('Piezas sueltas'), ...me.pack.map((g, i) => better(g, i)));
+      }
+      body.append(list);
     } else {
       list.append(...craft(b!.piece as Station, key));
       body.append(list);
@@ -341,7 +384,8 @@ export function createUi(icon: (name: string) => string, pieceIcon: (p: Piece) =
     if (!built.has('taller')) return madera >= 10 && piedra >= 4 ? `Construye un taller: pulsa ${key}` : `Tala árboles y pica rocas: madera ${Math.min(10, madera)}/10, piedra ${Math.min(4, piedra)}/4`;
     if (!built.has('hoguera')) return `Construye una hoguera (${key}) para cocinar: comer sube tu vida`;
     if (!built.has('cama')) return `Construye una cama (${key}) y úsala: volverás ahí al caer`;
-    if (!me.up[1] && !me.up[2]) return 'Haz una lanza o un arco en el taller. Los lobos dan cuero';
+    if (!me.eq.arma1 || !me.eq.arma2) return me.pack.some((g) => GEAR[g.k].slot === 'arma') ? `Equipa tu segunda arma (${KEY.equipo[d]})` : 'Haz una segunda arma en el taller. Los lobos dan cuero';
+    if (!SLOTS.some((s) => me.eq[s] && GEAR[me.eq[s].k].family)) return 'Hazte alguna pieza de armadura en el taller: basta fibra o cuero';
     if (![...l.builds.values()].some((b) => b.piece === 'estacas' || b.piece === 'muro')) return `Cerca tu base con estacas (${key}): algunas noches la atacan`;
     const left = l.sites.length - l.looted.size;
     return left ? `Explora las ruinas: ${left === 1 ? 'queda 1 arca' : `quedan ${left} arcas`} con hierro` : 'Has saqueado todas las ruinas. Mejora tu base y tus armas';
@@ -389,9 +433,17 @@ export function createUi(icon: (name: string) => string, pieceIcon: (p: Piece) =
         stBar.classList.toggle('low', me.st < WEAPONS[me.w].cost);
         stBar.style.setProperty('--coste', `${(WEAPONS[me.w].cost / maxSt(me)) * 100}%`);
         $('#hud').classList.toggle('hurt', me.act !== 'down' && me.hp < top * 0.3);
-        weapons.forEach((e, i) => { e.classList.toggle('on', i === me.w); e.hidden = !me.up[i]; text(e.lastElementChild!, ROMAN[me.up[i]]);
-          const set = me.set[i].map((g) => g ?? '').join();
-          if (e.dataset.set !== set) { e.dataset.set = set; e.querySelector('em')!.replaceChildren(...me.set[i].filter((g) => g !== null).map((g) => { const d = el('i'); d.style.background = GEMS[g].color; return d; })); }
+        weapons.forEach((e, i) => {
+          const g = me.eq[ARMS[i]], sign = JSON.stringify(g);
+          e.classList.toggle('on', i === me.hand);
+          if (e.dataset.sign === sign) return;
+          e.dataset.sign = sign;
+          e.classList.toggle('bare', !g);
+          (e.firstElementChild as HTMLImageElement).hidden = !g;
+          if (g) (e.firstElementChild as HTMLImageElement).src = icons.get(g.k)!;
+          e.title = g ? gearName(g) : 'Sin arma secundaria';
+          text(e.lastElementChild!, ROMAN[g?.n ?? 0]);
+          e.querySelector('em')!.replaceChildren(...(g?.g ?? []).filter((o) => o !== null).map((o) => { const d = el('i'); d.style.background = GEMS[o].color; return d; }));
         });
         tools.forEach((e, i) => { e.classList.toggle('none', !me.tools[i]); text(e.lastElementChild!, ROMAN[me.tools[i]]); });
         $('#down').hidden = me.act !== 'down';

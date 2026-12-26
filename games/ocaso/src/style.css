@@ -163,6 +163,19 @@ button:focus-visible, input:focus-visible, button.pick { outline: 3px solid var(
 .item.short { box-shadow: 0 0 0 2px var(--teja), 0 0 0 3px #2a140a; }
 .item.short b { color: #ff9a85; }
 
+.doll { display: flex; justify-content: center; gap: 18px; }
+.doll > div { display: grid; align-content: space-between; }
+.doll figure { position: relative; margin: 0; }
+#panel .doll canvas { width: 250px; height: 280px; border-radius: 4px; box-shadow: 0 0 0 1px #2a140a, 0 0 0 3px var(--bronce), 0 0 0 4px #2a140a; }
+.arms { position: absolute; left: 0; right: 0; bottom: 9px; display: flex; justify-content: center; gap: 12px; }
+.slot.on { box-shadow: 0 0 0 3px var(--oro), 0 0 0 4px #2a140a, 0 0 12px #f2c868; }
+.slot.bare, #weapons .bare { background: radial-gradient(#4a2215, #63301f); opacity: .6; }
+.slot.bare img { filter: grayscale(1) brightness(.3); opacity: .55; }
+.slot.scrap { filter: saturate(.4); }
+.list p.sum { text-align: center; }
+h3 button + button { margin-left: 0 !important; }
+.soft.on { border-color: #4e150b; background: var(--teja2); color: #fff3da; }
+
 /* --- Menú --- */
 #menu { position: fixed; left: 34px; top: 50%; display: flex; flex-direction: column; gap: 9px; width: min(440px, calc(100% - 40px)); max-height: calc(100vh - 30px); padding: 34px 30px 22px; overflow-y: auto; transform: translateY(-50%); border-radius: 4px; }
 #menu p { margin: 0 0 6px; }

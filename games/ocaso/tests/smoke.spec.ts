@@ -41,9 +41,9 @@ test('se juega con teclado y ratón, y al caer se vuelve', async ({ page }) => {
   await expect.poll(async () => (await state(page)).player.act).toBe('atk');
   await page.mouse.up();
   expect(Math.abs((await state(page)).player.a - (3 * Math.PI) / 4)).toBeLessThan(0.5);
-  await hook(page, 'gear', [1, 0, 1]);
+  await hook(page, 'gear', { arma2: ['arco'] });
   await frames(page);
-  await page.keyboard.press('Digit3');
+  await page.keyboard.press('Digit2');
   await expect.poll(async () => (await state(page)).player.w).toBe(2);
   await page.keyboard.press('Space');
   await expect.poll(async () => (await state(page)).player.act).toBe('roll');
@@ -119,7 +119,7 @@ test('se tala, se construye, se fabrica y al volver sigue todo ahí', async ({ p
   await expect(page.locator('#prompt')).toBeVisible();
   await page.keyboard.press('KeyE');
   await page.getByRole('button', { name: /^Lanza/ }).click();
-  await expect.poll(async () => (await state(page)).player.up[1]).toBe(1);
+  await expect.poll(async () => (await state(page)).player.eq.arma2?.k).toBe('lanza');
   await page.screenshot({ path: 'artifacts/taller.png' });
   await page.keyboard.press('Escape');
   await expect(page.locator('#panel')).toBeHidden();
@@ -139,7 +139,7 @@ test('se tala, se construye, se fabrica y al volver sigue todo ahí', async ({ p
   const now = await state(page);
   expect(now.builds).toEqual(saved.builds);
   expect(now.player.bag).toEqual(saved.player.bag);
-  expect(now.player.up).toEqual(saved.player.up);
+  expect(now.player.eq).toEqual(saved.player.eq);
 
   // Los mundos se pueden copiar a un archivo, borrar e importar.
   await page.keyboard.press('Escape');
@@ -260,7 +260,7 @@ test('se maneja entero con un mando de Xbox', async ({ page }) => {
   expect((await player()).act).toBe('idle'); // la A del menú no hace rodar
   await button(0, false);
   await hook(page, 'calm');
-  await hook(page, 'gear', [1, 1, 0], 0, [1, 0]);
+  await hook(page, 'gear', { arma2: ['lanza'] }, [], [1, 0]);
   await frames(page);
 
   const start = await player();
@@ -270,6 +270,11 @@ test('se maneja entero con un mando de Xbox', async ({ page }) => {
   await axes(1, 0, 0, 0);
   await expect.poll(async () => (await player()).x).toBeGreaterThan(start.x + 0.5);
   await axes(0, 0, 0, 0);
+  // Con espada y escudo, el gatillo mantenido cubre.
+  await button(6, true);
+  await expect.poll(async () => (await player()).act).toBe('cub');
+  await button(6, false);
+  await expect.poll(async () => (await player()).act).toBe('idle');
   await press(5);
   await expect.poll(async () => (await player()).w).toBe(1);
   await button(2, true);
@@ -310,11 +315,13 @@ test('se maneja entero con un mando de Xbox', async ({ page }) => {
   await expect(page.locator('#prompt')).toBeVisible();
   await expect(page.locator('#prompt kbd')).toHaveText('A');
   await press(0);
-  await expect(page.locator('#panel')).toContainText('Gladius II');
+  await expect(page.locator('#panel')).toContainText('Espadón');
   expect((await player()).act).not.toBe('roll');
   await press(13);
   await press(0);
-  await expect.poll(async () => (await player()).up[1]).toBe(1);
+  await expect.poll(async () => (await player()).eq.arma2?.k).toBe('dobles');
+  await press(4);
+  await expect(page.locator('#panel')).toContainText('Lo que llevas puesto');
   await press(1);
   await expect(page.locator('#panel')).toBeHidden();
   expect((await player()).act).not.toBe('roll');

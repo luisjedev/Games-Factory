@@ -102,6 +102,46 @@ m.lamina(P, 0.018, C, brillo=0.25)
 m.esfera((0.14, 0, 0), (0.07, 0.12, 0.12), oro, n=14, m=24, brillo=1.0)
 m.objeto("escudo", ao=0.5, alcance=0.2, lejos=0)
 
+m = Figura()  # escudo del jugador: más manejable y de su color
+u, v = np.meshgrid(np.linspace(-1, 1, 26), np.linspace(-1, 1, 30), indexing="ij")
+P = np.stack([0.12 - 0.11 * u ** 2, 0.30 * u * (1 - 0.12 * v ** 4), 0.44 * v], -1)
+tela, bronce = rgb("#f4ece0"), rgb("#c98a43")
+borde = np.maximum(suave(0.84, 0.89, np.abs(u)), suave(0.89, 0.93, np.abs(v)))
+eje = suave(0.055, 0.035, np.abs(u)) * suave(0.24, 0.29, np.abs(v))
+cruz = suave(0.05, 0.03, np.abs(v)) * suave(0.36, 0.42, np.abs(u))
+oro = np.clip(np.maximum(borde, np.maximum(cruz, eje)), 0, 1)
+C = mezcla(np.broadcast_to(tela, P.shape), np.broadcast_to(bronce, P.shape), oro)
+m.lamina(P, 0.017, C, peso=1 - oro, brillo=0.35)
+m.esfera((0.125, 0, 0), (0.07, 0.1, 0.1), ORO, n=14, m=24, brillo=1.0)
+m.objeto("scutum", ao=0.5, alcance=0.2, lejos=0)
+
+m = Figura()  # espadón: dos manos, hoja ancha con canal y recazo
+vara(m, -0.36, 0.085, 0.024, CUERO, n=6)
+for x in np.linspace(-0.3, 0.05, 8):
+    m.tubo([(x + 0.004 * np.cos(q), 0.026 * np.cos(q), 0.026 * np.sin(q)) for q in np.linspace(0, TAU, 13)], 0.005, ORO, seg=6, brillo=1.0)
+m.esfera((-0.4, 0, 0), (0.055, 0.05, 0.05), ORO, n=14, m=20, brillo=1.0)
+m.esfera((-0.4, 0.045, 0), (0.026, 0.016, 0.026), rgb("#8c2418"), n=8, m=12, brillo=0.8)
+m.tubo([(0.16 - 0.16 * (1 - abs(z) / 0.24) ** 0.5, 0, z) for z in np.linspace(-0.24, 0.24, 13)], [0.02, 0.022, 0.024, 0.027, 0.03, 0.034, 0.038, 0.034, 0.03, 0.027, 0.024, 0.022, 0.02], ORO, seg=10, brillo=1.0)
+hoja(m, 0.06, 1.62, [(0, 0.075), (0.1, 0.085), (0.16, 0.115), (0.2, 0.082), (0.75, 0.095), (0.88, 0.075), (1, 0.0)], 0.03, ACERO, ACERO2)
+for y in (-1, 1):
+    m.bloque((0.62, y * 0.022, 0), (0.42, 0.007, 0.014), rgb("#5d646e"), forma=0.5, brillo=1.0)
+m.objeto("espadon", ao=0.4, alcance=0.1, lejos=0)
+
+m = Figura()  # bastón: raíz que se abre y abraza una piedra de luz
+t = np.linspace(0, 1, 22)
+m.tubo(np.stack([-0.95 + 1.75 * t, 0.012 * np.sin(t * 9), 0.016 * np.sin(t * 7 + 1)], 1), 0.024 + 0.012 * t ** 2 + 0.003 * np.sin(t * 23), mezcla(np.broadcast_to(rgb("#5e3d25"), (22, 3)), np.broadcast_to(MADERA, (22, 3)), 0.5 + 0.5 * np.sin(t * 15)), seg=12)
+for x in (-0.1, -0.05, 0.0, 0.05, 0.1):
+    vara(m, x - 0.018, x + 0.018, 0.034, CUERO, n=3)
+vara(m, 0.72, 0.8, [0.04, 0.05, 0.05, 0.042], ORO, n=4, brillo=1.0)
+vara(m, -0.99, -0.92, [0.02, 0.032, 0.032, 0.03], ORO, n=4, brillo=1.0)
+for k in range(4):  # garras alrededor de la piedra
+    q = k * TAU / 4 + 0.4
+    s = np.linspace(0, 1, 10)
+    r = 0.03 + 0.115 * np.sin(s * np.pi * 0.86) ** 0.8
+    m.tubo(np.stack([0.78 + 0.36 * s, r * np.cos(q + s * 0.7), r * np.sin(q + s * 0.7)], 1), 0.019 * (1 - s) + 0.006, MADERA * 0.9, seg=8)
+m.esfera((0.95, 0, 0), (0.1, 0.085, 0.085), lambda D: mezcla(np.broadcast_to(rgb("#7a4fe0"), D.shape), np.broadcast_to(rgb("#e6d4ff"), D.shape), suave(-0.6, 0.9, D[..., 0])), n=14, m=20, brillo=0.2)
+m.objeto("baston", ao=0.35, alcance=0.1, lejos=0)
+
 # --- Herramientas: el filo mira a +Z, hacia donde va el golpe ---
 def cabeza(m, z0, z1, x, ancho, grueso, claro, oscuro, brillo=1.0):
     """Pieza de hierro a lo largo de Z. ancho (en X) y grueso (en Y): (t, valor)."""

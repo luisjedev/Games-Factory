@@ -48,7 +48,12 @@ El usuario duerme: no preguntar, decidir. Mirar el límite de sesión cada 5-10 
    - Nivel: xp por matar, recolectar, arcas y asedios. 12 talentos en 3 ramas (Marte, Minerva, Vulcano), reasignables gratis en la cama o pestaña «Talentos».
    - Arpía (vuela por encima de los muros, se lanza en picado) y Minotauro (jefe, en una arena propia o ruina de anillo 2; embestida, pisotón, hachazo; suelta gema segura y sube la dificultad de los asedios).
    Hechas: noches y asedios, gemas (`models/gemas.py`, `artifacts/gemas.mjs`, `artifacts/noche.mjs`).
-   **Pedido del usuario (26-12, de noche), va antes que los talentos:** panel de equipamiento con casco, collar, hombreras, pecho, guantes, pantalones, botas, abalorio y dos armas (principal y secundaria); se cambia solo entre esas dos. Armas del MVP, cada una un solo hueco: espada y escudo, doble espada, espadón a dos manos, lanza, arco y bastón de mago. Con el uso habitual en los juegos: p. ej. espada y escudo ataca con el básico y con el secundario se defiende y bloquea.
+   **Hecho, pedido del usuario (26-12):** panel de equipamiento con casco, collar, hombreras, pecho, guantes, pantalones, botas, abalorio y dos armas (principal y secundaria); se cambia solo entre esas dos. Armas del MVP, cada una un solo hueco: espada y escudo, doble espada, espadón a dos manos, lanza, arco y bastón de mago. Con el uso habitual en los juegos: p. ej. espada y escudo ataca con el básico y con el secundario se defiende y bloquea.
+   Diseño del equipamiento (`src/equipo.ts`, puro):
+   - Pieza = `Gear {k, n: nivel 1-3, g?: gemas}`. Jugador: `eq` (casco, collar, hombreras, pecho, guantes, pantalones, botas, abalorio, arma1, arma2), `pack` (sueltas, 24), `hand` (0/1). `p.w` sigue siendo el tipo de arma en la mano (índice de `WEAPONS`), `cmd.w` pasa a ser la mano pedida. Sustituye a `up`, `armor` y `set`; `save.ts` convierte las partidas viejas.
+   - Armas: 0 espada y escudo (secundario: cubrirse manteniendo; al levantarlo justo a tiempo, aturde), 1 lanza, 2 arco, 3 dobles (torbellino), 4 espadón (lento, ancho; golpe al suelo), 5 bastón (orbes; orbe grande que estalla).
+   - Armadura en 3 familias: lino (energía), cuero (daño), hierro (defensa). Joyas: 2 collares y 2 abalorios. Se hacen y se mejoran en el taller; las arcas y legionarios sueltan piezas.
+   - Héroe partido en mallas por ranura, con el aspecto de la familia por uniforme. Pestaña «Equipo» con retrato, ranuras a los lados y lo suelto debajo.
 4. [ ] Fase 3: noches y asedios con aviso, piezas que se rompen y reparan; gemas; nivel y talentos; arpías y Minotauro.
 5. [ ] Fase 4: animaciones (hay armas en las que el brazo va al revés), sonido, modelos.
 6. [ ] Pulido general sin fin: rendimiento, modelos, recetas y piezas nuevas.

@@ -241,6 +241,30 @@ export function createStage(canvas: HTMLCanvasElement) {
     },
     /** Lugares de los que salen pavesas. */
     get fires() { return fires; },
+    /** Retrato de un personaje, en un lienzo de `w`×`h`. Se pinta en una esquina de la pantalla, que se repinta en el mismo fotograma. */
+    portrait(who: THREE.Object3D, w: number, h: number) {
+      const set = new THREE.Scene(), eye = new THREE.PerspectiveCamera(20, w / h, 0.1, 50), key = new THREE.DirectionalLight('#ffe2bd', 4.2);
+      set.background = new THREE.Color('#5a2b1c');
+      set.environment = scene.environment;
+      set.environmentIntensity = 0.7;
+      key.position.set(3, 4, 2.4);
+      set.add(who, key, new THREE.HemisphereLight('#9fb4e6', '#5a4636', 1.5));
+      eye.position.set(6.1, 1.7, 2.1);
+      eye.lookAt(0.05, 0.8, 0);
+      const c = document.createElement('canvas'), k = renderer.getPixelRatio();
+      c.width = w * k;
+      c.height = h * k;
+      renderer.setRenderTarget(null);
+      renderer.setViewport(0, 0, w, h);
+      renderer.setScissor(0, 0, w, h);
+      renderer.setScissorTest(true);
+      renderer.render(set, eye);
+      renderer.setScissorTest(false);
+      renderer.setViewport(0, 0, innerWidth, innerHeight);
+      c.getContext('2d')!.drawImage(canvas, 0, canvas.height - h * k, w * k, h * k, 0, 0, w * k, h * k);
+      set.remove(who);
+      return c;
+    },
     /** Retrata un modelo sobre el rojo de las casillas (--slot), para los iconos de la interfaz. */
     icon(name: string, custom?: THREE.BufferGeometry) {
       const S = 112, g = custom ?? geometry(name), box = new THREE.Box3().setFromBufferAttribute(g.attributes.position as THREE.BufferAttribute);
@@ -254,7 +278,7 @@ export function createStage(canvas: HTMLCanvasElement) {
       set.add(mesh, key, new THREE.HemisphereLight('#9fb4e6', '#5a4636', 1.4));
       const long = box.max.x - box.min.x > 2.2 * (box.max.y - box.min.y); // armas y piezas tumbadas, en diagonal
       eye.position.copy(ball.center).add(new THREE.Vector3(long ? 0.2 : 1, long ? 0.5 : 0.75, 1).setLength(ball.radius * (long ? 5 : 5.4)));
-      if (box.max.x - box.min.x > 2) { ball.center.x += ball.radius * 0.62; eye.position.set(ball.center.x + 0.2, ball.center.y + 1, ball.center.z + 2.2); } // la lanza entera sería un hilo: solo la punta
+      if (box.max.x - box.min.x > 2.4) { ball.center.x += ball.radius * 0.62; eye.position.set(ball.center.x + 0.2, ball.center.y + 1, ball.center.z + 2.2); } // la lanza entera sería un hilo: solo la punta
       if (long) eye.up.set(-0.6, 1, 0);
       eye.lookAt(ball.center);
       renderer.setPixelRatio(1);

@@ -50,7 +50,6 @@ export const isPiece = (k: unknown): k is Piece => typeof k === 'string' && Obje
 
 export const MAX_LEVEL = 3;
 export const POWER = [0, 1, 1.3, 1.65]; // daño según el nivel del arma
-export const ARMOR = [1, 0.8, 0.65]; // parte del daño que pasa
 
 /** Herramientas, en el orden de sus ranuras. No ocupan sitio en la bolsa y se usan solas. */
 export const TOOLS = [{ id: 'hacha', name: 'Hacha', use: 'Árboles y plantas' }, { id: 'pico', name: 'Pico', use: 'Piedra y hierro' }] as const;
@@ -60,54 +59,31 @@ const TOOL_COSTS: (Bag | null)[][] = [
   [null, { madera: 3, piedra: 3 }, { hierro: 4, madera: 6 }, { hierro: 9, cuero: 4 }],
 ];
 
-type Gear = { up: number[]; armor: number; tools: number[] };
+type Hands = { tools: number[] };
 export type Station = 'taller' | 'hoguera' | 'mano';
 export type Recipe = { id: string; name: string; note: string; icon: string; cost: Bag | null };
-const WEAPON_COSTS: (Bag | null)[][] = [
-  [null, null, { hierro: 4, cuero: 2 }, { hierro: 10, cuero: 5 }],
-  [null, { madera: 8, cuero: 2, hierro: 1 }, { hierro: 5, madera: 6 }, { hierro: 11, cuero: 4 }],
-  [null, { madera: 10, fibra: 8, cuero: 2 }, { madera: 12, cuero: 4, hierro: 3 }, { hierro: 8, cuero: 8 }],
-];
-const WEAPON_IDS = ['gladius', 'lanza', 'arco'];
-const WEAPON_NAMES = ['Gladius', 'Lanza', 'Arco'];
 const ROMAN = ['', 'I', 'II', 'III'];
 
-function toolRecipe(p: Gear, i: number): Recipe {
+function toolRecipe(p: Hands, i: number): Recipe {
   const { id, name, use } = TOOLS[i], next = p.tools[i] + 1, max = next > MAX_LEVEL;
   return {
     id, icon: id, cost: max ? null : TOOL_COSTS[i][next], name: next === 1 ? name : `${name} ${ROMAN[Math.min(next, MAX_LEVEL)]}`,
     note: max ? 'Al máximo' : next === 1 ? `${use}` : `${Math.round((TOOL_SPEED[next] / TOOL_SPEED[next - 1] - 1) * 100)} % más rápido y +1 por recurso`,
   };
 }
-/** Recetas de una estación para un jugador; `mano`: sin estación, las primeras herramientas. Sin `cost`, ya está al máximo. */
-export function recipes(at: Station, p: Gear): Recipe[] {
+/** Recetas de una estación para un jugador (las de equipo están en `equipo.ts`); `mano`: sin estación, las primeras herramientas. Sin `cost`, ya está al máximo. */
+export function recipes(at: Station, p: Hands): Recipe[] {
   if (at === 'mano') return TOOLS.flatMap((_, i) => (p.tools[i] ? [] : [toolRecipe(p, i)]));
   if (at === 'hoguera') return [
     { id: 'asado', name: 'Carne asada', note: '+30 de vida y +10 de energía durante 10 min', icon: 'asado', cost: { carne: 1 } },
     { id: 'guiso', name: 'Guiso', note: '+35 de vida y +40 de energía durante 15 min', icon: 'guiso', cost: { carne: 2, higo: 2 } },
   ];
-  return [
-    ...WEAPON_IDS.map((id, w): Recipe => {
-      const next = p.up[w] + 1, max = next > MAX_LEVEL;
-      return {
-        id, icon: id, cost: max ? null : WEAPON_COSTS[w][next],
-        name: max ? `${WEAPON_NAMES[w]} ${ROMAN[MAX_LEVEL]}` : next === 1 ? WEAPON_NAMES[w] : `${WEAPON_NAMES[w]} ${ROMAN[next]}`,
-        note: max ? 'Al máximo' : next === 1 ? 'Arma nueva' : `Daño +${Math.round((POWER[next] / POWER[next - 1] - 1) * 100)} %`,
-      };
-    }),
-    {
-      id: 'armadura', icon: 'cuero', cost: p.armor >= 2 ? null : p.armor ? { cuero: 8, hierro: 8 } : { cuero: 6, fibra: 6 },
-      name: p.armor ? 'Coraza reforzada' : 'Coraza de cuero', note: p.armor >= 2 ? 'Al máximo' : `Recibes un ${p.armor ? 35 : 20} % menos de daño`,
-    },
-    ...TOOLS.map((_, i) => toolRecipe(p, i)),
-  ];
+  return TOOLS.map((_, i) => toolRecipe(p, i));
 }
 /** Aplica una receta ya pagada. */
-export function finish(p: Gear & { bag: Bag }, id: string) {
-  const w = WEAPON_IDS.indexOf(id), t = TOOLS.findIndex((o) => o.id === id);
+export function finish(p: Hands & { bag: Bag }, id: string) {
+  const t = TOOLS.findIndex((o) => o.id === id);
   if (t >= 0) p.tools[t]++;
-  else if (w >= 0) p.up[w]++;
-  else if (id === 'armadura') p.armor++;
   else give(p.bag, id as Item, 1);
 }
 
@@ -124,7 +100,5 @@ export const GEMS = {
 export type Gem = keyof typeof GEMS;
 export const GEM_LIST = Object.keys(GEMS) as Gem[];
 export const isGem = (k: unknown): k is Gem => typeof k === 'string' && Object.hasOwn(GEMS, k);
-/** Las que hay sueltas, y las engarzadas en cada arma por orden de hueco. */
 export type GemBag = Partial<Record<Gem, number>>;
-export type Sockets = (Gem | null)[][];
 export const nameOf = (k: Item | Gem) => (isGem(k) ? GEMS[k].name : ITEMS[k]);
