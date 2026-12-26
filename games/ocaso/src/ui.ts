@@ -3,7 +3,7 @@ import { COLORS, gearShape } from './actors.ts';
 import { ARMS, FAMILIES, GEAR, PACK, ROMAN, SLOTS, SLOT_NAMES, fitsSlot, gearName, gearNote, homeOf, isGear, make, statsOf, tellStats, upgradeCost, type Family, type Gear, type Slot } from './equipo.ts';
 import { FOOD, GEMS, GEM_LIST, ITEMS, MAX_LEVEL, POWER, PIECE_LIST, TOOLS, foodNote, nameOf, pieceInfo, recipes, type Bag, type Gem, type Item, type Piece, type Station } from './items.ts';
 import { SEEN, seenAt, spot, type Land } from './land.ts';
-import { WAVES, stock, maxHp, maxSt, specialCost, statsFor, RESPAWN, type Act, type Player } from './sim.ts';
+import { WAVES, ruined, stock, maxHp, maxSt, specialCost, statsFor, RESPAWN, type Act, type Player } from './sim.ts';
 import { BRANCHES, TALENTS, TOP_LEVEL, inBranch, levelOf, pointsLeft, whyNot, type Branch } from './talentos.ts';
 import { DUSK, NIGHT, dayOf, hour } from './noche.ts';
 import { focusable } from './focus.ts';
@@ -267,7 +267,8 @@ export function createUi(icon: (name: string, custom?: THREE.BufferGeometry) => 
     if ((!tab && !b) || me.act === 'down') return show(null);
     if (key === 'mapa') drawMap(big, 0, 0, 2.18, view, true);
     const bag = b?.piece === 'cofre' ? me.bag : stock(land, me.bag, key);
-    const sign = JSON.stringify([key, me.bag, bag, me.eq, me.pack, me.hand, me.tools, me.gems, me.xp, me.tal, arm, pick, scrapping, bench, b?.bag, me.food.map((f) => [f.k, Math.ceil(f.t / 60)])]);
+    const broken = b?.piece === 'taller' ? ruined(land, key) : { keys: [], cost: {} };
+    const sign = JSON.stringify([key, me.bag, bag, broken, me.eq, me.pack, me.hand, me.tools, me.gems, me.xp, me.tal, arm, pick, scrapping, bench, b?.bag, me.food.map((f) => [f.k, Math.ceil(f.t / 60)])]);
     if (sign === panelSign) return;
     const first = panelSign === '';
     panelSign = sign;
@@ -371,6 +372,7 @@ export function createUi(icon: (name: string, custom?: THREE.BufferGeometry) => 
       body.append(mine, list);
     } else if (b!.piece === 'taller') {
       const all = Object.keys(GEAR).filter((k) => !GEAR[k].rare), make1 = (k: string) => row(k, GEAR[k].name, gearNote(make(k)), GEAR[k].cost, bag, () => act(['hacer', key, k]));
+      if (broken.keys.length) list.append(row('muro', 'Reparar la base', `${broken.keys.length === 1 ? 'Una pieza dañada' : `${broken.keys.length} piezas dañadas`}. Si no alcanza para todo, empieza por lo más cercano`, broken.cost, bag, () => act(['restaurar', key])));
       if (bench === 0) list.append(...all.filter((k) => GEAR[k].slot === 'arma').map(make1));
       else if (bench === 1) for (const f of Object.keys(FAMILIES) as Family[]) list.append(heading(`Armadura ${FAMILIES[f].name}`), ...all.filter((k) => GEAR[k].family === f).map(make1));
       else if (bench === 2) list.append(...all.filter((k) => GEAR[k].slot === 'collar' || GEAR[k].slot === 'abalorio').map(make1));

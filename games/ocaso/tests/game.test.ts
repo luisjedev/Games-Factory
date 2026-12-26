@@ -2,7 +2,7 @@ import { TOP_LEVEL, cleanTalents, levelOf } from '../src/talentos.ts';
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import {
-  ATTACK, DODGE, GATHER, GUARD, MAX_HP, WEAPONS, maxSt, statsFor, RESPAWN, SPECIAL, STEP, act, addPlayer, angleTo, gatherTime, hurtEnemy, hurtPlayer, canSleep, damaged, maxHp, newWorld, reachable, waveOf, spawnEnemy, step,
+  ATTACK, DODGE, GATHER, GUARD, MAX_HP, WEAPONS, maxSt, statsFor, RESPAWN, SPECIAL, STEP, act, addPlayer, angleTo, gatherTime, hurtEnemy, hurtPlayer, canSleep, damaged, maxHp, newWorld, reachable, ruined, waveOf, spawnEnemy, step,
   type Cmd, type World,
 } from '../src/sim.ts';
 import { GEAR, SLOTS, bare as naked, make, wield } from '../src/equipo.ts';
@@ -524,6 +524,21 @@ test('el taller gasta primero la bolsa y luego los cofres cercanos, no los lejan
   assert.deepEqual(p.bag, {});
   assert.deepEqual(w.land.builds.get(near)!.bag, { [k]: 5 });
   assert.equal(w.land.builds.get(far)!.bag![k], 99);
+});
+
+test('desde el taller se repara toda la base, o hasta donde alcance', () => {
+  const w = arena(), p = w.players[0], c = spot('m|1|0');
+  w.land.apply(['b', 'm|1|0', 'taller', 0]);
+  for (const k of ['m|3|0', 'm|5|0', 'm|7|0']) { w.land.apply(['b', k, 'cofre', 0]); w.land.apply(['h', k, 80]); } // a la mitad: 4 de madera
+  Object.assign(p, { x: c.x, z: c.z + 1.5, bag: {} });
+  assert.deepEqual(ruined(w.land, 'm|1|0'), { keys: ['m|3|0', 'm|5|0', 'm|7|0'], cost: { madera: 12 } });
+  assert.equal(act(w, p, ['restaurar', 'm|1|0']), 'Faltan materiales');
+  p.bag = { madera: 9 };
+  assert.equal(act(w, p, ['restaurar', 'm|1|0'], true), null);
+  assert.equal(p.bag.madera, 9, 'comprobar no gasta');
+  assert.equal(act(w, p, ['restaurar', 'm|1|0']), null);
+  assert.equal(p.bag.madera, 1);
+  assert.deepEqual(ruined(w.land, 'm|1|0').keys, ['m|7|0']);
 });
 
 test('el ciervo huye de quien se acerca, no ataca y se calma lejos', () => {

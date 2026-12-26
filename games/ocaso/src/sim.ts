@@ -919,7 +919,7 @@ function revive(w: World, p: Player) {
 /** Lo que hace un jugador fuera del combate. */
 export type Act =
   | ['poner', Piece, string, number] | ['quitar', string] | ['hacer', string, string] | ['comer', Item]
-  | ['meter' | 'sacar', string, Item] | ['usar', string] | ['reparar', string]
+  | ['meter' | 'sacar', string, Item] | ['usar', string] | ['reparar', string] | ['restaurar', string] // restaurar: toda la base, desde un taller
   | ['gema', number, number, Gem | ''] // mano, hueco y gema; vacía, la quita
   | ['talento', Talent] | ['olvidar'] // olvidar devuelve todos los puntos
   | ['equipar', number, Slot] | ['guardar', Slot] | ['deshacer', number] | ['mejorar', string, Slot | number]; // número: lugar entre lo suelto
@@ -946,6 +946,14 @@ export function reachable(land: Land, p: Vec, time = Infinity): string | null {
   return found;
 }
 const isNear = (key: string, p: Vec) => { const c = spot(key); return Math.hypot(c.x - p.x, c.z - p.z) < 3.4; };
+
+/** Todo lo dañado alrededor de un taller, de cerca a lejos, y lo que cuesta en total. */
+export function ruined(land: Land, key: string): { keys: string[]; cost: Bag } {
+  const c = spot(key), cost: Bag = {};
+  const keys = [...land.builds].filter(([k, b]) => b.hp !== undefined && dist(spot(k), c) < 40).map(([k]) => k).sort((a, b) => dist(spot(a), c) - dist(spot(b), c));
+  for (const k of keys) for (const [i, n] of Object.entries(repairCost(land.builds.get(k)!))) give(cost, i as Item, n);
+  return { keys, cost };
+}
 
 /** Los cofres que surten a un taller u hoguera. */
 const chestsBy = (land: Land, key: string) => {
@@ -1148,6 +1156,18 @@ export function act(w: Pick<World, 'land'> & Partial<World>, p: Player, a: Act, 
     if (typeof y === 'number') p.pack = p.pack.map((o, i) => (i === y ? better : o));
     else p.eq = { ...p.eq, [y as Slot]: better };
     emit(real, 'craft', p, 0, g.k, p.id);
+  } else if (kind === 'restaurar') {
+    if (typeof x !== 'string' || land.builds.get(x)?.piece !== 'taller' || !isNear(x, p)) return 'Acércate más';
+    let done = 0;
+    for (const k of ruined(land, x).keys) { // lo que alcance, empezando por lo más cercano
+      const b = land.builds.get(k)!, cost = repairCost(b);
+      if (!has(stock(land, p.bag, x), cost)) continue;
+      if (dry) return null;
+      spend(real, p, x, cost);
+      change(real, ['h', k, pieceInfo(b.piece).hp!]);
+      if (++done < 7) emit(real, 'repair', spot(k), 0, b.piece, p.id); // con unas pocas chispas basta
+    }
+    if (!done) return 'Faltan materiales';
   } else if (kind === 'reparar') {
     const b = typeof x === 'string' ? land.builds.get(x) : undefined;
     if (b?.hp === undefined || !isNear(x as string, p)) return 'Acércate más';
