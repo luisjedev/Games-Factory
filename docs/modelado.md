@@ -81,9 +81,9 @@ Fallos que no avisan:
 - **Modificadores ignorados:** `obj.data` es la malla original. La final está en `obj.evaluated_get(depsgraph).data`.
 - **`context is incorrect`:** los `bpy.ops` dependen del objeto activo y del modo. `bmesh` y `bpy.data` no.
 
-Objetos con fuego: malla y textura de Tripo, apagados (`games/ocaso/models/fuegos.py`); llama, brasas, humo y luz los pone el juego (`src/fuego.ts`). Toda pieza que se repita acaba en `aligera()`.
+Objetos con fuego: malla y textura de Tripo, apagados (`~/Desktop/Files/ocaso/models/fuegos.py`); llama, brasas, humo y luz los pone el juego (`src/fuego.ts`). Toda pieza que se repita acaba en `aligera()`.
 
-Utilidades compartidas: `scripts/malla.py` (tubos, esferas, cuerpos por secciones, ruido, oclusión) y `games/ocaso/models/_figura.py` (personajes con esqueleto y pesos, telas, mechones). En ambas el color va por vértice y el UV lleva datos: u = metal, v = teñido o viento.
+Utilidades compartidas: `scripts/malla.py` (tubos, esferas, cuerpos por secciones, ruido, oclusión) y `~/Desktop/Files/ocaso/models/_figura.py` (personajes con esqueleto y pesos, telas, mechones). En ambas el color va por vértice y el UV lleva datos: u = metal, v = teñido o viento.
 
 Los fallos que ya nos han pasado al modelar están en [errores](errores.md).
 
