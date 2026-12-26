@@ -456,7 +456,7 @@ const arrows = ['flecha', 'jabalina', 'orbe'].map((name) => {
 const dummy = new THREE.Object3D();
 const HERO = 99, hero = addPlayer(newWorld(1), 0, '');
 Object.assign(hero, { x: -2.3, z: -2.3, a: Math.PI / 4 + 0.35, inv: 0 });
-let snapCamera = true, far = 28;
+let snapCamera = true, far = 28, lastX = 0, lastZ = 0;
 let lastAct = 'idle';
 
 /** Barra de vida sobre un enemigo herido. El jefe tiene la suya arriba. */
@@ -839,6 +839,11 @@ function draw(dt: number) {
   if (me && dt > 0) {
     const fire = Math.min(99, ...stage.fires.map((f) => Math.hypot(f.x - me.x, f.z - me.z)));
     ambience(me.x, me.z, dark(view.time), !!view.raid?.wave || enemies.some((e) => e.k === 'minotauro' && e.mad), Math.max(0, 1 - Math.max(0, land.shore(me.x, me.z)) / 26), Math.max(0, 1 - fire / 9));
+  }
+  if (me) { // al reaparecer lejos, la cámara salta con él en vez de cruzar la isla
+    if (Math.hypot(me.x - lastX, me.z - lastZ) > 4) snapCamera = true;
+    lastX = me.x;
+    lastZ = me.z;
   }
   terrain.update(me?.x ?? hero.x, me?.z ?? hero.z, dt, snapCamera);
   base.update(me, players, enemies, view.time, dt);
