@@ -5,7 +5,7 @@ import { TALENT_LIST, TOP_LEVEL, before, cleanTalents, levelOf, whyNot, type Tal
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import {
-  AID, ATTACK, DODGE, GATHER, GUARD, KINDS, MAX_HP, WEAPONS, maxSt, statsFor, RESPAWN, SPECIAL, STEP, act, addPlayer, angleTo, gatherTime, hurtEnemy, hurtPlayer, canSleep, damaged, maxHp, biting, newWorld, priceFor, promote, reachable, ruined, waveOf, spawnEnemy, step,
+  AID, ATTACK, DODGE, GATHER, GUARD, RUN, KINDS, MAX_HP, WEAPONS, maxSt, statsFor, RESPAWN, SPECIAL, STEP, act, addPlayer, angleTo, gatherTime, hurtEnemy, hurtPlayer, canSleep, damaged, maxHp, biting, newWorld, priceFor, promote, reachable, ruined, waveOf, spawnEnemy, step,
   type Cmd, type World,
 } from '../src/sim.ts';
 import { GEAR, SLOTS, bare as naked, compare, make, times, wield } from '../src/equipo.ts';
@@ -58,7 +58,7 @@ test('en diagonal no se corre más y no se sale de la isla', () => {
   run(a, 0.5, { x: 1 });
   run(b, 0.5, { x: 1, z: 1 });
   assert.ok(Math.abs(a.players[0].x - Math.hypot(b.players[0].x, b.players[0].z)) < 1e-6);
-  run(a, 30, { x: 1 });
+  run(a, 60, { x: 1 });
   const p = a.players[0], shore = a.land.shore(p.x, p.z);
   assert.ok(shore > 0.8 && shore < 3, String(shore));
 });
@@ -67,7 +67,7 @@ test('al golpear se avanza sin tirones: la velocidad nunca cambia de golpe', () 
   for (const x of [0, 1]) {
     const w = arena(), p = w.players[0];
     run(w, 0.5, { x });
-    let speed = x ? 6.4 : 0;
+    let speed = x ? 3.2 : 0;
     for (let i = 0; i < 120; i++) {
       const from = { x: p.x, z: p.z };
       run(w, STEP, { x, a: Math.PI / 2, b: ATTACK });
@@ -100,6 +100,25 @@ test('el escudo del legionario para golpes ligeros de frente, pero no los pesado
   });
   assert.ok(light > 0 && light < 5);
   assert.ok(heavy >= 15);
+});
+
+test('correr dobla el paso, gasta energía poco a poco y al agotarse se sigue andando', () => {
+  const far = (b: number, secs = 1) => { const w = arena(), p = w.players[0]; run(w, secs, { x: 1, b }); return p; };
+  const walk = far(0), sprint = far(RUN);
+  assert.ok(Math.abs(sprint.x / walk.x - 2) < 0.1, `${walk.x} ${sprint.x}`);
+  assert.equal(walk.st, 100);
+  assert.ok(sprint.st > 88 && sprint.st < 95, String(sprint.st));
+  const w = arena(), p = w.players[0];
+  p.st = 5;
+  run(w, 0.1, { b: RUN, x: 1 });
+  assert.equal(p.run, false, 'sin aliento no se echa a correr');
+  p.st = 25;
+  run(w, 2.7, { b: RUN, x: 1 });
+  assert.ok(p.run && p.st < 2, 'quien ya corre apura hasta el final');
+  run(w, 0.5, { b: RUN, x: 1 });
+  assert.equal(p.run, false);
+  run(w, 0.5, { b: RUN });
+  assert.equal(p.run, false, 'parado no gasta');
 });
 
 test('rodar evita el daño y corta un ataque', () => {
@@ -297,7 +316,7 @@ test('se construye en la cuadrícula, los muros paran a los enemigos y las puert
   run(w, 2, { z: 1 });
   assert.ok(p.z < 3.5, 'el muro no para');
   Object.assign(p, { x: -1, z: 2 });
-  run(w, 0.6, { z: 1 });
+  run(w, 1.2, { z: 1 });
   assert.ok(p.z > 4.5, 'la puerta no deja pasar');
   const foe = { x: -1, z: 3 };
   w.land.collide(Object.assign(foe, { z: 3.7 }), 0.5, false);
@@ -1205,7 +1224,7 @@ test('quien deja de dar señales sale de la partida', () => {
 
 test('las órdenes inválidas de la red se descartan y las exageradas se recortan', () => {
   for (const bad of [null, 'x', [1, 2], [1, NaN, 0, 0, 0, 0, 0], [1, 0, 0, 0, 0, 7, 0], [1, 0, 0, 0, 0, 0.5, 0], [1, null, 0, 0, 0, 0, 0]]) assert.equal(readCmd(bad), null);
-  assert.deepEqual(readCmd([1, 50, -50, 1, 255, 2, 9]), { n: 1, x: 1, z: -1, a: 1, b: 31, w: 2, l: 1 });
+  assert.deepEqual(readCmd([1, 50, -50, 1, 255, 2, 9]), { n: 1, x: 1, z: -1, a: 1, b: 63, w: 2, l: 1 });
 });
 
 test('el invitado construye, ve lo de los demás y al volver conserva lo suyo', () => {
@@ -1352,4 +1371,14 @@ test('cuevas: entrar, vencer al jefe, llevarse el botín y que vuelva más difí
   assert.equal(land.dens[1].level, levelIn(1, 1));
   assert.ok(w.drops.every((d) => caveAt(d) === -1), 'lo caído dentro sale a la boca');
   assert.equal(act(w, p, ['usar', 'cueva|1']), null);
+});
+
+test('el stick mueve el foco en un solo sentido, sin saltos en la diagonal', async () => {
+  const { stickWay } = await import('../src/focus.ts');
+  assert.equal(stickWay(0.3, 0.2), undefined);
+  assert.equal(stickWay(0.1, 0.9), 'down');
+  assert.equal(stickWay(0.7, 0.72, 'right'), 'right'); // en la diagonal sigue como iba
+  assert.equal(stickWay(0.3, -0.9, 'right'), 'up');
+  assert.equal(stickWay(-0.45, 0, 'left'), 'left'); // al aflojar no se suelta y vuelve a pulsar
+  assert.equal(stickWay(-0.2, 0, 'left'), undefined);
 });

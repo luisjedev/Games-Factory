@@ -11,7 +11,7 @@ import { createCaves } from './gruta.ts';
 import { createStall } from './puesto.ts';
 import { createRods } from './pesca.ts';
 import { type Gem, GEMS, ITEMS, PIECE_LIST, ROD, isGem, FOOD, pieceInfo, readyOf, recipeOf, type Item, type Station } from './items.ts';
-import { moveFocus, type Way } from './focus.ts';
+import { moveFocus, stickWay, type Way } from './focus.ts';
 import { Land, NODES, dist, keyAt, spot, type NodeKind } from './land.ts';
 import { CODE_CHARS, CODE_LENGTH, cleanCode, joinRoom, openRoom, type Room } from './link.ts';
 import { EMPTY, GuestSession, HostSession, cleanName, type Session } from './net.ts';
@@ -124,8 +124,8 @@ function saveNow() {
 const since = (seconds: number) => (seconds < 3600 ? `${Math.max(1, Math.round(seconds / 60))} min` : `${Math.floor(seconds / 3600)} h ${Math.round((seconds % 3600) / 60)} min`);
 
 const HELP = {
-  teclado: [['WASD', 'moverte'], ['Ratón', 'apuntar'], ['Clic izquierdo', 'atacar: 3 clics, 3 golpes'], ['Clic derecho', 'especial, o cubrirte'], ['Espacio', 'rodar'], ['1 2 o rueda', 'cambiar de arma'], ['E', 'usar, pescar, o mantener para recolectar'], ['F', 'comer'], ['B', 'construir'], ['Tab, C, T y M', 'bolsa, equipo, talentos y mapa'], ['Esc', 'menú']],
-  mando: [['Stick izquierdo', 'moverte'], ['Stick derecho', 'apuntar (opcional)'], ['X o RT', 'atacar: 3 pulsaciones, 3 golpes'], ['Y o LT', 'ataque especial'], ['B', 'rodar'], ['A', 'usar o rodar; mantener, recolectar'], ['LB y RB', 'cambiar de arma'], ['Cruceta ↑', 'construir'], ['Cruceta ↓', 'comer'], ['Vista', 'bolsa; LB y RB, equipo y más'], ['Menú', 'abrir el menú']],
+  teclado: [['WASD', 'moverte'], ['Ratón', 'apuntar'], ['Clic izquierdo', 'atacar: 3 clics, 3 golpes'], ['Clic derecho', 'especial, o cubrirte'], ['Mayús', 'correr: gasta energía'], ['Espacio', 'rodar'], ['1 2 o rueda', 'cambiar de arma'], ['E', 'usar, pescar, o mantener para recolectar'], ['F', 'comer'], ['B', 'construir'], ['Tab, C, T y M', 'bolsa, equipo, talentos y mapa'], ['Esc', 'menú']],
+  mando: [['Stick izquierdo', 'moverte'], ['Stick derecho', 'apuntar (opcional)'], ['RT', 'correr: gasta energía'], ['X', 'atacar: 3 pulsaciones, 3 golpes'], ['Y o LT', 'ataque especial'], ['B', 'rodar'], ['A', 'usar o rodar; mantener, recolectar'], ['LB y RB', 'cambiar de arma'], ['Cruceta ↑', 'construir'], ['Cruceta ↓', 'comer'], ['Vista', 'bolsa; LB y RB, equipo y más'], ['Menú', 'abrir el menú']],
 };
 let helpFor = '';
 function showHelp() {
@@ -400,35 +400,36 @@ function toggleMenu() {
 }
 
 // Menús con mando: la cruceta o el stick mueven el foco y A pulsa. Sobre el código, arriba y abajo cambian la letra.
-let padBefore = new Set<string>(), repeat = Infinity;
+let padBefore = new Set<string>(), repeat = Infinity, stick: Way | undefined;
 const WAYS: Record<string, Way> = { ArrowUp: 'up', KeyW: 'up', ArrowDown: 'down', KeyS: 'down', ArrowLeft: 'left', KeyA: 'left', ArrowRight: 'right', KeyD: 'right' };
 addEventListener('keydown', (e) => {
   const box = menu.hidden ? $('#panel') : menu, way = WAYS[e.code], typing = e.target instanceof HTMLInputElement;
   if (box.hidden || !way || (typing && !/^Arrow(Up|Down)$/.test(e.code))) return;
   e.preventDefault();
-  moveFocus(box, way);
+  moveFocus(box, way, false, !e.repeat);
 });
 function menuPad() {
   const pad = gamepads()[0], now = new Set<string>();
   if (pad) {
     const { axes, buttons } = pad, on = (i: number) => buttons[i].pressed;
-    if (on(12) || axes[1] < -0.6) now.add('up');
-    if (on(13) || axes[1] > 0.6) now.add('down');
-    if (on(14) || axes[0] < -0.6) now.add('left');
-    if (on(15) || axes[0] > 0.6) now.add('right');
+    stick = stickWay(axes[0], axes[1], stick);
+    (['up', 'down', 'left', 'right'] as const).forEach((k, i) => { if (on(12 + i) || (stick === k && ![12, 13, 14, 15].some(on))) now.add(k); });
     if (on(0)) now.add('ok');
     if (on(1)) now.add('back');
     if (on(9)) now.add('menu');
     if (on(4)) now.add('prev');
     if (on(5)) now.add('next');
   }
+  if (now.size) input.device = 'mando'; // en los menús no se leen los controles del juego
   const hit = (k: string) => now.has(k) && !padBefore.has(k);
   // Con la dirección mantenida, el foco sigue avanzando.
-  const held = (['up', 'down', 'left', 'right'] as const).find((k) => now.has(k)), time = performance.now();
+  const ways = ['up', 'down', 'left', 'right'] as const, held = ways.find(hit) ?? ways.find((k) => now.has(k)), time = performance.now();
   let way: Way | undefined;
   if (!held) repeat = Infinity;
-  else if (hit(held) || time > repeat) { way = held; repeat = time + (hit(held) ? 380 : 110); }
+  else if (hit(held) || time > repeat) { way = held; repeat = time + (hit(held) ? 340 : 95); }
   const box = menu.hidden ? $('#panel') : menu;
+  // El stick derecho desplaza la lista sin mover el foco.
+  if (pad && !box.hidden && Math.abs(pad.axes[3]) > 0.25) (document.activeElement?.closest('.list') ?? box.querySelector('.list') ?? box).scrollTop += pad.axes[3] * 14;
   if (hit('menu') && session) toggleMenu();
   else if (!box.hidden) {
     const editing = document.activeElement === codeInput && codeInput.value.length > 0;
@@ -437,7 +438,7 @@ function menuPad() {
       codeInput.value = v.slice(0, -1) + CODE_CHARS[(i + (hit('down') ? 1 : CODE_CHARS.length - 1)) % CODE_CHARS.length];
     } else if (document.activeElement === codeInput && hit('right') && codeInput.value.length < CODE_LENGTH) codeInput.value += 'A';
     else if (editing && hit('left')) codeInput.value = codeInput.value.slice(0, -1);
-    else if (way) moveFocus(box, way);
+    else if (way) moveFocus(box, way, true, hit(way));
     else if (box !== menu && (hit('next') || hit('prev'))) ui.turn(hit('next') ? 1 : -1);
     else if (hit('ok')) {
       const el = document.activeElement;

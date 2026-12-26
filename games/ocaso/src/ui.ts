@@ -266,7 +266,11 @@ export function createUi(icon: (name: string, custom?: THREE.BufferGeometry) => 
       const foot = el('em', bad ? 'bad' : '', extra);
       tip.replaceChildren(el('b', '', name), el('span', '', note), ...(extra ? [foot] : []), ...(change.length ? [el('em', 'vs', 'Al ponértela:')] : []), ...change.map(([t, good]) => el('em', good ? '' : 'bad', t)));
       tip.hidden = false;
+      tip.classList.toggle('side', pad);
       const r = b.getBoundingClientRect(), t = tip.getBoundingClientRect(), x = Math.max(8, Math.min(innerWidth - t.width - 8, r.left + r.width / 2 - t.width / 2)), over = r.top - t.height - 10;
+      // Con mando, al lado del panel si cabe: encima taparía lo siguiente que se quiere mirar.
+      const p = panel.getBoundingClientRect();
+      if (pad && p.right + t.width + 20 < innerWidth) { tip.style.translate = `calc(${p.right + 12}px / var(--ui)) calc(${Math.max(8, Math.min(innerHeight - t.height - 8, r.top))}px / var(--ui))`; return; }
       tip.style.translate = `calc(${x}px / var(--ui)) calc(${over > 8 ? over : r.bottom + 10}px / var(--ui))`;
     };
     // El foco puede desplazar la lista: se coloca cuando ya está quieta.
@@ -318,14 +322,17 @@ export function createUi(icon: (name: string, custom?: THREE.BufferGeometry) => 
     const first = panelSign === '';
     cooking = null;
     panelSign = sign;
-    const was = focusable(panel).indexOf(document.activeElement as HTMLElement), scroll = panel.querySelector('.list')?.scrollTop ?? 0;
+    const held = panel.contains(document.activeElement) ? document.activeElement as HTMLElement : null, was = held?.getBoundingClientRect(), what = held && same(held);
+    const scrolls = [...panel.querySelectorAll('.list')].map((l) => l.scrollTop);
     const head = el('header'), body = el('div', 'body'), list = el('div', 'list');
     head.append(el('h2', '', tab ? tab[1] : stall ? 'Mercader' : pieceInfo(b!.piece).name));
-    if (tab) head.append(...TABS.map(([k, label]) => button(`tab soft${k === key ? ' on' : ''}`, label, () => show(k))));
-    if (b?.piece === 'taller') head.append(...BENCH.map((label, i) => button(`tab soft${i === bench ? ' on' : ''}`, label, () => { bench = i; })));
+    const shoulder = (k: string) => el('kbd', '', k);
+    if (tab) head.append(shoulder('LB'), ...TABS.map(([k, label]) => button(`tab soft${k === key ? ' on' : ''}`, label, () => show(k))), shoulder('RB'));
+    if (b?.piece === 'taller') head.append(shoulder('LB'), ...BENCH.map((label, i) => button(`tab soft${i === bench ? ' on' : ''}`, label, () => { bench = i; })), shoulder('RB'));
     const close = button('close soft', '✕', () => show(null));
     close.setAttribute('aria-label', 'Cerrar');
-    head.append(close);
+    head.append(shoulder('B'), close);
+    panel.classList.toggle('pad', pad);
     hush();
     panel.classList.toggle('wide', b?.piece === 'cofre' || b?.piece === 'hoguera' || b?.piece === 'horno' || stall !== null || key === 'talentos');
     const craft = (at: Station, from: string) => recipes(at, me).map((r) => row(r.icon, r.name, r.note, r.cost && at === 'taller' ? priceFor(me, r.cost) : r.cost, bag, () => act(['hacer', from, r.id])));
@@ -487,10 +494,16 @@ export function createUi(icon: (name: string, custom?: THREE.BufferGeometry) => 
     if (!tab && b && b.piece !== 'cofre' && JSON.stringify(bag) !== JSON.stringify(me.bag)) list.prepend(el('p', '', 'Cuenta también lo guardado en los cofres cercanos'));
     panel.replaceChildren(head, body);
     cooking?.(view.time);
-    const can = focusable(panel), start = can.indexOf((body.querySelector('button:not(:disabled):not(h3 button)') ?? close) as HTMLElement);
-    can[first ? Math.max(0, start) : Math.max(0, Math.min(was, can.length - 1))]?.focus();
-    list.scrollTop = scroll;
+    if (!first) panel.querySelectorAll('.list').forEach((l, i) => { l.scrollTop = scrolls[i] ?? 0; });
+    // El foco sigue donde estaba: en lo mismo si no se ha ido lejos, y si no en lo que ocupa su sitio.
+    let near = Infinity, next = body.querySelector<HTMLElement>('button:not(:disabled):not(h3 button)') ?? close;
+    if (!first && was) for (const e of focusable(panel)) {
+      const r = e.getBoundingClientRect(), off = Math.hypot(r.left - was.left, r.top - was.top) + (same(e) === what ? 0 : 130);
+      if (off < near) { near = off; next = e; }
+    }
+    next.focus({ preventScroll: !first });
   }
+  const same = (e: HTMLElement) => e.querySelector('img')?.src ?? e.textContent;
 
   /** Qué hacer ahora, deducido de lo que ya se ha hecho. */
   function hint(me: Player, l: Land, d: Device) {
@@ -546,7 +559,7 @@ export function createUi(icon: (name: string, custom?: THREE.BufferGeometry) => 
     },
     /** `use`: lo que hay a mano, ya en palabras. */
     update(view: View, dt: number, use: Prompt | null, device: Device) {
-      pad = device === 'mando';
+      if (pad !== (device === 'mando')) { pad = !pad; panel.classList.toggle('pad', pad); hush(); if (pad) document.activeElement?.dispatchEvent(new Event('focus')); }
       const { me, players } = view;
       for (const [k, t] of toasts) if ((t.t -= dt) <= 0) { t.e.remove(); toasts.delete(k); }
       if (sayLeft > 0 && (sayLeft -= dt) <= 0) $('#say').hidden = true;

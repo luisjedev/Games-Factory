@@ -1,13 +1,13 @@
 // Teclado y ratón, o mando de Xbox. Devuelve órdenes ya giradas a los ejes del mundo.
 import { ARMS } from './equipo.ts';
-import { ATTACK, DODGE, GATHER, GUARD, KINDS, PLAYER_R, SPECIAL, angleDiff, angleTo, type Cmd, type Vec } from './sim.ts';
+import { ATTACK, DODGE, GATHER, GUARD, KINDS, PLAYER_R, RUN, SPECIAL, angleDiff, angleTo, type Cmd, type Vec } from './sim.ts';
 import type { View } from './net.ts';
 
 const MOVE: Record<string, [number, number]> = {
   KeyW: [0, -1], ArrowUp: [0, -1], KeyS: [0, 1], ArrowDown: [0, 1],
   KeyA: [-1, 0], ArrowLeft: [-1, 0], KeyD: [1, 0], ArrowRight: [1, 0],
 };
-const BUTTONS: Record<string, number> = { KeyJ: ATTACK, KeyK: SPECIAL, Space: DODGE, ShiftLeft: DODGE };
+const BUTTONS: Record<string, number> = { KeyJ: ATTACK, KeyK: SPECIAL, Space: DODGE };
 const DEAD_ZONE = 0.2;
 // El golpe busca al enemigo que queda más de frente. Con ratón solo corrige un poco: manda quien apunta.
 const ASSIST = { keys: { range: 6, angle: 0.95 }, mouse: { range: 4.5, angle: 0.5 }, bow: { range: 14, angle: 0.13 } };
@@ -46,7 +46,7 @@ export type Input = {
   readonly holding: boolean;
   clear(): void;
   /** Último aparato usado, para enseñar sus controles. */
-  readonly device: 'teclado' | 'mando';
+  device: 'teclado' | 'mando';
 };
 
 export function createInput(canvas: HTMLCanvasElement): Input {
@@ -80,7 +80,7 @@ export function createInput(canvas: HTMLCanvasElement): Input {
       if (BUTTONS[e.code] !== DODGE) mouse = null; // quien ataca con el teclado no apunta con el ratón
       taps |= BUTTONS[e.code];
     }
-    if (e.code === 'KeyE' || e.code === 'KeyK') held.add(e.code);
+    if (e.code === 'KeyE' || e.code === 'KeyK' || e.code.startsWith('Shift')) held.add(e.code);
     if (/^Digit[12]$/.test(e.code) && both) hand = Number(e.code[5]) - 1;
     if (e.code === 'KeyQ') swap();
   });
@@ -116,6 +116,7 @@ export function createInput(canvas: HTMLCanvasElement): Input {
       return presses.splice(0);
     },
     get device() { return device; },
+    set device(d) { device = d; },
     read(view, mouseAim) {
       if (view.me) { both = ARMS.every((s) => view.me!.eq[s]); if (!both) hand = view.me.hand; }
       let x = 0, y = 0, aim: number | null = null;
@@ -125,6 +126,7 @@ export function createInput(canvas: HTMLCanvasElement): Input {
       for (const code of held) {
         if (code in MOVE) { x += MOVE[code][0]; y += MOVE[code][1]; }
         else if (code === 'KeyK') b |= GUARD;
+        else if (code.startsWith('Shift')) b |= RUN;
         else if (self.gatherable) b |= GATHER;
       }
       for (const { axes, buttons } of gamepads()) {
@@ -133,7 +135,8 @@ export function createInput(canvas: HTMLCanvasElement): Input {
         if (on.some(Boolean) || left || right) { device = 'mando'; mouse = null; }
         if (left) { x += axes[0]; y += axes[1]; }
         if (right) { const d = toWorld(axes[2], axes[3]); aim = Math.atan2(d.x, d.z); }
-        if (tap(2) || tap(7)) b |= ATTACK;
+        if (tap(2)) b |= ATTACK;
+        if (on[7]) b |= RUN;
         if (tap(3) || tap(6)) b |= SPECIAL;
         if (on[3] || on[6]) b |= GUARD;
         if ((tap(0) && !self.usable && !self.gatherable) || tap(1)) b |= DODGE;

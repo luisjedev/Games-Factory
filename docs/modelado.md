@@ -31,7 +31,7 @@ Si Blender está en otra ruta: `BLENDER=/ruta/a/blender pnpm model ...`
 
 ## Tripo: seres vivos
 
-Tripo pone malla y textura; el esqueleto y las animaciones son nuestros (sus animaciones de cuadrúpedo son solo «andar», y los golpes van al compás de las reglas). Unos 50 créditos por criatura.
+Tripo pone malla y textura; el esqueleto es nuestro, y las animaciones de las criaturas también (sus animaciones de cuadrúpedo son solo «andar», y los golpes van al compás de las reglas). Unos 50 créditos por criatura.
 
 1. **Generar** con `tripo_text_to_model`: `hd`, `v3.5-20261108`, `face_limit` 18000-24000, `texture_quality: standard`, `pbr` y `delight`. Una clave de idempotencia por criatura y versión. En el texto: anatomía y número exacto de patas, «Stylized hand-painted fantasy game creature, painterly texture, clean silhouette», postura neutra (T en los de dos patas; patas rectas y separadas en los de cuatro) y sin armas, peana ni suelo. Nada personal ni del proyecto.
 2. **Mirar las cuatro vistas antes de atar.** Si la anatomía falla, repetir: «monstruoso», «hombreras» o «capa de pelo» convierten a un animal en gorila o le añaden patas; van en `negative_prompt` junto a `arms, hands, extra limbs, bipedal`.
@@ -51,6 +51,10 @@ Tripo pone malla y textura; el esqueleto y las animaciones son nuestros (sus ani
 - `scripts/atlas.py` reúne todas las texturas en una y deja en el rojo del mapa de metal una máscara para teñir (color del jugador, nivel del arma).
 - Armas: di «punta arriba, mango abajo» y aun así mira cómo vienen. El mango puede no ir por el centro y las cruces salen enormes (`FINO`).
 - Blender +Z es +Y en el juego: el filo del modelo mira hacia `Ru` de la pose.
+- **Personaje humano: animaciones de Tripo, no poses a mano.** Las poses por código se ven ortopédicas por mucho que se afinen. `tripo_text_to_motion` da movimiento humano; `tripo_retarget_model` lo pasa a un modelo con esqueleto y se exporta en GLB. En Ocaso, `models/movimientos.mjs` lo hornea en un `.bin` de 150 kB (giros respecto al reposo): `node models/movimientos.mjs` tras cambiar `CLIPS`, y `… ver <clip> <t0> <t1>` da la trayectoria de las manos para elegir el corte y el instante del golpe. `src/clips.ts` lo reproduce.
+  - El esqueleto necesita columna, cuello, clavículas y puntera; con un solo hueso de torso el movimiento se pierde.
+  - El golpe se estira en el tiempo para que dé cuando dicen las reglas, y los pasos avanzan según los metros recorridos: así los pies no patinan.
+  - Lo que se lleva en la mano no viene en el movimiento: cada arma declara cómo se agarra (`CARRY` y `STRIKE` en `actors.ts`).
 
 ## Si un script falla
 

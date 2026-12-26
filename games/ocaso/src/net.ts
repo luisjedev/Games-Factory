@@ -7,7 +7,7 @@ import {
   type Act, type Cmd, type Drop, type Enemy, type Ev, type Kind, type Player, type Raid, type SavedPlayer, type Shot, type World,
 } from './sim.ts';
 
-export const VERSION = 30; // súbelo al cambiar el protocolo o las reglas
+export const VERSION = 31; // súbelo al cambiar el protocolo o las reglas
 const SNAP_EVERY = 3; // pasos entre fotos: 20 por segundo
 const DELAY = 6; // pasos de retraso con los que el invitado ve a los demás, para interpolar
 const SILENCE = 8; // segundos sin noticias para dar por perdido a alguien
@@ -46,7 +46,7 @@ export function readCmd(raw: unknown): Cmd | null {
   if (!Array.isArray(raw) || raw.length !== 7 || !raw.every(Number.isFinite)) return null;
   const [n, x, z, a, b, w, l] = raw as number[];
   if (!Number.isInteger(n) || !Number.isInteger(b) || w < 0 || w > 2 || !Number.isInteger(w)) return null;
-  return { n, x: Math.max(-1, Math.min(1, x)), z: Math.max(-1, Math.min(1, z)), a, b: b & 31, w, l: Math.max(0, Math.min(1, l)) };
+  return { n, x: Math.max(-1, Math.min(1, x)), z: Math.max(-1, Math.min(1, z)), a, b: b & 63, w, l: Math.max(0, Math.min(1, l)) };
 }
 
 type Guest = { link: Link; id: number; key: string; queue: Cmd[]; ack: number; seen: number; quiet: number; acts: number };

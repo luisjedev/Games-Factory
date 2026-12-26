@@ -313,6 +313,10 @@ test('se maneja entero con un mando de Xbox', async ({ page }) => {
   await axes(1, 0, 0, 0);
   await expect.poll(async () => (await player()).x).toBeGreaterThan(start.x + 0.5);
   await axes(0, 0, 0, 0);
+  // RT mantenido corre y gasta energía.
+  await axes(1, 0, 0, 0); await button(7, true);
+  await expect.poll(async () => { const p = await player(); return p.run && p.st < 97; }).toBe(true);
+  await button(7, false); await axes(0, 0, 0, 0);
   // Con espada y escudo, el gatillo mantenido cubre.
   await button(6, true);
   await expect.poll(async () => (await player()).act).toBe('cub');
@@ -374,6 +378,25 @@ test('se maneja entero con un mando de Xbox', async ({ page }) => {
   await expect(page.locator('#panel')).toBeHidden();
   await press(13);
   await expect.poll(async () => (await player()).food.length).toBe(1);
+
+  // En el equipo, subir y bajar vuelve al mismo sitio, sin pasar por pestañas, y quitar una pieza no pierde el foco.
+  await hook(page, 'gear', { arma1: ['espada'] }, [['lanza'], ['casco_cuero'], ['botas_cuero'], ['pecho_cuero']]);
+  await press(8); await press(5);
+  await expect(page.locator('#panel h2')).toHaveText('Equipo');
+  const focus = () => page.evaluate(() => { const e = document.activeElement!, r = e.getBoundingClientRect(); return { label: e.getAttribute('aria-label') ?? '', x: Math.round(r.x), tab: e.matches('.tab, .close'), in: Boolean(e.closest('.list')) }; });
+  for (let i = 0; i < 8 && !(await focus()).label.startsWith('Gorro'); i++) await press(13);
+  await press(15);
+  const spot = await focus();
+  expect(spot.label).toContain('uero');
+  await press(12); await press(13);
+  expect(await focus()).toEqual(spot);
+  for (let i = 0; i < 12; i++) { await press(12); expect((await focus()).tab).toBe(false); }
+  for (let i = 0; i < 8 && (await focus()).label !== spot.label; i++) await press(13);
+  await press(0);
+  await frames(page);
+  expect((await focus()).in).toBe(true);
+  await press(1);
+  await expect(page.locator('#panel')).toBeHidden();
 
   // Pescar: A en la orilla lanza, y A otra vez al picar saca el pez.
   await hook(page, 'calm');
@@ -506,4 +529,27 @@ test('sin ?test no se exponen las herramientas de prueba', async ({ page }) => {
   await page.goto('/');
   await expect(page.locator('#play')).toBeEnabled({ timeout: 20_000 });
   expect(await page.evaluate(() => '__THREE_GAME_TEST_HOOKS__' in window)).toBe(false);
+});
+
+test('los menús parten siempre de la misma altura', async ({ page }) => {
+  await page.goto('/?test');
+  await hook(page, 'seed', 42);
+  const top = (id: string) => page.locator(id).evaluate((e) => Math.round(e.getBoundingClientRect().top));
+  const menu = await top('#menu');
+  for (const height of [500, 640, 800]) {
+    await page.setViewportSize({ width: 1280, height });
+    await frames(page);
+    expect(await top('#menu')).toBe(menu);
+    expect(await page.locator('#menu').evaluate((e) => e.getBoundingClientRect().bottom)).toBeLessThanOrEqual(height);
+  }
+  await hook(page, 'setState', 'active-play');
+  const tops = new Set<number>();
+  for (const key of ['Tab', 'KeyC', 'KeyT', 'KeyM']) {
+    await page.keyboard.press(key);
+    await expect(page.locator('#panel header')).toBeVisible();
+    await page.waitForTimeout(250); // la entrada del panel
+    tops.add(await top('#panel'));
+    expect(await page.locator('#panel').evaluate((e) => e.getBoundingClientRect().bottom)).toBeLessThanOrEqual(800);
+  }
+  expect([...tops]).toHaveLength(1);
 });

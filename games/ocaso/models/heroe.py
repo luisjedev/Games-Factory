@@ -50,9 +50,22 @@ def huesos(P, m):
     zt, zr, zc, zb, zn = m["z"]
     brazo = [medio(P, (abs(P[:, 1] - y) < 0.012) & (P[:, 2] > 0.6)) for y in (yc, ym)]
     pierna = [medio(P, (abs(P[:, 2] - z) < 0.012) & (P[:, 1] > 0.01) & (P[:, 1] < 0.25)) for z in (zr, zt)]
-    return bipedo(1.0, [(-0.005, zc), (-0.005, zb), (-0.01, zn), (0, 1.0)],
-                  [(-0.012, ys, brazo[0][2]), tuple(brazo[0]), tuple(brazo[1])],
-                  [(0, 0.055, zc), tuple(pierna[0]), (pierna[1][0] - 0.01, pierna[1][1], zt)])
+    b = bipedo(1.0, [(-0.005, zc), (-0.005, zb), (-0.01, zn), (0, 1.0)],
+               [(-0.012, ys, brazo[0][2]), tuple(brazo[0]), tuple(brazo[1])],
+               [(0, 0.055, zc), tuple(pierna[0]), (pierna[1][0] - 0.01, pierna[1][1], zt)])
+    # Las articulaciones de más que mueven los clips: columna, cuello, clavículas y puntera.
+    c, k, n, t = b["hips"][1], b["hips"][2], (-0.01, 0, zn - 0.015), b["head"][2]
+    pecho, nuca = (-0.008, 0, zb + 0.09), (-0.004, 0, zn + 0.025)
+    h = {"hips": (None, c, k), "spine": ("hips", k, pecho), "chest": ("spine", pecho, n), "neck": ("chest", n, nuca), "head": ("neck", nuca, t)}
+    for lado, s in (("L", 1), ("R", -1)):
+        a, p = b[f"armU{lado}"], b[f"foot{lado}"]
+        h[f"shoulder{lado}"] = ("chest", (-0.005, s * 0.03, a[1][2] + 0.01), a[1])
+        h[f"armU{lado}"] = (f"shoulder{lado}", *a[1:])
+        for x in ("armL", "hand", "legU", "legL"):
+            h[x + lado] = b[x + lado]
+        bola = (p[1][0] + 0.06, p[1][1], 0.018)
+        h[f"foot{lado}"], h[f"toe{lado}"] = (f"legL{lado}", p[1], bola), (f"foot{lado}", bola, (bola[0] + 0.045, bola[1], 0.014))
+    return h
 
 
 def cuerpo(nombre):
@@ -142,7 +155,8 @@ for n, m in CUERPOS.items():
 META = {h: (p, tuple(A * np.array(a)), tuple(A * np.array(b))) for h, (p, a, b) in H["heroe"].items()}
 NOMBRES = list(META)
 FIN = {n: lleva(ORI[n], PES[n], H[n], META) for n in CUERPOS}
-ZB = META["chest"][1][2]
+ZB = META["spine"][1][2]
+NUCA = (-0.01 * A, 0, CUERPOS["heroe"]["z"][4] * A)  # desde donde crecen cabeza y cascos
 
 base = mallas["heroe"]
 base.data.vertices.foreach_set("co", FIN["heroe"].ravel())
@@ -168,7 +182,7 @@ def pesos(P):
 def remata(P, W):
     """Cabeza y manos, a su tamaño final."""
     for h, k in (("head", CABEZA), ("handL", MANO), ("handR", MANO)):
-        c = np.array(META[h][1])
+        c = np.array(NUCA if h == "head" else META[h][1])
         P = P + W[:, NOMBRES.index(h)][:, None] * (P - c) * (k - 1)
     return P
 
@@ -359,7 +373,7 @@ for f, bota, pantalon in (("lino", 0.225, 0.29), ("cuero", 0.245, 0.245), ("hier
     pieza(f"guantes_{f}", n, guante & ((abs(c[:, 1]) > mun) | ~piel))
     pieza(f"botas_{f}", n, (c[:, 2] < bota) & ~piel)
 # Hombreras: las que traen puestas los cuerpos de Tripo, algo separadas del hombro.
-RIGIDA = {"armUL": lambda P: 0.15 * (P[:, 1] > 0), "armUR": lambda P: 0.15 * (P[:, 1] <= 0), "chest": 0.85}
+RIGIDA = {f"{h}{l}": lambda P, k=k, s=s: k * (P[:, 1] * s > 0) for h, k in (("shoulder", 0.5), ("armU", 0.2)) for l, s in (("L", 1), ("R", -1))} | {"chest": 0.3}
 
 
 def separa(k, sube=0.0):
@@ -389,7 +403,7 @@ for f, giro, centro, k in (("hierro", 90, (0.0, 0, 1.445), (0.41, 0.46, 0.41)), 
     P = (P - [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2, a[2]]) * k + centro
     W = np.zeros((len(P), len(NOMBRES)))
     W[:, NOMBRES.index("head")] = 1
-    cab = np.array(META["head"][1])
+    cab = np.array(NUCA)
     viste(o, (P - cab) / CABEZA + cab, W)  # el centro y la escala ya son los finales
 
 for o in mallas.values():

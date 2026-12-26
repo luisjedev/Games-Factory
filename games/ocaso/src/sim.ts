@@ -12,16 +12,17 @@ export { rand, type Vec };
 /** Orden de un jugador para un paso. `a`: ángulo al que apunta, con dirección (sin a, cos a). `b`: botones.
  * `l`: parte del avance del golpe que se usa (0-1), para llegar al enemigo sin pasarse de largo. */
 export type Cmd = { n: number; x: number; z: number; a: number; b: number; w: number; l: number };
-export const ATTACK = 1, SPECIAL = 2, DODGE = 4, GATHER = 8, GUARD = 16; // `GUARD`: el secundario, mientras se mantiene
+export const ATTACK = 1, SPECIAL = 2, DODGE = 4, GATHER = 8, GUARD = 16, RUN = 32; // `GUARD`: el secundario, mientras se mantiene; `RUN`: esprintar, también mantenido
 
 export const STEP = 1 / 60;
 export const MAX_PLAYERS = 4;
 export const MAX_HP = 100;
 export const MAX_ST = 100;
 export const PLAYER_R = 0.45;
-const SPEED = 6.4;
+const SPEED = 3.2, SPRINT = 2; // andando, y cuánto más rápido se corre
+const TIRING = 9, WINDED = 20; // energía por segundo que gasta correr, y la que hace falta para echar a correr
 const GRIP = 0.24; // cuánto se acerca la velocidad a la pedida en cada paso: arranca y frena en unas centésimas
-export const ROLL = { dur: 0.34, speed: 11.5, safe: 0.28, cost: 22 };
+export const ROLL = { dur: 0.46, speed: 7.2, safe: 0.35, cost: 22 };
 const QUEUE = 0.3; // un botón pulsado un poco antes de tiempo se guarda
 const COMBO_GAP = 0.45;
 const REGEN = 13, WAIT = 0.9; // energía por segundo, y segundos sin recuperarla tras gastarla
@@ -102,8 +103,8 @@ export type Player = Vec & {
   act: PlayerAct; t: number; combo: number; gap: number; inv: number;
   q: number; qt: number; dx: number; dz: number; mx: number; mz: number; vx: number; vz: number; go: number; kills: number;
   bag: Bag; food: { k: Item; t: number }[]; bed: string; calm: number;
-  /** Nivel del hacha y del pico; `node`: lo que está recolectando; `wait`: segundos hasta que vuelve la energía. */
-  tools: number[]; node: number; wait: number;
+  /** Nivel del hacha y del pico; `node`: lo que está recolectando; `wait`: segundos hasta que vuelve la energía; `run`: está corriendo. */
+  tools: number[]; node: number; wait: number; run: boolean;
   /** Pescando: valor de `t` en el que pica. */
   bite: number;
   /** Lo puesto, lo suelto y la mano (0 o 1) del arma en uso; `w` es el tipo de esa arma. */
@@ -261,7 +262,7 @@ export function addPlayer(w: World, id: number, name: string, saved?: SavedPlaye
   const p: Player = {
     id, name, x: Math.sin(a) * 1.5, z: Math.cos(a) * 1.5, a: Math.PI / 4, hp: MAX_HP, st: MAX_ST, w: 0, act: 'idle', t: 0,
     combo: 0, gap: 0, inv: 2, q: 0, qt: 0, dx: 0, dz: 0, mx: 0, mz: 0, vx: 0, vz: 0, go: 0, kills: 0,
-    bag: {}, eq: bare(), pack: [], hand: 0, food: [], bed: '', calm: 0, tools: [0, 0, 0], bite: 0, node: -1, wait: 0, gems: {}, zap: 0, wave: 0, xp: 0, oficio: 0, tal: [], breath: 0, counter: 0, aid: 0, ...structuredClone(saved),
+    bag: {}, eq: bare(), pack: [], hand: 0, food: [], bed: '', calm: 0, tools: [0, 0, 0], bite: 0, node: -1, wait: 0, run: false, gems: {}, zap: 0, wave: 0, xp: 0, oficio: 0, tal: [], breath: 0, counter: 0, aid: 0, ...structuredClone(saved),
   };
   wield(p, p.hand);
   if (p.hp <= 0) revive(w, p); // se fue estando caído
@@ -360,7 +361,10 @@ export function stepPlayer(p: Player, cmd: Cmd, land: Land): Blow[] {
   } else p.node = -1;
 
   // La velocidad propia persigue a la pedida: da peso sin perder respuesta.
-  const run = SPEED * (1 + statsFor(p).speed + fed(p, 'speed')), pace = run * (p.act === 'atk' || p.act === 'esp' ? moveOf(p).walk : p.act === 'cub' ? 0.45 : 1);
+  // Correr gasta energía: al agotarse se sigue andando hasta recuperar un poco.
+  p.run = Boolean(cmd.b & RUN) && len > 0.3 && p.act === 'idle' && p.st > (p.run ? 0 : WINDED);
+  if (p.run) { p.st = Math.max(0, p.st - TIRING * STEP); p.wait = WAIT; }
+  const run = SPEED * (1 + statsFor(p).speed + fed(p, 'speed')) * (p.run ? SPRINT : 1), pace = run * (p.act === 'atk' || p.act === 'esp' ? moveOf(p).walk : p.act === 'cub' ? 0.7 : 1);
   p.mx += (mx * pace - p.mx) * GRIP;
   p.mz += (mz * pace - p.mz) * GRIP;
   let vx = p.mx, vz = p.mz;

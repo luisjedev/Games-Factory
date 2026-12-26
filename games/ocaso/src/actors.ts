@@ -4,11 +4,12 @@ import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { clone } from 'three/addons/utils/SkeletonUtils.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { ARMS, type Gear, type Outfit, type Slot } from './equipo.ts';
+import { applyBody, body, clipOf, loadClips, lower, mixBody, sampleClip, twist, type Body, type Holds } from './clips.ts';
 import { GEMS } from './items.ts';
 import { lifeMaterial, type LifeUniforms } from './material.ts';
-import { ATTACKS, BITE, ENEMY, FALLEN, FISHING, FLINCH, GATHERING, GUARD, IDLE, TUCK, BULL, BULL_ROAR, BULL_RUN, DAZED, HARPY, SELLING } from './poses.ts';
+import { BOW, ENEMY, FALLEN, FLINCH, IDLE, BULL, BULL_ROAR, BULL_RUN, DAZED, HARPY, SELLING } from './poses.ts';
 import { Rig, add, applyPose, at, grip, mixPose, sample, set, type Grip, type Pose } from './rig.ts';
-import { KINDS, ROLL, SWING, angleDiff, biting, moveOf, type Enemy, type Kind, type Player, kin, strikeOf, type Strike } from './sim.ts';
+import { KINDS, ROLL, SWING, SWING_HIT, angleDiff, biting, moveOf, type Enemy, type Kind, type Player, kin, strikeOf, type Strike } from './sim.ts';
 
 export const COLORS = ['#c0261c', '#1f63b8', '#d99a1e', '#2f8a4c'];
 const files = import.meta.glob<string>('./assets/*.glb', { eager: true, query: '?url', import: 'default' });
@@ -19,12 +20,12 @@ export const geometries = new Map<string, THREE.BufferGeometry>();
 export async function loadModels(progress: (done: number) => void) {
   const loader = new GLTFLoader(), all = Object.keys(files).length;
   let ready = 0;
-  await Promise.all(Object.entries(files).map(async ([path, url]) => {
+  await Promise.all([loadClips(), ...Object.entries(files).map(async ([path, url]) => {
     const { scene } = await loader.loadAsync(url);
     scenes.set(path.match(/(\w+)\.glb$/)![1], scene);
     scene.traverse((o) => { if (o instanceof THREE.Mesh) geometries.set(o.name, o.geometry); });
     progress(++ready / all);
-  }));
+  })]);
 }
 /** El material con textura del héroe o de su arsenal. */
 export const textured = (model: 'heroe' | 'arsenal', tint: string) => {
@@ -97,7 +98,10 @@ export type Actor = {
   worn?: Outfit;
   phase: number; foot: number; flash: number; flinch: number; hold: number; lag: number;
   x: number; z: number; vx: number; vz: number; speed: number; yaw: number; swung: string;
+  hero?: Hero;
 };
+/** Lo que un jugador recuerda entre fotogramas: su cuerpo, el que tenía al cambiar de postura y cuánto queda de esa mezcla. */
+type Hero = { now: Body; goal: Body; from: Body; mode: string; fade: number; over: number; pace: number; back: boolean; turn: number; two: number; time: number };
 
 function shell(model: string, tint: string, ghost?: THREE.Material): Actor {
   const root = new THREE.Group(), scene = clone(scenes.get(model)!);
@@ -125,7 +129,7 @@ function shell(model: string, tint: string, ghost?: THREE.Material): Actor {
   const rig = new Rig(scene);
   root.add(scene);
   return {
-    root, rig, mat, now: IDLE[0].slice(), goal: IDLE[0].slice(), right: grip(), left: grip(), held: {}, weapon: -1, glow: 0, ghost, warns: [], lift: 0,
+    root, rig, mat, now: IDLE.slice(), goal: IDLE.slice(), right: grip(), left: grip(), held: {}, weapon: -1, glow: 0, ghost, warns: [], lift: 0,
     phase: Math.random() * 6, foot: 0, flash: 0, flinch: 0, hold: 0, lag: 0, x: 0, z: 0, vx: 0, vz: 0, speed: 0, yaw: NaN, swung: '',
   };
 }
@@ -179,7 +183,6 @@ function arm(a: Actor, w: number) {
   a.held = {};
   a.arrow = a.string = undefined;
   a.weapon = w;
-  a.rig.reach = w === 4 ? -0.2 : 0.42;
   const [right, left] = WEAPON_MODELS[w];
   if (right) a.held.right = item(right, a, w >= TOOL ? null : undefined); // la herramienta se hunde en lo que golpea: sin silueta
   if (left) a.held.left = item(left, a);
@@ -206,6 +209,7 @@ const footRing = flat(new THREE.RingGeometry(0.5, 0.57, 40));
 export function createPlayer(id: number): Actor {
   const a = shell('heroe', COLORS[id], ghosts[id]);
   a.steel = textured('arsenal', COLORS[id]);
+  a.hero = { now: sampleClip(body(), 'reposo', 0), goal: body(), from: body(), mode: '', fade: 1, over: 0.1, pace: 0, back: false, turn: 0, two: 0, time: Math.random() * 9 };
   Object.assign(a.steel.u, { ...a.mat.u, uMetal: a.steel.u.uMetal }); // el destello de un golpe es el mismo
   const ring = new THREE.Mesh(footRing, new THREE.MeshBasicMaterial({ color: COLORS[id], transparent: true, opacity: 0.7, depthWrite: false }));
   ring.position.y = 0.09;
@@ -299,6 +303,21 @@ function track(a: Actor, x: number, z: number, angle: number, turn: number, dt: 
   a.flinch = Math.max(0, a.flinch - dt * 4);
 }
 
+const e = new THREE.Euler();
+function hold(a: Actor) {
+  for (const [o, g] of [[a.held.right, a.right], [a.held.left, a.left]] as const) {
+    if (!o) continue;
+    o.position.copy(g.pos);
+    o.quaternion.copy(g.quat);
+  }
+}
+/** Acerca la pose visible a la buscada. Rápido en los golpes, más blando al caminar. */
+function settle(a: Actor, rate: number, dt: number) {
+  mixPose(a.now, a.now, a.goal, 1 - Math.exp(-dt * rate));
+  applyPose(a.rig, a.now, a.right, a.left);
+  hold(a);
+}
+
 /** Zancada: añade a una pose de reposo los pasos que pide la velocidad, en cualquier dirección. */
 function stride(a: Actor, p: Pose, dt: number, amount = 1, arms = 1) {
   const go = Math.min(1, a.speed / 5) * amount;
@@ -328,26 +347,67 @@ function stride(a: Actor, p: Pose, dt: number, amount = 1, arms = 1) {
   }
 }
 
-const e = new THREE.Euler();
-function hold(a: Actor) {
-  for (const [o, g] of [[a.held.right, a.right], [a.held.left, a.left]] as const) {
-    if (!o) continue;
-    o.position.copy(g.pos);
-    o.quaternion.copy(g.quat);
-  }
-}
-/** Acerca la pose visible a la buscada. Rápido en los golpes, más blando al caminar. */
-function settle(a: Actor, rate: number, dt: number) {
-  mixPose(a.now, a.now, a.goal, 1 - Math.exp(-dt * rate));
-  applyPose(a.rig, a.now, a.right, a.left);
-  hold(a);
-}
+const tip = new THREE.Vector3();
+/** Movimiento de cada golpe y el segundo en que da. */
+type Blow = [clip: string, hit: number];
+const BLOWS: { combo: Blow[]; special: Blow }[] = [
+  { combo: [['tajo', 0.2], ['reves', 0.2], ['alza', 0.4]], special: ['tajo', 0.2] },
+  { combo: [['estocada', 0.34], ['estocada', 0.34], ['barrido', 0.3]], special: ['estocada', 0.34] },
+  { combo: [['apunta', 0.25], ['apunta', 0.25], ['apunta', 0.25]], special: ['apunta', 0.25] },
+  { combo: [['doble_d', 0.19], ['doble_i', 0.4], ['doble_r', 0.2], ['aspa', 0.3]], special: ['molino', 0.07] },
+  { combo: [['barrido', 0.3], ['reves', 0.2], ['mazazo', 0.78]], special: ['mazazo', 0.8] },
+  { combo: [['conjuro', 0.32], ['conjuro', 0.32], ['conjuro', 0.32]], special: ['conjuro_grande', 1.05] },
+];
+const BLADE = 0.95, SHIELD: Holds['L'] = { dir: [0.45, 0, -0.9] };
+/** Cómo se lleva cada arma cuando no se está golpeando. */
+const LOW: Holds['R'] = { dir: [0.55, -0.72, 0.42], up: [0.8, 0.6, 0] }, LOW_L: Holds['L'] = { dir: [0.55, -0.72, -0.42], up: [0.8, 0.6, 0] };
+const CARRY: Holds[] = [
+  { R: LOW, L: SHIELD },
+  { R: { at: [0.16, 1.02, 0.36], dir: [0.3, 0.95, 0.06], up: [-0.95, 0.3, 0] } },
+  { R: { tilt: 0 }, L: { dir: [0.95, -0.25, 0.1], up: [0.2, 0.9, 0.35] } },
+  { R: LOW, L: LOW_L },
+  { R: { at: [0.3, 1.1, 0.22], dir: [-0.62, 0.75, 0.24], up: [-0.75, -0.6, 0] }, two: [-0.2, -0.2] }, // al hombro
+  { R: { at: [0.2, 1.06, 0.36], dir: [0.22, 0.97, 0.05], up: [-0.97, 0.22, 0] } },
+];
+/** Y al golpear. */
+const STRIKE: Holds[] = [
+  { R: { tilt: BLADE }, L: { dir: [0.75, 0, -0.65] } },
+  { R: { dir: [1, 0.02, 0], up: [0, 1, 0], free: true }, two: [0.18, 0.7] },
+  CARRY[2],
+  { R: { tilt: BLADE }, L: { tilt: BLADE } },
+  { R: { tilt: BLADE }, two: [-0.2, -0.2] },
+  { R: { dir: [0.75, 0.66, 0], up: [-0.66, 0.75, 0], free: true } },
+];
+const SWEEP: Holds = { R: { tilt: 1.1 }, two: [-0.5, -0.22] };
+const BOTH: Holds = { R: { arms: 0.25 }, two: [-0.2, -0.2] }, WORK: Holds = { R: { arms: 0.6 }, two: [0.15, 0.32] }, FREE: Holds = { R: { tilt: 0 } };
+const CHOP: Holds = { R: { arms: 0.6, slide: 0.24 }, two: [-0.1, 0.06] };
+const COVER: Holds = { R: { tilt: 0.5 }, L: { at: [0.46, 1.1, -0.08], dir: [1, 0, 0.05], free: true } };
 
-const tip = new THREE.Vector3(), BALL = { x: 0.2, y: 0.14, r: 0.42 };
+/** Andar, trotar o correr según la velocidad, con los pies al ritmo del suelo y la cadera hacia donde se va. */
+const GAITS: [speed: number, clip: string][] = [[1.2, 'andar'], [3.1, 'trote'], [6.2, 'correr']];
+const pace = [0, 0].map(() => null as Body | null);
+function gait(a: Actor, h: Hero, dt: number, low?: string) {
+  const v = a.speed, [one, two] = (pace[0] ??= body(), pace[1] ??= body(), pace as Body[]);
+  const f = a.vx * Math.sin(a.yaw) + a.vz * Math.cos(a.yaw), r = -a.vx * Math.cos(a.yaw) + a.vz * Math.sin(a.yaw), way = Math.atan2(-r, f);
+  if (v > 0.5) {
+    if (Math.abs(way) > (h.back ? 1.55 : 1.95)) h.back = true; else h.back = false;
+    h.turn += angleDiff(h.back ? way + Math.PI : way, h.turn) * (1 - Math.exp(-dt * 12));
+  }
+  let i = GAITS.findIndex(([s]) => v < s);
+  i = low ? 0 : i < 0 ? GAITS.length - 1 : Math.max(1, i);
+  const slow = low ?? GAITS[i - 1][1], fast = low ?? GAITS[i][1], k = low ? 0 : Math.max(0, Math.min(1, (v - GAITS[i - 1][0]) / (GAITS[i][0] - GAITS[i - 1][0])));
+  h.pace += ((h.back ? -1 : 1) * v * dt) / (clipOf(slow).step! * (1 - k) + clipOf(fast).step! * k);
+  a.phase = (h.pace + 0.2) * Math.PI * 2; // de aquí salen las pisadas
+  mixBody(one, sampleClip(one, slow, h.pace * clipOf(slow).dur, true), sampleClip(two, fast, h.pace * clipOf(fast).dur, true), k);
+  twist(one, h.turn);
+  return one;
+}
+const still: Body[] = [];
+
 /** Devuelve true en el instante en que arranca un golpe, para lanzar su estela y su sonido. `tool`: con qué recolecta (2: a mano). */
 export function posePlayer(a: Actor, p: Player, dt: number, tool = 2): boolean {
   dress(a, p.eq);
-  const w = p.act === 'rec' ? TOOL + tool : p.act === 'pesca' ? TOOL + 3 : p.w;
+  const w = p.act === 'rec' ? TOOL + tool : p.act === 'pesca' ? TOOL + 3 : p.w, h = a.hero!;
   if (a.weapon !== w) arm(a, w);
   polish(a, w < TOOL ? p.eq[ARMS[p.hand]] : null, dt);
   const attacking = p.act === 'atk' || p.act === 'esp';
@@ -357,51 +417,63 @@ export function posePlayer(a: Actor, p: Player, dt: number, tool = 2): boolean {
   // Micropausa: al acertar, el golpe se queda clavado un instante y luego recupera el tiempo.
   if (a.hold > 0) { a.hold -= dt; a.lag += dt; } else a.lag = Math.max(0, a.lag - dt * 0.8);
 
-  let started = false, rate = 20;
+  let started = false, mode: string = p.act, over = 0.16, holds = w < TOOL ? CARRY[w] : FREE;
+  const g = h.goal, rest = (still[0] ??= body()), t = Math.max(0, p.t - a.lag), moving = Math.min(1, Math.max(0, (a.speed - 0.25) / 0.7));
+  h.time += dt;
   a.root.children[0].rotation.y = 0;
   if (p.act === 'roll') {
-    const k = p.t / ROLL.dur;
-    a.goal.set(TUCK);
-    const roll = Math.min(1, k * 1.12) ** 0.85 * Math.PI * 2, c = Math.cos(roll), s = Math.sin(roll), low = Math.min(1, Math.sin(k * Math.PI) * 1.8);
-    mixPose(a.now, a.now, a.goal, 1 - Math.exp(-dt * 40));
-    // El giro no se suaviza: al terminar la vuelta, 2π y 0 son la misma postura.
-    set(a.now, 'hipR', roll, 0, 0);
-    // Rueda como una bola: gira sobre su centro (delante y encima de la cadera), que va siempre a la misma altura.
-    set(a.now, 'hip', low * (BALL.x - BALL.x * c - BALL.y * s), low * (BALL.r - BALL.y * c + BALL.x * s - a.rig.get('hips').rest.y), 0);
-    applyPose(a.rig, a.now, a.right, a.left);
-    hold(a);
-  } else {
-    if (Math.abs(at(a.now, 'hipR')) > Math.PI) add(a.now, 'hipR', -Math.sign(at(a.now, 'hipR')) * Math.PI * 2); // tras la voltereta
-    if (p.act === 'down') {
-      a.goal.set(FALLEN);
-      rate = 13;
-    } else if (attacking) {
-      const m = moveOf(p), t = Math.max(0, p.t - a.lag);
-      sample(a.goal, p.act === 'esp' ? ATTACKS[p.w].special : ATTACKS[p.w].combo[p.combo], t);
-      if (p.act === 'esp' && p.w === 1 && t < m.free) stride(a, a.goal, dt, 1, 0);
-      if (p.act === 'esp' && p.w === 3) a.root.children[0].rotation.y = Math.min(1, Math.max(0, (t - 0.05) / 0.45)) * Math.PI * 4;
-      rate = 48;
-      const key = `${p.act}${p.combo}`;
-      if (p.t >= m.hits[0] * 0.6 && a.swung !== key) { a.swung = key; started = true; }
-      if (p.t < m.hits[0] * 0.4) a.swung = '';
-    } else if (p.act === 'cub') {
-      a.goal.set(GUARD);
-      stride(a, a.goal, dt, 1, 0);
-      if (a.flinch > 0) add(a.goal, 'hip', -0.1 * a.flinch); // encaja el golpe
-      rate = 34;
-    } else if (p.act === 'rec') {
-      sample(a.goal, GATHERING[tool], Math.max(0, p.t - a.lag) % SWING);
-      rate = 30;
-    } else if (p.act === 'pesca') {
-      if (biting(p)) { a.goal.set(BITE); add(a.goal, 'R', 0, 0.025 * Math.sin(p.t * 40)); } else sample(a.goal, FISHING, p.t);
-      rate = 26;
-    } else {
-      a.goal.set(IDLE[p.w]);
-      stride(a, a.goal, dt);
-      if (a.flinch > 0) mixPose(a.goal, a.goal, FLINCH, a.flinch);
+    sampleClip(g, 'rodar', (p.t / ROLL.dur) * clipOf('rodar').dur);
+    over = 0.06;
+  } else if (p.act === 'down') {
+    sampleClip(g, 'caer', p.t * 2);
+    over = 0.1;
+  } else if (attacking) {
+    const m = moveOf(p), [name, hit] = p.act === 'esp' ? BLOWS[p.w].special : BLOWS[p.w].combo[p.combo], end = name === 'mazazo' ? hit + 0.1 : clipOf(name).dur, at0 = m.hits[0];
+    sampleClip(g, name, t < at0 ? (t / at0) * hit : hit + ((t - at0) / (m.dur - at0)) * (end - hit));
+    mode += p.combo;
+    over = Math.min(0.09, at0 * 0.6);
+    holds = name === 'mazazo' ? BOTH : p.w === 1 && name === 'barrido' ? SWEEP : STRIKE[p.w];
+    if (p.w === 2) {
+      // El arco lo tensan las manos: el cuerpo solo se pone de lado.
+      sample(a.goal, p.act === 'esp' ? BOW.special : BOW.combo[p.combo], t);
+      const v = (k: 'L' | 'Ld' | 'Lu' | 'R'): [number, number, number] => [at(a.goal, k), at(a.goal, k, 1), at(a.goal, k, 2)];
+      holds = { L: { at: v('L'), dir: v('Ld'), up: v('Lu'), free: true }, R: { at: v('R'), dir: [0, 1, 0], free: true } };
     }
-    settle(a, rate, dt);
+    if (p.act === 'esp' && p.w === 4) g[g.length - 2] += 0.45 * Math.max(0, Math.sin((Math.min(1, t / at0) ** 1.5) * Math.PI)); // salta
+    if (p.act === 'esp' && p.w === 3) a.root.children[0].rotation.y = Math.min(1, Math.max(0, (t - 0.05) / 0.45)) * Math.PI * 4;
+    // Si se golpea andando, las piernas siguen andando; el empujón del propio golpe no cuenta.
+    const walk = p.act === 'esp' && p.w === 1 ? moving : Math.min(1, Math.max(0, (Math.hypot(p.mx, p.mz) - 0.4) / 0.6));
+    if (walk) mixBody(g, g, gait(a, h, dt), walk, lower);
+    const key = mode;
+    if (p.t >= m.hits[0] * 0.6 && a.swung !== key) { a.swung = key; started = true; }
+    if (p.t < m.hits[0] * 0.4) a.swung = '';
+  } else if (p.act === 'cub') {
+    sampleClip(g, 'guardia', h.time, true);
+    mixBody(g, g, gait(a, h, dt, 'guardia_anda'), moving);
+    if (a.flinch > 0) g[g.length - 3] -= 0.1 * a.flinch; // encaja el golpe
+    over = 0.1;
+    holds = COVER;
+  } else if (p.act === 'rec') {
+    const u = (t % SWING) / SWING, k = u < SWING_HIT ? (u / SWING_HIT) ** 1.7 : 1 - (1 - Math.cos(((u - SWING_HIT) / (1 - SWING_HIT)) * Math.PI)) / 2;
+    if (tool === 2) sampleClip(g, 'recoger', 1.2 - Math.cos(t * 2.6) * 1.1);
+    else sampleClip(g, tool ? 'mazazo' : 'hacha', tool ? 0.42 + k * 0.42 : 0.26 + k * 0.4);
+    mode += tool;
+    holds = tool === 2 ? FREE : tool ? WORK : CHOP;
+  } else if (p.act === 'pesca') {
+    if (biting(p)) { sampleClip(g, 'tirar', 0.6 + Math.sin(p.t * 9) * 0.3); mode = 'pica'; } else sampleClip(g, 'lanzar', p.t * 1.8);
+    holds = WORK;
+  } else {
+    sampleClip(g, 'reposo', h.time, true);
+    if (moving) mixBody(g, g, gait(a, h, dt), moving);
+    if (a.flinch > 0) mixBody(g, g, sampleClip(rest, 'golpe', 0.2), Math.min(1, a.flinch * 1.3), (b) => (lower(b) === 1 ? 0.25 : 1));
   }
+  // Al cambiar de postura se funde desde donde estaba el cuerpo.
+  if (mode !== h.mode) { h.mode = mode; h.from.set(h.now); h.fade = 0; h.over = over; }
+  h.fade = Math.min(1, h.fade + dt / h.over);
+  mixBody(h.now, h.from, g, h.fade * h.fade * (3 - 2 * h.fade));
+  h.two += ((holds.two ? 1 : 0) - h.two) * (1 - Math.exp(-dt * 22));
+  applyBody(a.rig, h.now, holds, a.right, a.left, h.two, h.fade < 1 ? 1 - Math.exp(-dt * 34) : 1);
+  hold(a);
   if (!attacking) a.swung = '';
 
   if (a.string) { // cuerda del arco, de punta a punta pasando por la mano si está tensada
