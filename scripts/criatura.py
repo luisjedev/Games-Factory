@@ -14,12 +14,13 @@ import numpy as np
 from mathutils import Matrix
 
 
-def criatura(nombre, huesos, alto=None, largo=None, giro=0.0, lado=1024, rigidos=(), retoca=None):
-    """rigidos: [(función P -> máscara, hueso)] para lo que no se dobla (cabeza, cuernos, cascos).
-    retoca: función (P) -> P, por si hay que mover la malla antes de atarla."""
+def trae(nombre, giro=0.0):
+    """Importa models/tripo/<nombre>.glb como una sola malla, sin nada más del archivo."""
+    antes = set(bpy.context.scene.objects)
     origen = Path(sys.argv[sys.argv.index("--") + 1]).resolve().parent / "tripo" / f"{nombre}.glb"
     bpy.ops.import_scene.gltf(filepath=str(origen))
-    mallas = [o for o in bpy.context.scene.objects if o.type == "MESH"]
+    nuevos = [o for o in bpy.context.scene.objects if o not in antes]
+    mallas = [o for o in nuevos if o.type == "MESH"]
     bpy.ops.object.select_all(action="DESELECT")
     for o in mallas:
         o.select_set(True)
@@ -29,24 +30,14 @@ def criatura(nombre, huesos, alto=None, largo=None, giro=0.0, lado=1024, rigidos
     obj.parent = None
     obj.data.transform(Matrix.Rotation(math.radians(giro), 4, "Z") @ obj.matrix_world)
     obj.matrix_world = Matrix()
-    for o in list(bpy.context.scene.objects):
-        if o != obj:
+    for o in nuevos:
+        if o not in mallas:
             bpy.data.objects.remove(o)
     obj.name = obj.data.name = nombre
-    P = np.empty(len(obj.data.vertices) * 3)
-    obj.data.vertices.foreach_get("co", P)
-    P = P.reshape(-1, 3)
-    a, b = P.min(0), P.max(0)
-    k = alto / (b[2] - a[2]) if alto else largo / (b[0] - a[0])
-    P = (P - [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2, a[2]]) * k
-    if retoca:
-        P = retoca(P)
-    obj.data.vertices.foreach_set("co", P.ravel())
-    obj.data.update()
-    for i in bpy.data.images:
-        if max(i.size) > lado:
-            i.scale(lado, lado)
+    return obj
 
+
+def esqueleto(nombre, huesos):
     arm = bpy.data.armatures.new(f"{nombre}_huesos")
     rig = bpy.data.objects.new(f"{nombre}_rig", arm)
     bpy.context.scene.collection.objects.link(rig)
@@ -58,8 +49,12 @@ def criatura(nombre, huesos, alto=None, largo=None, giro=0.0, lado=1024, rigidos
         if padre:
             e.parent = arm.edit_bones[padre]
     bpy.ops.object.mode_set(mode="OBJECT")
+    return rig
 
-    # El calor falla con costuras y piezas sueltas: se calcula en una copia soldada y se pasa a la buena por cercanía.
+
+def calor(obj, rig, huesos, rigidos=()):
+    """Reparte los pesos con el calor de los huesos. Devuelve los de una copia soldada: puntos y matriz punto x hueso.
+    El calor falla con costuras y piezas sueltas; a la malla buena se pasan por cercanía."""
     copia = obj.copy()
     copia.data = obj.data.copy()
     bpy.context.scene.collection.objects.link(copia)
@@ -81,7 +76,7 @@ def criatura(nombre, huesos, alto=None, largo=None, giro=0.0, lado=1024, rigidos
                 W[v.index, indice[g.group]] = g.weight
     C = np.array([v.co for v in copia.data.vertices])
     vacios = W.sum(1) < 1e-4
-    print(f"{nombre}: {vacios.sum()} de {len(W)} puntos sin peso por calor")
+    print(f"{obj.name}: {vacios.sum()} de {len(W)} puntos sin peso por calor")
     if vacios.any():  # los que no alcanza el calor, al hueso más cercano
         S = np.array([huesos[h][1] for h in nombres], float)
         E = np.array([huesos[h][2] for h in nombres], float)
@@ -93,20 +88,43 @@ def criatura(nombre, huesos, alto=None, largo=None, giro=0.0, lado=1024, rigidos
         cuales = mascara(C)
         W[cuales] = 0
         W[cuales, nombres.index(h)] = 1
+    W = np.where(W < 0.02, 0, W)
+    W /= W.sum(1, keepdims=True)
+    bpy.data.objects.remove(copia)
+    return C, W
+
+def criatura(nombre, huesos, alto=None, largo=None, giro=0.0, lado=1024, rigidos=(), retoca=None):
+    """rigidos: [(función P -> máscara, hueso)] para lo que no se dobla (cabeza, cuernos, cascos).
+    retoca: función (P) -> P, por si hay que mover la malla antes de atarla."""
+    obj = trae(nombre, giro)
+    P = np.empty(len(obj.data.vertices) * 3)
+    obj.data.vertices.foreach_get("co", P)
+    P = P.reshape(-1, 3)
+    a, b = P.min(0), P.max(0)
+    k = alto / (b[2] - a[2]) if alto else largo / (b[0] - a[0])
+    P = (P - [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2, a[2]]) * k
+    if retoca:
+        P = retoca(P)
+    obj.data.vertices.foreach_set("co", P.ravel())
+    obj.data.update()
+    for i in bpy.data.images:
+        if max(i.size) > lado:
+            i.scale(lado, lado)
+
+    rig = esqueleto(nombre, huesos)
+    C, W = calor(obj, rig, huesos, rigidos)
+    nombres = list(huesos)
     from mathutils.kdtree import KDTree
     arbol = KDTree(len(C))
     for i, p in enumerate(C):
         arbol.insert(p, i)
     arbol.balance()
-    W = np.where(W < 0.02, 0, W)
-    W /= W.sum(1, keepdims=True)
     grupos = [obj.vertex_groups.new(name=h) for h in nombres]
     for i, p in enumerate(P):
         fila = W[arbol.find(p)[1]]
         for j in np.argsort(-fila)[:4]:
             if fila[j]:
                 grupos[j].add([i], float(fila[j]), "REPLACE")
-    bpy.data.objects.remove(copia)
     obj.parent = rig
     obj.modifiers.new("huesos", "ARMATURE").object = rig
     return obj, rig

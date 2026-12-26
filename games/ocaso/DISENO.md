@@ -73,4 +73,6 @@ Pedido textual: «Npc vendedor con un puesto de venta, que aparece aleatoriament
 ## Seres vivos con Tripo (26-12)
 Pedido: personajes, jefes y criaturas con Tripo, en el estilo del juego y sin millones de polígonos. Proceso en `docs/modelado.md`.
 - [x] Lobo, jabalí, ciervo, sátiro, legionario, arpía, Minotauro y los tres jefes de cueva, cada uno con su modelo.
-- [ ] Héroe y mercader: siguen siendo los de Blender. Sus ~40 piezas de equipo están ajustadas a ese cuerpo y se funden con él en una malla de color por vértice; cambiarlo obliga a rehacerlas o a ajustarlas al cuerpo nuevo.
+- [x] Mercader, con espera propia detrás del mostrador (`SELLING`).
+- [x] Héroe: cuerpo base y seis piezas a la vista (casco, hombreras, pecho, guantes, pantalones, botas) por tres familias, que se mezclan entre sí. Collares y abalorios solo tienen icono. `bodyOf` elige las piezas y la piel que se ve.
+- [x] Armas y herramientas del jugador (`arsenal.glb`); la caña, las flechas y las armas enemigas siguen en `armas.py`.

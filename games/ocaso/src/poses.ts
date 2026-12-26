@@ -156,14 +156,14 @@ export const ATTACKS: { combo: Key[][]; special: Key[] }[] = [
 // --- Recolectar: preparar, golpear y rebotar, en bucle ---
 const chopUp = P(stand, { // hacha: de lado, a la altura de la cintura
   hip: [-0.03, -0.1, 0], hipR: [0, -0.45, 0], chest: [0, -0.7, -0.05], rf: [-0.24, 0.1, 0.18], lf: [0.2, 0.1, -0.13], two: 0.9,
-  R: [-0.08, 1.24, 0.42], Rd: [-0.3, 0.45, 0.85], Ru: [0, -1, 0.3],
+  R: [-0.08, 1.24, 0.42], Rd: [-0.3, 0.45, 0.85], Ru: [0.94, 0, 0.33], // el filo, hacia donde va el golpe
 });
-const chopHit = P(chopUp, { hip: [0.1, -0.14, 0], hipR: [0.12, 0.1, 0], chest: [0.14, 0.25, 0], R: [0.44, 1.0, 0.14], Rd: [0.95, -0.05, 0.25], Ru: [0, -1, 0] });
+const chopHit = P(chopUp, { hip: [0.1, -0.14, 0], hipR: [0.12, 0.1, 0], chest: [0.14, 0.25, 0], R: [0.44, 1.0, 0.14], Rd: [0.95, -0.05, 0.25], Ru: [0.25, 0, -0.95] });
 const mineUp = P(stand, { // pico: de arriba abajo
   hip: [-0.05, 0, 0], hipR: [-0.12, -0.15, 0], chest: [-0.2, -0.2, 0], rf: [-0.24, 0.1, 0.18], lf: [0.22, 0.1, -0.13], two: 0.9,
-  R: [0.1, 1.55, 0.2], Rd: [-0.45, 0.85, 0.1], Ru: [0, 0, 1],
+  R: [0.1, 1.55, 0.2], Rd: [-0.45, 0.85, 0.1], Ru: [0.85, 0.45, 0],
 });
-const mineHit = P(mineUp, { hip: [0.12, -0.2, 0], hipR: [0.35, 0, 0], chest: [0.3, 0.1, 0], head: [0.1, 0, 0], R: [0.48, 0.92, 0.1], Rd: [0.95, -0.25, 0] });
+const mineHit = P(mineUp, { hip: [0.12, -0.2, 0], hipR: [0.35, 0, 0], chest: [0.3, 0.1, 0], head: [0.1, 0, 0], R: [0.48, 0.92, 0.1], Rd: [0.95, -0.25, 0], Ru: [-0.25, -0.95, 0] });
 const pickUp = P(stand, { // a mano: agachado
   hip: [0.02, -0.34, 0], hipR: [0.5, 0, 0], chest: [0.35, 0.1, 0], head: [0.1, 0, 0], rf: [-0.24, 0.12, 0.17], rp: 0.6, lf: [0.24, 0.1, -0.15],
   R: [0.5, 0.42, 0.14], Rd: [0.8, -0.5, 0], L: [0.46, 0.4, -0.14],
@@ -187,6 +187,12 @@ export const FALLEN = P(stand, {
   ball: 1, hip: [-0.1, -0.5, 0], hipR: [-1.5, 0.15, 0], head: [-0.1, 0.3, 0], chest: [-0.05, 0, 0],
   R: [0.05, 1.05, 0.6], Rd: [0.1, 0.2, 1], L: [0.04, 1.2, -0.6], rf: [0.04, 0.12, 0.2], lf: [0.12, 0.16, -0.17],
 });
+
+// --- Mercader: espera con las manos juntas y, cada tanto, enseña el género ---
+const wait = P(stand, { hip: [0, -0.02, 0], chest: [0.02, 0, 0], rf: [-0.02, 0.1, 0.12], lf: [0.02, 0.1, -0.12], R: [0.34, 0.86, 0.07], Rd: [0.2, 0.1, -1], L: [0.36, 0.88, -0.07], Ld: [0.2, 0.1, 1] });
+const offer = P(wait, { hipR: [0.05, 0, 0], chest: [0.08, 0, 0], head: [0.05, 0, 0.12], R: [0.4, 1.0, 0.52], Rd: [0.6, 0.2, 0.7], L: [0.4, 1.0, -0.52], Ld: [0.6, 0.2, -0.7] });
+const point = P(wait, { chest: [0.1, 0.25, 0], head: [0.12, -0.1, 0], R: [0.5, 0.92, 0.2], Rd: [0.9, -0.2, 0], L: [0.1, 0.9, -0.42], Ld: [1, 0, 0] });
+export const SELLING: Key[] = [[0, wait], [2.6, wait], [3.1, offer], [4.3, offer], [4.9, wait], [7, wait], [7.4, point], [8.1, point], [8.6, wait], [9.4, wait]];
 
 // --- Legionario muerto ---
 const guard = P(stand, {

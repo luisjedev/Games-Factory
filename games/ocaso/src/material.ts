@@ -34,8 +34,8 @@ const VEIL = (height: string) => `
 export type LifeUniforms = { uTint: { value: THREE.Color }; uFlash: { value: number }; uFade: { value: number }; uCold: { value: number }; uMetal: { value: THREE.Color } };
 const RIM = new THREE.Color('#ffb27a');
 
-/** Personajes y armas; `piedra` añade grano y poros por píxel. La piedra y la madera se abren para dejar ver al jugador. */
-export function lifeMaterial(tint = '#ffffff', rim = 0.42, kind: 'vida' | 'piedra' | 'madera' | 'bicho' = 'vida', skin?: THREE.MeshStandardMaterial): THREE.MeshStandardMaterial & { u: LifeUniforms } {
+/** Personajes y armas; `traje` y `acero`, los del jugador, tiñen lo que marca el rojo de su mapa de metal; `piedra` añade grano y poros por píxel. La piedra y la madera se abren para dejar ver al jugador. */
+export function lifeMaterial(tint = '#ffffff', rim = 0.42, kind: 'vida' | 'piedra' | 'madera' | 'bicho' | 'traje' | 'acero' = 'vida', skin?: THREE.MeshStandardMaterial): THREE.MeshStandardMaterial & { u: LifeUniforms } {
   const u: LifeUniforms = { uTint: { value: new THREE.Color(tint) }, uFlash: { value: 0 }, uFade: { value: 0 }, uCold: { value: 0 }, uMetal: { value: new THREE.Color('#ffffff') } };
   const m = new THREE.MeshStandardMaterial(skin ? { map: skin.map, normalMap: skin.normalMap, roughnessMap: skin.roughnessMap, metalnessMap: skin.metalnessMap, metalness: 0.6, side: THREE.DoubleSide } : { vertexColors: true, side: THREE.DoubleSide });
   m.onBeforeCompile = (s) => {
@@ -79,7 +79,17 @@ export function lifeMaterial(tint = '#ffffff', rim = 0.42, kind: 'vida' | 'piedr
         #ifdef STATIC
           ${VEIL('vStone.y')}
         #endif
-        diffuseColor.rgb = max(diffuseColor.rgb, 0.0) * mix(vec3(1.0), uTint, clamp(vData.y, 0.0, 1.0)) * mix(vec3(1.0), uMetal, clamp(vData.x, 0.0, 1.0));
+        #ifdef MASK
+          float mark = texture2D(roughnessMap, vRoughnessMapUv).r;
+          #if MASK == 2 // hasta 0,5, acero; de ahí a 1, tela
+            float steel = min(mark * 2.0, 1.0) * step(mark, 0.6);
+            diffuseColor.rgb *= mix(vec3(1.0), uMetal, steel);
+            mark = smoothstep(0.6, 0.9, mark);
+          #endif
+          diffuseColor.rgb = mix(diffuseColor.rgb, uTint * diffuseColor.r * 2.0, mark);
+        #else
+          diffuseColor.rgb = max(diffuseColor.rgb, 0.0) * mix(vec3(1.0), uTint, clamp(vData.y, 0.0, 1.0)) * mix(vec3(1.0), uMetal, clamp(vData.x, 0.0, 1.0));
+        #endif
         diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.42, 0.72, 0.95) * (0.35 + dot(diffuseColor.rgb, vec3(0.6))), uCold * 0.6);
         #ifdef STONE
           float st = noise(vStone * 3.1) * 0.55 + noise(vStone * 13.0) * 0.45;
@@ -91,7 +101,9 @@ export function lifeMaterial(tint = '#ffffff', rim = 0.42, kind: 'vida' | 'piedr
       .replace('#include <metalnessmap_fragment>', skin ? '#include <metalnessmap_fragment>' : 'float metalnessFactor = clamp(vData.x, 0.0, 1.0) * 0.8;')
       .replace('#include <emissivemap_fragment>', `
         float rim = pow(1.0 - clamp(dot(normal, normalize(vViewPosition)), 0.0, 1.0), 3.0) * (gl_FrontFacing ? 1.0 : 0.25) * (1.0 - busy * 0.8); // el revés de la capa, sin contorno
-        #ifdef SKIN
+        #if defined(MASK) && MASK == 2
+          totalEmissiveRadiance *= max(steel, 0.12) * (0.35 + rim);
+        #elif defined(SKIN)
           totalEmissiveRadiance *= 0.12 * (0.35 + rim);
         #else
           totalEmissiveRadiance *= max(clamp(vData.x, 0.0, 1.0), 0.12) * (1.0 - 0.9 * clamp(vData.y, 0.0, 1.0)) * (0.35 + rim); // el brillo de una gema: en el metal y en el contorno
@@ -99,6 +111,7 @@ export function lifeMaterial(tint = '#ffffff', rim = 0.42, kind: 'vida' | 'piedr
         totalEmissiveRadiance += uRim * rim * uRimPower + vec3(1.0, 0.5, 0.22) * uFlash * (0.14 + rim) + vec3(0.2, 0.5, 0.8) * rim * uCold;`);
   };
   if (skin) m.defines = { ...m.defines, SKIN: '' };
+  if (kind === 'traje' || kind === 'acero') m.defines = { ...m.defines, MASK: kind === 'traje' ? 1 : 2 };
   if (kind === 'piedra' || kind === 'madera') m.defines = { ...m.defines, STATIC: '' };
   if (kind === 'piedra') m.defines = { ...m.defines, STONE: '' };
   m.customProgramCacheKey = () => kind;

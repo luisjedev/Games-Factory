@@ -128,6 +128,8 @@ function euler(out: THREE.Quaternion, lean: number, twist: number, side: number)
 }
 const hipQ = Q(), chestQ = Q(), headQ = Q(), ballQ = Q(), handQ = Q(), footQ = Q(), hip = V(), target = V(), pole = V(), x = V(), y = V(), z = V(), basis = new THREE.Matrix4();
 
+/** De la muñeca al centro del puño. */
+const PALM = 0.065, palm = V();
 export type Grip = { pos: THREE.Vector3; quat: THREE.Quaternion };
 export const grip = (): Grip => ({ pos: V(), quat: Q() });
 /** Coloca todo el esqueleto y deja en `right` y `left` dónde va lo que sujeta cada mano. */
@@ -157,8 +159,16 @@ export function applyPose(rig: Rig, p: Pose, right: Grip, left: Grip) {
     target.y += shoulder.y - 1.17; // las poses se escribieron para el héroe: cada cuerpo, desde sus hombros
     target.z += shoulder.z - s * 0.25;
     if (side === 'L' && at(p, 'two') > 0) {
-      const w = y.copy(right.pos).addScaledVector(z.copy(X).applyQuaternion(right.quat), rig.reach);
-      target.lerp(w, at(p, 'two'));
+      // Agarra el asta por donde le llega el brazo: si no alcanza, acerca la mano a la derecha. Y con la palma, no con la muñeca.
+      const chest = rig.get('chest'), from = palm.copy(shoulder).sub(chest.rest).applyQuaternion(chestQ).add(chest.pos);
+      const arm = shoulder.distanceTo(rig.get('armLL').rest) + rig.get('armLL').rest.distanceTo(rig.get('handL').rest) + PALM * 0.7;
+      z.copy(X).applyQuaternion(right.quat);
+      let r = rig.reach;
+      y.copy(right.pos).addScaledVector(z, r);
+      while (Math.abs(r) > 0.16 && y.distanceTo(from) > arm) y.copy(right.pos).addScaledVector(z, (r *= 0.88));
+      from.subVectors(y, from).normalize();
+      from.addScaledVector(z, -from.dot(z)).setLength(PALM);
+      target.lerp(y.sub(from), at(p, 'two'));
     }
     pole.set(-0.5, -0.8, s * 0.55).applyQuaternion(chestQ);
     rig.limb(`armU${side}`, `armL${side}`, `hand${side}`, target, pole, chestQ);
@@ -171,7 +181,7 @@ export function applyPose(rig: Rig, p: Pose, right: Grip, left: Grip) {
     y.crossVectors(z, x);
     handQ.setFromRotationMatrix(basis.makeBasis(x, y, z));
     rig.turn(`hand${side}`, handQ);
-    g.pos.copy(rig.get(`hand${side}`).pos).addScaledVector(z, s * 0.065);
+    g.pos.copy(rig.get(`hand${side}`).pos).addScaledVector(z, s * PALM);
     v(`${hand}u` as Field, y).applyQuaternion(ballQ);
     y.addScaledVector(x, -y.dot(x)).normalize();
     z.crossVectors(x, y);

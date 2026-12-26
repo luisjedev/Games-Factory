@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { createEnemy, createPlayer, geometry, loadModels, poseEnemy, posePlayer, release, type Actor } from './actors.ts';
+import { createEnemy, createMerchant, createPlayer, geometry, loadModels, poseEnemy, posePlayer, release, type Actor } from './actors.ts';
 import { createFx } from './fx.ts';
 import { createBase } from './base.ts';
 import { createInput, gamepads, type Press } from './input.ts';
@@ -976,7 +976,7 @@ setBusy(false); // antes de home(): un botón desactivado no recibe el foco
 home();
 // Compila de antemano los shaders de la pelea: si no, el primer enemigo da un tirón. No se liberan a propósito.
 {
-  const warm: THREE.Object3D[] = [createPlayer(0).root, ...(['lobo', 'satiro', 'legionario', 'arpia', 'minotauro', 'ciervo', 'jabali', 'erimanto', 'centurion', 'celeno'] as const).map((k) => {
+  const warm: THREE.Object3D[] = [createPlayer(0).root, createMerchant().root, ...(['lobo', 'satiro', 'legionario', 'arpia', 'minotauro', 'ciervo', 'jabali', 'erimanto', 'centurion', 'celeno'] as const).map((k) => {
     const a = createEnemy(k);
     a.warn!.visible = true;
     return a.root;

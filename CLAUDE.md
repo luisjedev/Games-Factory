@@ -26,7 +26,7 @@ pnpm site                                       # portada y juegos -> dist/, lo 
 - Todo juego se maneja también con mando de Xbox, menús incluidos: si cambias los controles en `src/input.ts`, adapta el mando y su prueba.
 - Mantén vivos los hooks de prueba de `src/main.ts` cuando cambie el juego.
 - Modelos 3D: sigue `docs/modelado.md`. Blender siempre en segundo plano con `pnpm model`, nunca abriendo la app.
-- **Seres vivos (personajes, jefes, criaturas y todo lo que tenga muchas animaciones): genéralos con el MCP de Tripo** (skill `tripo-studio-mcp`; hay cuenta PRO y permiso para gastar sus créditos en esto, sin preguntar cada vez). Lo demás (edificios, objetos, plantas, armas) sigue en Blender. El proceso está en `docs/modelado.md`, sección «Tripo»: una criatura completa dentro del juego antes de generar el resto.
+- **Seres vivos (personajes, jefes, criaturas y todo lo que tenga muchas animaciones): genéralos con el MCP de Tripo** (skill `tripo-studio-mcp`; hay cuenta PRO y permiso para gastar sus créditos en esto, sin preguntar cada vez). También las armas y armaduras que lleva el protagonista. Lo demás (edificios, objetos, plantas) sigue en Blender. El proceso está en `docs/modelado.md`, sección «Tripo»: una criatura completa dentro del juego antes de generar el resto.
 - Primero que sea divertido con geometría simple; después, los assets.
 - No crees un paquete compartido hasta que dos juegos repitan el mismo código.
 - Antes de dar un cambio por terminado: `pnpm --filter <juego> check` y mira las capturas de `artifacts/`.

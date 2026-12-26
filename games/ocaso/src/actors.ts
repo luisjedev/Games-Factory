@@ -3,10 +3,10 @@ import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { clone } from 'three/addons/utils/SkeletonUtils.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import { ARMS, SLOTS, type Gear, type Outfit } from './equipo.ts';
+import { ARMS, type Gear, type Outfit, type Slot } from './equipo.ts';
 import { GEMS } from './items.ts';
 import { lifeMaterial, type LifeUniforms } from './material.ts';
-import { ATTACKS, BITE, ENEMY, FALLEN, FISHING, FLINCH, GATHERING, GUARD, IDLE, TUCK, BULL, BULL_ROAR, BULL_RUN, DAZED, HARPY } from './poses.ts';
+import { ATTACKS, BITE, ENEMY, FALLEN, FISHING, FLINCH, GATHERING, GUARD, IDLE, TUCK, BULL, BULL_ROAR, BULL_RUN, DAZED, HARPY, SELLING } from './poses.ts';
 import { Rig, add, applyPose, at, grip, mixPose, sample, set, type Grip, type Pose } from './rig.ts';
 import { KINDS, ROLL, SWING, angleDiff, biting, moveOf, type Enemy, type Kind, type Player, kin, strikeOf, type Strike } from './sim.ts';
 
@@ -26,6 +26,12 @@ export async function loadModels(progress: (done: number) => void) {
     progress(++ready / all);
   }));
 }
+/** El material con textura del héroe o de su arsenal. */
+export const textured = (model: 'heroe' | 'arsenal', tint: string) => {
+  let skin!: THREE.MeshStandardMaterial;
+  scenes.get(model)!.traverse((o) => { if (o instanceof THREE.Mesh) skin = o.material as THREE.MeshStandardMaterial; });
+  return lifeMaterial(tint, model === 'heroe' ? 0.18 : 0.3, model === 'heroe' ? 'traje' : 'acero', skin);
+};
 export const geometry = (name: string) => {
   const g = geometries.get(name);
   if (!g) throw new Error(`Falta el modelo ${name}`);
@@ -91,16 +97,16 @@ export type Actor = {
   worn?: Outfit;
   phase: number; foot: number; flash: number; flinch: number; hold: number; lag: number;
   x: number; z: number; vx: number; vz: number; speed: number; yaw: number; swung: string;
-  cape: { a: number; v: number }[]; sway: number;
 };
 
 function shell(model: string, tint: string, ghost?: THREE.Material): Actor {
   const root = new THREE.Group(), scene = clone(scenes.get(model)!);
   let skin: THREE.MeshStandardMaterial | undefined; // las criaturas de Tripo traen textura
   scene.traverse((o) => { if (o instanceof THREE.SkinnedMesh && (o.material as THREE.MeshStandardMaterial).map) skin = o.material as THREE.MeshStandardMaterial; });
-  const mat = lifeMaterial(tint, skin ? 0.3 : undefined, skin ? 'bicho' : 'vida', skin);
+  const mat = model === 'heroe' ? textured('heroe', tint) : lifeMaterial(tint, skin ? 0.3 : undefined, skin ? 'bicho' : 'vida', skin);
   const skins: THREE.SkinnedMesh[] = [], extra: THREE.SkinnedMesh[] = [];
-  scene.traverse((o) => { if (o instanceof THREE.SkinnedMesh) (model === 'heroe' && o.name !== 'heroe' ? extra : skins).push(o); });
+  // Del héroe basta una malla: `dress` le pone la geometría de todo lo que lleva.
+  scene.traverse((o) => { if (o instanceof THREE.SkinnedMesh) (model === 'heroe' && o.name !== 'cabeza' ? extra : skins).push(o); });
   for (const o of extra) o.removeFromParent();
   for (const s of skins) {
     s.material = mat;
@@ -121,12 +127,12 @@ function shell(model: string, tint: string, ghost?: THREE.Material): Actor {
   return {
     root, rig, mat, now: IDLE[0].slice(), goal: IDLE[0].slice(), right: grip(), left: grip(), held: {}, weapon: -1, glow: 0, ghost, warns: [], lift: 0,
     phase: Math.random() * 6, foot: 0, flash: 0, flinch: 0, hold: 0, lag: 0, x: 0, z: 0, vx: 0, vz: 0, speed: 0, yaw: NaN, swung: '',
-    cape: [{ a: 0, v: 0 }, { a: 0, v: 0 }, { a: 0, v: 0 }], sway: 0,
   };
 }
 
-function item(name: string, a: Actor, ghost = a.ghost) {
-  const m = new THREE.Mesh(geometry(name), a.steel ?? a.mat);
+let plain: THREE.Material; // flecha y caña del jugador: color por vértice
+function item(name: string, a: Actor, ghost: THREE.Material | null | undefined = a.ghost) {
+  const g = geometry(name), m = new THREE.Mesh(g, a.steel?.map && g.attributes.color ? (plain ??= lifeMaterial()) : a.steel ?? a.mat);
   m.castShadow = true;
   m.renderOrder = 2;
   if (ghost) {
@@ -138,13 +144,22 @@ function item(name: string, a: Actor, ghost = a.ghost) {
   return m;
 }
 
-/** Une al cuerpo las piezas que lleva: así todo él es una sola malla. */
+/** Junta el cuerpo con lo que lleva, en una sola malla. Cada pieza sustituye a la de la ropa de diario y la piel que tapa no se pone: nada se atraviesa. */
 const dressed = new Map<string, THREE.BufferGeometry>();
 export function bodyOf(eq: Outfit): THREE.BufferGeometry {
-  const on = SLOTS.filter((s) => s !== 'arma1' && s !== 'arma2' && eq[s]).map((s) => { const { k } = eq[s]!; return k.includes('_') ? k : `${s}_${k}`; }), key = on.join();
+  const has = (s: Slot, ...of: string[]) => of.some((k) => eq[s]?.k.endsWith(k));
+  const on = ['cabeza', 'brazos'];
+  for (const s of ['casco', 'hombreras'] as const) if (eq[s]) on.push(eq[s].k);
+  for (const s of ['pecho', 'guantes', 'pantalones', 'botas'] as const) on.push(eq[s]?.k ?? `base_${s}`);
+  if (!has('casco', 'hierro')) on.push('orejas');
+  if (!has('casco', 'hierro', 'cuero')) on.push('flequillo');
+  if (!eq.casco) on.push('pelo');
+  // Piel de la pierna, de arriba abajo: la que no tapan ni el pantalón ni la greba.
+  for (let i = has('pantalones', 'cuero') ? 4 : has('pantalones', 'hierro') ? 2 : 1; i <= (has('botas', 'hierro') ? 2 : 4); i++) on.push(`pierna_${i}`);
+  const key = on.join();
   let g = dressed.get(key);
   // shortcut: guarda cada conjunto que se ha visto sin soltarlo nunca; en una sesión son decenas, a ~1 MB cada uno.
-  if (!g) dressed.set(key, (g = mergeGeometries(['heroe', ...(eq.casco ? [] : ['pelo']), ...on].map(geometry))));
+  if (!g) dressed.set(key, (g = mergeGeometries(on.map(geometry))));
   return g;
 }
 export function dress(a: Actor, eq: Outfit) {
@@ -166,7 +181,7 @@ function arm(a: Actor, w: number) {
   a.weapon = w;
   a.rig.reach = w === 4 ? -0.2 : 0.42;
   const [right, left] = WEAPON_MODELS[w];
-  if (right) a.held.right = item(right, a);
+  if (right) a.held.right = item(right, a, w >= TOOL ? null : undefined); // la herramienta se hunde en lo que golpea: sin silueta
   if (left) a.held.left = item(left, a);
   if (w !== 2) return;
   a.arrow = item('flecha', a);
@@ -188,16 +203,27 @@ function polish(a: Actor, g: Gear | null, dt: number) {
 }
 
 const footRing = flat(new THREE.RingGeometry(0.5, 0.57, 40));
-/** Con `color` es un personaje del mundo: sin anillo a los pies. */
-export function createPlayer(id: number, color?: string): Actor {
-  const a = shell('heroe', color ?? COLORS[id], ghosts[id]);
-  a.steel = lifeMaterial(color ?? COLORS[id]);
+export function createPlayer(id: number): Actor {
+  const a = shell('heroe', COLORS[id], ghosts[id]);
+  a.steel = textured('arsenal', COLORS[id]);
   Object.assign(a.steel.u, { ...a.mat.u, uMetal: a.steel.u.uMetal }); // el destello de un golpe es el mismo
-  if (color) return a;
   const ring = new THREE.Mesh(footRing, new THREE.MeshBasicMaterial({ color: COLORS[id], transparent: true, opacity: 0.7, depthWrite: false }));
   ring.position.y = 0.09;
   a.root.add(ring);
   return a;
+}
+
+/** El mercader de Tripo, y su espera detrás del mostrador. */
+export const createMerchant = () => shell('mercader', '#ffffff');
+export function poseMerchant(a: Actor, x: number, z: number, angle: number, dt: number) {
+  track(a, x, z, angle, 4, dt);
+  a.phase = (a.phase + dt) % SELLING.at(-1)![0];
+  sample(a.goal, SELLING, a.phase);
+  const b = Math.sin((a.glow += dt) * 1.7);
+  add(a.goal, 'hip', 0, b * 0.008);
+  add(a.goal, 'chest', b * 0.02);
+  add(a.goal, 'head', 0, Math.sin(a.glow * 0.6) * 0.12);
+  settle(a, 9, dt);
 }
 
 /** Retoque de color de las texturas: el plumaje de la arpía se perdía contra el suelo y el ciervo salía naranja. */
@@ -302,29 +328,7 @@ function stride(a: Actor, p: Pose, dt: number, amount = 1, arms = 1) {
   }
 }
 
-const D = new THREE.Quaternion(), chest = new THREE.Quaternion(), e = new THREE.Euler();
-/** La capa son tres huesos con inercia: se levanta al correr y ondea al parar. */
-function cape(a: Actor, dt: number, lift = 0) {
-  if (!a.rig.has('cape1')) return;
-  const f = a.vx * Math.sin(a.yaw) + a.vz * Math.cos(a.yaw), side = -a.vx * Math.cos(a.yaw) + a.vz * Math.sin(a.yaw);
-  const step = Math.min(dt, 0.033);
-  a.sway += (side * -0.05 - a.sway) * Math.min(1, dt * 8);
-  let angle = 0;
-  const lean = at(a.now, 'hipR', 0) + at(a.now, 'chest', 0);
-  a.cape.forEach((c, i) => {
-    const wind = Math.sin(a.phase * 1.3 - i * 1.1) * (0.03 + a.speed * 0.012);
-    const goal = Math.max(-0.05, Math.min(0.8, (f * 0.075 + a.speed * 0.015) * (0.75 + i * 0.22) + lift)) + wind;
-    c.v += ((goal - c.a) * (120 - i * 30) - c.v * (13 - i * 2.5)) * step;
-    c.a += c.v * step;
-    // Se abre hacia fuera al menos lo que se inclina el torso, para no clavarse en la espalda.
-    angle = Math.max(c.a, -0.02) + lean * (i ? 0.1 : 0);
-    D.setFromEuler(e.set(a.sway * (0.6 + i * 0.5), 0, -Math.max(angle, lean * 0.4)));
-    chest.setFromAxisAngle(THREE.Object3D.DEFAULT_UP, at(a.now, 'hipR', 1) + at(a.now, 'chest', 1) * 0.8).multiply(D);
-    if (at(a.now, 'ball') > 0.3) chest.copy(a.rig.get('chest').D);
-    a.rig.turn(`cape${i + 1}`, chest);
-  });
-}
-
+const e = new THREE.Euler();
 function hold(a: Actor) {
   for (const [o, g] of [[a.held.right, a.right], [a.held.left, a.left]] as const) {
     if (!o) continue;
@@ -399,12 +403,11 @@ export function posePlayer(a: Actor, p: Player, dt: number, tool = 2): boolean {
     settle(a, rate, dt);
   }
   if (!attacking) a.swung = '';
-  cape(a, dt, attacking ? 0.12 : 0);
 
   if (a.string) { // cuerda del arco, de punta a punta pasando por la mano si está tensada
     const m = moveOf(p), t = p.t - a.lag, pulled = attacking && t < m.hits[0] && t > 0.02;
     const pos = a.string.geometry.attributes.position as THREE.BufferAttribute;
-    [[-0.24, 0.66], [-0.24, 0], [-0.24, -0.66]].forEach(([x, y], i) => {
+    [[-0.28, 0.66], [-0.28, 0], [-0.28, -0.66]].forEach(([x, y], i) => {
       tip.set(x, y, 0).applyQuaternion(a.left.quat).add(a.left.pos);
       if (i === 1 && pulled) tip.copy(a.right.pos);
       pos.setXYZ(i, tip.x, tip.y, tip.z);

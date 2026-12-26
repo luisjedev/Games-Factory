@@ -39,9 +39,18 @@ Tripo pone malla y textura; el esqueleto y las animaciones son nuestros (sus ani
 4. **Atar** en `models/<nombre>.py` con `criatura()` y `cuadrupedo()` o `bipedo()` de `scripts/criatura.py`. Las articulaciones se leen de vistas ortográficas con cuadrícula. Cabeza, casco y cuernos, en `rigidos`. Si vino girada, `giro` y `retoca`.
 5. **En el juego:** `node artifacts/bichos.mjs <nombre>` (Ocaso) saca la secuencia de acercarse, avisar, golpear y descansar. Las posturas se miden desde los hombros y tobillos de cada cuerpo (`rig.ts`), así que valen para otras proporciones.
 
-- Las armas siguen siendo piezas de Blender y necesitan su propio material de color por vértice: con el del cuerpo leen su textura y salen de un color liso.
+- Las armas de los enemigos son de Blender y necesitan su propio material de color por vértice: con el del cuerpo leen su textura y salen de un color liso.
 - Lo más oscuro o saturado de Tripo se corrige con un tinte en el juego, sin volver a generar.
 - Una criatura completa dentro del juego antes de pedir las demás.
+
+### Personaje con equipo a la vista (Ocaso: `models/heroe.py`, `models/arsenal.py`)
+
+- **Pide cuerpos enteros vestidos, no piezas sueltas**: el mismo hombre en postura T con cada juego. Las hombreras y guantes sueltos salen como cascos o camisas; los cascos y las armas sí salen bien solos.
+- El script lleva todos los cuerpos a un mismo esqueleto, los corta por planos y por el color de la piel, y cada pieza **sustituye** a la de su ranura. Nunca una encima de otra. Los pesos de todas se copian del cuerpo base en el punto más cercano: así las capas se mueven igual.
+- En las uniones, prolonga la piel por dentro de la prenda (`faldon`), engorda un poco la manga y afina el brazo. El talle se iguala para mezclar familias.
+- `scripts/atlas.py` reúne todas las texturas en una y deja en el rojo del mapa de metal una máscara para teñir (color del jugador, nivel del arma).
+- Armas: di «punta arriba, mango abajo» y aun así mira cómo vienen. El mango puede no ir por el centro y las cruces salen enormes (`FINO`).
+- Blender +Z es +Y en el juego: el filo del modelo mira hacia `Ru` de la pose.
 
 ## Si un script falla
 
