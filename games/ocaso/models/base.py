@@ -367,3 +367,32 @@ for s in (-1, 1):
         d = np.array([-0.1, s * (0.95 - 0.13 * k), 0.75 - 0.32 * k])
         m.mechon((0, s * 0.03, 2.68 - 0.02 * k), d / np.linalg.norm(d), 0.3 - 0.03 * k, 0.05, ORO * (0.85 + 0.08 * k), cae=0.1, plano=0.35)
 m.objeto("estandarte", ao=0.6, alcance=0.2, lejos=0)
+
+m = Figura()  # mesa puesta, con dos bancos
+for y in (-0.52, 0.52):
+    for s in (-1, 1):
+        viga(m, (s * 0.27, y, 0), (-s * 0.27, y, 0.66), 0.09, 0.07, sem=300 + y + s, arriba=(0, 1, 0))
+viga(m, (0, -0.55, 0.33), (0, 0.55, 0.33), 0.07, 0.07, sem=302.0)
+for k in range(3):
+    viga(m, (-0.23 + k * 0.23, -0.82, 0.7), (-0.23 + k * 0.23, 0.82, 0.7), 0.222, 0.08, sem=304.0 + k, claro=ROBLE * (0.92 + 0.08 * k))
+for s in (-1, 1):
+    viga(m, (s * 0.66, -0.7, 0.38), (s * 0.66, 0.7, 0.38), 0.25, 0.07, sem=308.0 + s)
+    for y in (-0.52, 0.52):
+        viga(m, (s * 0.66, y, 0), (s * 0.66, y, 0.35), 0.2, 0.08, sem=310.0 + s + y, arriba=(1, 0, 0))
+u, v = np.meshgrid(np.linspace(-0.3, 0.3, 24), np.linspace(-0.47, 0.47, 60), indexing="ij")  # camino de mesa, cae por los lados
+P = np.stack([np.clip(v, -0.36, 0.36) + 0.0 * u, u, 0.752 - np.maximum(0, np.abs(v) - 0.36) * 1.6 + 0.004 * np.sin(u * 30)], -1)
+P[..., 0] += np.sign(v) * np.minimum(0.02, np.maximum(0, np.abs(v) - 0.36))
+franja = suave(0.03, 0.02, np.abs(np.abs(u) - 0.23)) + suave(0.41, 0.43, np.abs(v))
+m.lamina(P, 0.01, mezcla(lleno(rgb("#a5291d"), P), lleno(rgb("#e3b04c"), P), np.clip(franja, 0, 1)))
+barro = lambda t, a, P: mezcla(lleno(rgb("#a8522c"), P), lleno(rgb("#cf7f4c"), P), suave(-0.3, 0.3, ruido(P * [1, 1, 5], 6, 2)))
+m.torno([(1.0, 0.03, 0.03), (1.08, 0.055, 0.055), (1.06, 0.05, 0.05), (0.99, 0.035, 0.035), (0.92, 0.085, 0.085), (0.84, 0.09, 0.09), (0.77, 0.055, 0.055), (0.76, 0.06, 0.06)], barro, centro=(0.02, 0.0), seg=28, anillos=28)
+for y, x in ((-0.5, 0.05), (0.46, -0.12)):  # hogazas con cortes
+    m.esfera((x, y, 0.79), (0.12, 0.13, 0.07), lambda D: mezcla(lleno(rgb("#b9763a"), D), lleno(rgb("#efcf96"), D), suave(0.75, 0.95, np.abs(np.sin(D[..., 1] * 6))) * suave(0.2, 0.6, D[..., 2])), n=20, m=30)
+m.torno([(0.8, 0.12, 0.12), (0.815, 0.145, 0.145), (0.79, 0.145, 0.145), (0.75, 0.07, 0.07), (0.74, 0.07, 0.07)], barro, centro=(0.12, 0.5), seg=28, anillos=16)
+for k in range(6):  # higos
+    a = k * TAU / 5
+    q = 0.07 if k < 5 else 0
+    m.esfera((0.12 + q * np.cos(a), 0.5 + q * np.sin(a), 0.82 + (0.03 if k == 5 else 0)), 0.045, rgb("#5d3059"), n=12, m=16, brillo=0.4)
+for x, y in ((-0.22, -0.2), (0.24, 0.22), (0.24, -0.24)):  # vasos
+    m.torno([(0.84, 0.03, 0.03), (0.845, 0.042, 0.042), (0.8, 0.04, 0.04), (0.755, 0.026, 0.026), (0.745, 0.034, 0.034)], barro, centro=(x, y), seg=18, anillos=12)
+m.objeto("mesa", ao=0.6, alcance=0.2, lejos=0)

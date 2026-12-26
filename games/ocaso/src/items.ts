@@ -52,6 +52,7 @@ export const PIECES = {
   escorpion: { name: 'Escorpión', slot: 'mueble', hp: 130, cost: { madera: 12, hierro: 4, cuero: 2 }, r: 0.6, note: 'Dispara solo a los enemigos que ve. Los muros altos lo tapan; las estacas, no.' },
   huerto: { name: 'Huerto', slot: 'mueble', hp: 60, cost: { madera: 6, fibra: 6 }, r: 0.9, use: 'Recoger la cosecha', note: 'Da higos y fibra cada medio día.' },
   estandarte: { name: 'Estandarte', slot: 'mueble', hp: 60, cost: { fibra: 8, madera: 3, hierro: 1 }, r: 0.18, note: 'Cerca de él pegáis un 10 % más fuerte.' },
+  mesa: { name: 'Mesa', slot: 'mueble', hp: 80, cost: { madera: 10, fibra: 2 }, r: 0.85, note: 'Lo que comas a su lado dura la mitad más.' },
 } satisfies Record<string, PieceInfo>;
 export type Piece = keyof typeof PIECES;
 export const PIECE_LIST = Object.keys(PIECES) as Piece[];

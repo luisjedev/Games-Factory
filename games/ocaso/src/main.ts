@@ -971,7 +971,7 @@ if (testing) {
       for (let j = 5; j < 7; j++) { go('muro', `v|5|${j}`); go('muro', `v|8|${j}`); }
       for (let i = 5; i < 8; i++) for (let j = 5; j < 7; j++) go('tejado', `t|${i}|${j}`);
       go('cama', 'm|5|5', 1); go('cofre', 'm|7|5', 3); go('hoguera', 'm|4|8'); go('taller', 'm|8|8', 3);
-      go('escorpion', 'm|9|6'); go('huerto', 'm|3|6'); go('estandarte', 'm|6|8'); for (let i = 5; i < 8; i++) go('sillar', `h|${i}|3`);
+      go('escorpion', 'm|9|6'); go('huerto', 'm|3|6'); go('estandarte', 'm|6|8'); go('mesa', 'm|5|8', 1); for (let i = 5; i < 8; i++) go('sillar', `h|${i}|3`);
       go('antorcha', 'm|5|7'); go('antorcha', 'm|7|7');
       for (let i = 3; i < 9; i++) go('estacas', `h|${i}|10`);
       for (let j = 7; j < 10; j++) go('estacas', `v|3|${j}`);

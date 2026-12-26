@@ -555,6 +555,8 @@ function blow(w: World, p: Player, e: Enemy, hit: { dmg: number; push: number; h
   if (set.includes('sangre')) p.hp = Math.min(maxHp(p), p.hp + dealt * 0.07);
 }
 
+/** A la mesa, la comida aprovecha más. */
+const seated = (land: Land, p: Vec) => [...land.builds].some(([k, b]) => b.piece === 'mesa' && dist(spot(k), p) < 4);
 const bannered = (land: Land, p: Vec) => [...land.builds].some(([k, b]) => b.piece === 'estandarte' && dist(spot(k), p) < 9);
 
 /** Escorpión: a quién apunta, si ve a alguien. También lo usa el dibujo para girarlo. */
@@ -1049,8 +1051,9 @@ export function act(w: Pick<World, 'land'> & Partial<World>, p: Player, a: Act, 
     if (same && same.t > food.time * 0.5 && p.hp >= maxHp(p)) return 'Aún te dura';
     if (dry) return null;
     give(p.bag, x as Item, -1);
-    if (same) same.t = food.time;
-    else p.food.push({ k: x as Item, t: food.time });
+    const t = food.time * (seated(land, p) ? 1.5 : 1);
+    if (same) same.t = Math.max(same.t, t); // si comió en la mesa, lo de ahora no se lo acorta
+    else p.food.push({ k: x as Item, t });
     p.hp = Math.min(maxHp(p), p.hp + food.heal);
     emit(real, 'eat', p, food.heal, x as string, p.id);
   } else if (kind === 'meter' || kind === 'sacar') {

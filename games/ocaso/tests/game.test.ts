@@ -541,6 +541,20 @@ test('desde el taller se repara toda la base, o hasta donde alcance', () => {
   assert.deepEqual(ruined(w.land, 'm|1|0').keys, ['m|7|0']);
 });
 
+test('en la mesa la comida dura más, y luego no se acorta', () => {
+  const w = arena(), p = w.players[0];
+  p.bag = { asado: 3 };
+  act(w, p, ['comer', 'asado']);
+  assert.equal(p.food[0].t, 600);
+  w.land.apply(['b', 'm|1|0', 'mesa', 0]);
+  p.hp = 50;
+  act(w, p, ['comer', 'asado']);
+  assert.equal(p.food[0].t, 900);
+  w.land.apply(['x', 'm|1|0']);
+  act(w, p, ['comer', 'asado']);
+  assert.equal(p.food[0].t, 900);
+});
+
 test('el ciervo huye de quien se acerca, no ataca y se calma lejos', () => {
   const w = arena(), p = w.players[0];
   Object.assign(p, { x: 0, z: 0 });
