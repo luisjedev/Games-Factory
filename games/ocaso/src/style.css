@@ -300,6 +300,7 @@ dd { margin: 0; }
 #splash.off { opacity: 0; pointer-events: none; }
 #splash > img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
 #splash > div { position: relative; zoom: var(--ui); display: grid; justify-items: center; gap: 14px; text-shadow: 0 1px 3px #1b0d06, 0 0 12px #1b0d06, 0 0 12px #1b0d06; }
+#splash > a { position: absolute; right: 18px; bottom: 14px; color: #fff3da; font-size: 16px; text-shadow: 0 1px 3px #1b0d06; }
 #splash p { margin: 0; font-size: 20px; }
 #splash button { padding: 13px 26px; font: 700 20px Cinzel, serif; }
 .ring { position: relative; display: grid; place-items: center; width: 104px; height: 104px; border-radius: 50%; background: #1b0d06b0; }
