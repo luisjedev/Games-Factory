@@ -55,6 +55,7 @@ canvas { position: fixed; inset: 0; width: 100%; height: 100%; }
 #raid b { display: block; font: 700 19px/1.2 Cinzel, serif; }
 #raid span { font-size: 16px; }
 #title2 { position: absolute; top: 9.5%; width: 100%; text-align: center; animation: title 3.6s both; }
+#hud:has(#raid:not([hidden]), #boss:not([hidden])) #title2 { top: 92px; }
 #title2 b { display: block; font: 600 44px/1.15 Cinzel, serif; letter-spacing: .03em; color: #ffdf9e; }
 #title2 b::after { content: ''; display: block; width: 240px; height: 14px; margin: 6px auto 2px; background: var(--greca) center / 24px 14px repeat-x; filter: brightness(1.7); }
 #title2 small { font-size: 19px; }
