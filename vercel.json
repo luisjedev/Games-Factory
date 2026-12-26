@@ -3,5 +3,8 @@
   "framework": null,
   "buildCommand": "pnpm site",
   "outputDirectory": "dist",
-  "trailingSlash": true
+  "trailingSlash": true,
+  "headers": [
+    { "source": "/:juego/assets/:archivo*", "headers": [{ "key": "Cache-Control", "value": "public, max-age=31536000, immutable" }] }
+  ]
 }

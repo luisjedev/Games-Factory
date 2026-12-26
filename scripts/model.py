@@ -13,6 +13,7 @@ import numpy as np
 from mathutils import Vector
 
 sys.path.insert(0, str(Path(__file__).parent))  # malla.py, común a todos los juegos
+from recorte import recorta
 
 args = sys.argv[sys.argv.index("--") + 1:]
 script = Path(args[0]).resolve()
@@ -25,6 +26,7 @@ preview.parent.mkdir(parents=True, exist_ok=True)
 bpy.ops.wm.read_factory_settings(use_empty=True)
 runpy.run_path(str(script), run_name="__main__")
 bpy.ops.export_scene.gltf(filepath=str(glb), export_format="GLB", export_apply=True)
+recorta(glb)
 
 # Medidas del modelo final, con los modificadores aplicados.
 graph = bpy.context.evaluated_depsgraph_get()
