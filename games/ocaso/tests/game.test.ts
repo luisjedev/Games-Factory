@@ -284,6 +284,8 @@ test('recolectar pide la herramienta, mantener el botón y estarse quieto; las a
   assert.ok(!w.land.gone.has(i));
   run(w, 0.2, { b: GATHER });
   assert.ok(w.land.gone.has(i));
+  const far = Math.hypot(p.x - tree.x, p.z - tree.z); // se aparta lo justo para que el hacha no atraviese el tronco
+  assert.ok(far > 1.3 && far < 1.6, `a ${far}`);
   const gone = w.land.gone.size;
   const bush = w.land.nodes.find((n) => n.k === 'mata')!;
   Object.assign(p, { x: bush.x, z: bush.z });

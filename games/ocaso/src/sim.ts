@@ -26,8 +26,10 @@ export const ROLL = { dur: 0.46, speed: 7.2, safe: 0.35, cost: 22 };
 const QUEUE = 0.3; // un botón pulsado un poco antes de tiempo se guarda
 const COMBO_GAP = 0.45;
 const REGEN = 13, WAIT = 0.9; // energía por segundo, y segundos sin recuperarla tras gastarla
-/** Segundos entre los golpes con que se recolecta. */
-export const SWING = 0.55, SWING_HIT = 0.55; // y en qué parte de cada uno llega el golpe
+/** Segundos entre los golpes con que se recolecta, aproximados: `gatherBeat` los ajusta para que el último acabe justo a tiempo. */
+const SWING = 0.78;
+const SWING_ROOM = 1; // sitio que pide la herramienta delante del recurso
+export const SWING_HIT = 0.62; // en qué parte de cada uno llega el golpe
 /** Segundos en el suelo: con un compañero cerca, el doble, para que le dé tiempo a levantarte quedándose a tu lado `AID` segundos. */
 export const RESPAWN = 12, AID = 2.5;
 
@@ -296,11 +298,11 @@ export function nodeAt(land: Land, p: Vec, tools?: number[]): number {
   return found;
 }
 export const canGather = (k: NodeKind, tools: number[]) => NODES[k].tool === undefined || tools[NODES[k].tool!] > 0;
-/** Segundos que se tarda en sacar un recurso: siempre un número entero de golpes. */
-export const gatherTime = (k: NodeKind, { tools, tal }: Pick<Player, 'tools' | 'tal'>) => {
-  const { tool, time } = NODES[k], all = time / TOOL_SPEED[tool === undefined ? 1 : tools[tool]] / (tal.includes('manos') ? 1.4 : 1);
-  return Math.max(0, Math.round(all / SWING - SWING_HIT)) * SWING + SWING * SWING_HIT;
-};
+type Gatherer = Pick<Player, 'tools' | 'tal'>;
+/** Segundos que se tarda en sacar un recurso. */
+export const gatherTime = (k: NodeKind, { tools, tal }: Gatherer) => NODES[k].time / TOOL_SPEED[NODES[k].tool === undefined ? 1 : tools[NODES[k].tool!]] / (tal.includes('manos') ? 1.4 : 1);
+/** Y lo que dura cada golpe para que quepan enteros. */
+export const gatherBeat = (k: NodeKind, p: Gatherer) => { const all = gatherTime(k, p); return all / (Math.max(0, Math.round(all / SWING - SWING_HIT)) + SWING_HIT); };
 
 /** Lo que suelta un jugador en un paso: un golpe del arma, o uno a lo que está recolectando. */
 export type Blow = Move | { node: number; done: boolean };
@@ -394,15 +396,18 @@ export function stepPlayer(p: Player, cmd: Cmd, land: Land): Blow[] {
       p.t = 0;
     }
   } else if (p.act === 'rec') {
-    const o = land.nodes[p.node], before = p.t, all = gatherTime(o.k, p);
+    const o = land.nodes[p.node], before = p.t, all = gatherTime(o.k, p), beat = gatherBeat(o.k, p), early = beat * (1 - SWING_HIT);
     p.a += angleDiff(angleTo(p, o), p.a) * 0.25;
     p.t += STEP;
+    // Pegado al tronco, el hacha lo atravesaría: da un paso atrás hasta donde le alcanza.
+    const near = NODES[o.k].tool === undefined || NODES[o.k].soft ? 0 : NODES[o.k].r + SWING_ROOM - dist(p, o);
+    if (near > 0) { const v = Math.min(2.2, near * 8); vx = -Math.sin(p.a) * v; vz = -Math.cos(p.a) * v; }
     if (p.t >= all) {
       out.push({ node: p.node, done: true });
       p.act = 'idle';
       p.node = -2;
       p.t = 0;
-    } else if ((before + SWING * (1 - SWING_HIT)) % SWING > (p.t + SWING * (1 - SWING_HIT)) % SWING) out.push({ node: p.node, done: false });
+    } else if ((before + early) % beat > (p.t + early) % beat) out.push({ node: p.node, done: false });
   } else if (p.act === 'pesca') {
     p.t += STEP;
   } else if (p.act === 'cub') {

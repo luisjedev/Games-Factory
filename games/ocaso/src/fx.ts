@@ -1,6 +1,7 @@
 // Efectos: estelas de los golpes, destellos, chispas, polvo, cuerpos que caen y números de daño.
 import * as THREE from 'three';
 import { limp, release, type Actor } from './actors.ts';
+import { blowOf, edges } from './golpes.ts';
 import type { Stage } from './scene.ts';
 import { moveOf, type Player } from './sim.ts';
 
@@ -207,18 +208,20 @@ export function createFx(stage: Stage, labels: HTMLElement) {
     swing(p: Player, parent: THREE.Object3D, tint: string) {
       const m = moveOf(p);
       if (m.arrows) return;
-      const last = p.combo === 2 && (p.w === 0 || p.w === 4); // el tajo final va de arriba abajo
-      const spin = m.arc > 6 && !m.quake, chop = m.quake || (p.act === 'atk' && last);
-      const trail = new THREE.Mesh(ring(m.range, chop ? 2.1 : m.arc), trailMaterial()), u = trail.material.uniforms;
-      u.uDir.value = p.act === 'atk' && p.w !== 1 && p.combo === 1 ? -1 : 1;
-      u.uTurns.value = spin ? 2 : 1;
-      u.uColor.value.set(tint);
-      trail.position.y = 1.02;
-      if (chop) trail.rotation.set(0.55 - Math.PI / 2, 0, 0.35, 'ZXY');
-      trail.frustumCulled = false;
-      trail.renderOrder = 3;
-      parent.add(trail);
-      trails.push({ m: trail, t: 0, dur: spin ? 0.52 : m.arc < 1 ? 0.24 : m.arc > 3 ? 0.34 : 0.28 });
+      const spin = m.arc > 6 && !m.quake, cuts = edges(blowOf(p)), chop = m.quake;
+      for (const [x, y, z] of spin || m.arc < 1 ? [[0, 0, -1]] : cuts) {
+        const trail = new THREE.Mesh(ring(m.range, chop || Math.abs(y) >= Math.abs(z) ? 2.1 : m.arc), trailMaterial()), u = trail.material.uniforms;
+        u.uTurns.value = spin ? 2 : 1;
+        u.uColor.value.set(tint);
+        // La corona barre hacia su -Z: se lleva ahí el filo, y así va por el mismo plano que la hoja.
+        const back = new THREE.Vector3(-x, -y, -z).normalize(), ahead = new THREE.Vector3(1, 0, 0);
+        trail.quaternion.setFromRotationMatrix(new THREE.Matrix4().makeBasis(ahead, new THREE.Vector3().crossVectors(back, ahead), back));
+        trail.position.y = 1.1;
+        trail.frustumCulled = false;
+        trail.renderOrder = 3;
+        parent.add(trail);
+        trails.push({ m: trail, t: 0, dur: spin ? 0.52 : m.arc < 1 ? 0.24 : m.arc > 3 ? 0.34 : 0.28 });
+      }
     },
     number(x: number, z: number, text: string, kind: string) {
       const l = pool[nextLabel];

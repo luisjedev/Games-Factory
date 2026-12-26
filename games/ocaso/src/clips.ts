@@ -5,7 +5,7 @@ import url from './assets/movimientos.bin?url';
 import type { Grip, Rig } from './rig.ts';
 
 type Clip = { at: number; n: number; dur: number; /** Metros que avanza un ciclo de pasos. */ step?: number };
-type V3 = [number, number, number];
+export type V3 = [number, number, number];
 export type Body = Float32Array;
 let bones: string[] = [], clips: Record<string, Clip> = {}, data = new Int16Array(), wide = 0;
 
@@ -42,6 +42,7 @@ export function sampleClip(out: Body, name: string, t: number, loop = false) {
 
 const Q = () => new THREE.Quaternion(), V = () => new THREE.Vector3();
 const X = new THREE.Vector3(1, 0, 0), Y = new THREE.Vector3(0, 1, 0);
+const Z = new THREE.Vector3(0, 0, 1), NECK = 1.35, aim = Q(), sway = Q();
 const q = Q(), q2 = Q(), v = V(), pole = V(), target = V(), x = V(), y = V(), z = V(), basis = new THREE.Matrix4();
 
 const legs = (b: string) => /^(hips|leg|foot|toe)/.test(b);
@@ -57,12 +58,32 @@ export function twist(b: Body, angle: number) {
   v.fromArray(b, wide - 3).applyAxisAngle(Y, angle).toArray(b, wide - 3);
 }
 
+const at = (name: string) => bones.indexOf(name) * 4;
+const yawOf = (d: THREE.Quaternion) => { v.copy(X).applyQuaternion(d); return Math.atan2(-v.z, v.x); };
+/** El cuerpo mira a donde apunta: quita el ladeo del tronco y lleva la cabeza al frente, hasta donde da el cuello. `k`: cuánto. */
+export function face(b: Body, k: number) {
+  if (k < 0.01) return;
+  for (const name of ['hips', 'spine', 'chest']) {
+    v.copy(Y).applyQuaternion(q.fromArray(b, at(name)));
+    target.copy(v).setZ(v.z * (1 - 0.65 * k)).normalize();
+    q.premultiply(q2.setFromUnitVectors(v, target)).toArray(b, at(name));
+  }
+  const chest = yawOf(q.fromArray(b, at('chest'))), head = q.fromArray(b, at('head')), from = yawOf(head), pitch = Math.asin(Math.max(-1, Math.min(1, v.y)));
+  const yaw = Math.max(chest - NECK, Math.min(chest + NECK, from * (1 - k)));
+  aim.setFromAxisAngle(Y, yaw).multiply(q2.setFromAxisAngle(Z, pitch * (1 - 0.7 * k)));
+  head.slerp(aim, k).toArray(b, at('head'));
+  // El cuello, a medio camino entre el pecho y la cabeza.
+  q2.fromArray(b, at('chest')).slerp(head, 0.5);
+  q.fromArray(b, at('neck')).slerp(q2, k).toArray(b, at('neck'));
+}
+
 /** Cómo va lo que sujeta una mano.
  * `tilt`: sale de la mano tal cual, tumbado hacia el antebrazo esos radianes. `arms`: sigue a los antebrazos, para lo que va a dos manos.
- * `slide`: cuánto más atrás lo agarra. `dir` y `up`: hacia dónde apunta y su canto. `at`: dónde va la muñeca. Los tres giran con el pecho salvo con `free`. */
-export type Hold = { tilt?: number; arms?: number; dir?: V3; up?: V3; at?: V3; free?: boolean; slide?: number };
+ * `dir` y `up`: hacia dónde apunta y su filo; acompañan el vaivén del pecho, pero no su inclinación. `at`: dónde va la muñeca, pegada al pecho.
+ * `free`: los tres van en ejes de donde se apunta. `pin`: cuánto manda `at` sobre el brazo del movimiento. */
+export type Hold = { tilt?: number; arms?: number; dir?: V3; up?: V3; at?: V3; free?: boolean; pin?: number };
 /** `two`: por dónde agarra la izquierda el asta de la derecha, de aquí a allí. */
-export type Holds = { R: Hold; L?: Hold; two?: [number, number] };
+export type Holds = { R: Hold; L?: Hold; two?: [number, number]; /** Todo sigue al pecho también al volcarse: rodar, caer. */ tumble?: boolean };
 
 const PALM = 0.065; // de la muñeca al centro del puño
 const armTo = (rig: Rig, side: 'R' | 'L', to: THREE.Vector3) => {
@@ -71,23 +92,48 @@ const armTo = (rig: Rig, side: 'R' | 'L', to: THREE.Vector3) => {
   pole.addScaledVector(v.set(-0.5, -0.8, side === 'R' ? 0.55 : -0.55), 0.08);
   rig.limb(`armU${side}`, `armL${side}`, `hand${side}`, to, pole, q.copy(rig.get('chest').D));
 };
-/** Pone el esqueleto y deja en `right` y `left` lo que sujeta cada mano. `two`: cuánto agarra la izquierda; `ease`: 1 salvo al cambiar de postura. */
-export function applyBody(rig: Rig, b: Body, h: Holds, right: Grip, left: Grip, two: number, ease: number) {
+/** Dónde quedaron en el fotograma anterior las muñecas y hacia dónde iba cada arma, en ejes del pecho: así van con él, también al rodar. */
+export type Was = Record<'R' | 'L', Grip>;
+export const was = (): Was => ({ R: { pos: new THREE.Vector3(), quat: new THREE.Quaternion() }, L: { pos: new THREE.Vector3(), quat: new THREE.Quaternion() } });
+export function remember(w: Was, rig: Rig, right: Grip, left: Grip) {
+  const chest = rig.get('chest'), back = q2.copy(chest.D).invert();
+  for (const side of ['R', 'L'] as const) {
+    w[side].pos.copy(rig.get(`hand${side}`).pos).sub(chest.pos).applyQuaternion(back);
+    w[side].quat.copy(back).multiply((side === 'R' ? right : left).quat);
+  }
+}
+/** Pone el esqueleto y deja en `right` y `left` lo que sujeta cada mano. `two`: cuánto agarra la izquierda.
+ * `k`: qué parte de lo que les falta avanzan mano y arma desde `old`; 1 salvo al cambiar de postura. Sin esto saltan aunque el cuerpo se funda. */
+export function applyBody(rig: Rig, b: Body, h: Holds, right: Grip, left: Grip, two: number, old: Was, k: number) {
   bones.forEach((name, i) => rig.turn(name, q.fromArray(b, i * 4), i ? undefined : v.fromArray(b, wide - 3)));
   const chest = rig.get('chest'), hips = rig.get('hips');
+  if (h.tumble) sway.copy(chest.D); else sway.setFromAxisAngle(Y, yawOf(chest.D) * 0.6);
   for (const side of ['R', 'L'] as const) {
     const o = h[side], s = side === 'R' ? 1 : -1, hand = rig.get(`hand${side}`), g = side === 'R' ? right : left;
-    if (!o) continue;
-    if (o.at) {
+    target.copy(hand.pos);
+    if (o?.at) {
       target.fromArray(o.at);
       if (o.free) target.add(hips.pos).sub(hips.rest);
       else target.sub(chest.rest).applyQuaternion(chest.D).add(chest.pos);
-      armTo(rig, side, target);
+      target.lerp(hand.pos, 1 - (o.pin ?? 1));
     }
+    if (k < 1) target.lerp(v.copy(old[side].pos).applyQuaternion(chest.D).add(chest.pos), 1 - k);
+    if (o?.at || k < 1) {
+      q2.copy(hand.D);
+      armTo(rig, side, target);
+      rig.turn(`hand${side}`, q2); // hasta girarla, `hand.pos` sigue donde estaba
+    }
+    if (!o) continue;
+    const blend = () => { // x, y: hacia dónde apunta y su filo, ya fundidos
+      y.addScaledVector(x, -y.dot(x)).normalize();
+      g.quat.setFromRotationMatrix(basis.makeBasis(x, y, z.crossVectors(x, y)));
+      if (k < 1) g.quat.slerp(q.copy(chest.D).multiply(old[side].quat), 1 - k);
+    };
     if (o.tilt !== undefined) {
       const c = Math.cos(o.tilt), n = Math.sin(o.tilt) * s;
       x.set(c, 0, n).applyQuaternion(hand.D);
       y.set(-Math.abs(n), 0, c * s).applyQuaternion(hand.D);
+      blend();
       z.set(0, 0, 1).applyQuaternion(hand.D);
     } else {
       const fore = rig.get(`armL${side}`);
@@ -99,21 +145,18 @@ export function applyBody(rig: Rig, b: Body, h: Holds, right: Grip, left: Grip, 
       } else {
         x.fromArray(o.dir!);
         y.fromArray(o.up ?? [0, 1, 0]);
-        if (!o.free) { x.applyQuaternion(chest.D); y.applyQuaternion(chest.D); }
+        if (!o.free) { x.applyQuaternion(sway); y.applyQuaternion(sway); }
         x.normalize();
       }
       // El puño se cierra sobre el asta; el antebrazo entra por el lado.
-      const up = v.copy(y);
-      z.set(0, 0, 1).applyQuaternion(fore.D).addScaledVector(Y, -0.12 * s);
+      blend();
+      x.copy(X).applyQuaternion(g.quat);
+      z.set(0, 0, 1).applyQuaternion(fore.D).addScaledVector(Y, -0.3 * s);
       z.addScaledVector(x, -z.dot(x)).normalize();
       y.crossVectors(z, x);
       rig.turn(`hand${side}`, q.setFromRotationMatrix(basis.makeBasis(x, y, z)));
-      y.copy(up);
     }
-    g.pos.copy(hand.pos).addScaledVector(z, s * PALM).addScaledVector(x, o.slide ?? 0);
-    y.addScaledVector(x, -y.dot(x)).normalize();
-    z.crossVectors(x, y);
-    g.quat.slerp(q.setFromRotationMatrix(basis.makeBasis(x, y, z)), ease);
+    g.pos.copy(hand.pos).addScaledVector(z, s * PALM);
   }
   if (two < 0.02 || !h.two) return;
   // La izquierda agarra el asta por donde le pilla más cerca y, si no llega, junto a la derecha.
@@ -131,12 +174,12 @@ export function applyBody(rig: Rig, b: Body, h: Holds, right: Grip, left: Grip, 
     q2.copy(R.D);
     armTo(rig, 'R', pull.add(R.pos));
     rig.turn('handR', q2);
-    right.pos.copy(R.pos).add(z.set(0, 0, PALM).applyQuaternion(R.D)).addScaledVector(x, h.R.slide ?? 0);
+    right.pos.copy(R.pos).add(z.set(0, 0, PALM).applyQuaternion(R.D));
   }
   z.subVectors(target, from).normalize();
   z.addScaledVector(x, -z.dot(x)).setLength(PALM);
   armTo(rig, 'L', target.sub(z).lerp(hand.pos, 1 - two));
-  z.set(0, 0, 1).applyQuaternion(rig.get('armLL').D).addScaledVector(Y, 0.12);
+  z.set(0, 0, 1).applyQuaternion(rig.get('armLL').D).addScaledVector(Y, 0.3);
   z.addScaledVector(x, -z.dot(x)).normalize();
   y.crossVectors(z, x);
   rig.turn('handL', q.setFromRotationMatrix(basis.makeBasis(x, y, z)).slerp(q2.copy(hand.D), 1 - two));

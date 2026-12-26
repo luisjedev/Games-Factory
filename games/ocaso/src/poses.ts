@@ -50,10 +50,10 @@ const gS = big(slam, { hipR: [0.45, 0.05, 0], R: [0.52, 0.72, 0.06], Rd: [0.92, 
 // --- Arco ---
 const aim = P(stand, {
   hip: [-0.03, -0.09, 0], hipR: [0, -0.55, 0], chest: [0, -0.55, 0], rf: [-0.22, 0.1, 0.14], lf: [0.2, 0.1, -0.1],
-  L: [0.5, 1.18, -0.12], Ld: [1, 0.02, 0], Lu: [0, 1, 0.12], R: [0.34, 1.17, -0.05],
+  L: [0.56, 1.35, 0], Ld: [1, 0.01, 0], Lu: [0, 1, 0.14], R: [0.36, 1.35, 0.02],
 });
-const drawn = P(aim, { hip: [-0.08, -0.1, 0], chest: [-0.03, -0.75, 0], R: [-0.1, 1.25, 0.17] });
-const loose = P(aim, { hip: [-0.1, -0.09, 0], chest: [-0.06, -0.8, 0], L: [0.48, 1.22, -0.14], R: [-0.2, 1.24, 0.26] }); // la mano se abre junto a la oreja, sin salir hacia fuera
+const drawn = P(aim, { hip: [-0.08, -0.1, 0], chest: [-0.03, -0.75, 0], R: [-0.03, 1.38, 0.05] }); // la mano junto a la mandíbula y en línea con el arco: la flecha sale recta
+const loose = P(aim, { hip: [-0.1, -0.09, 0], chest: [-0.06, -0.8, 0], L: [0.55, 1.36, -0.02], R: [-0.16, 1.38, 0.2] }); // la mano se abre junto a la oreja, sin salir hacia fuera
 
 const shot = (h: number, free: number, dur: number): Key[] => [[0, aim], [h * 0.75, drawn, 'out'], [h, drawn], [h + 0.03, loose, 'out'], [free, loose], [dur, bowed]];
 const bow = WEAPONS[2];

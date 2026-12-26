@@ -4,12 +4,13 @@ import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { clone } from 'three/addons/utils/SkeletonUtils.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { ARMS, type Gear, type Outfit, type Slot } from './equipo.ts';
-import { applyBody, body, clipOf, loadClips, lower, mixBody, sampleClip, twist, type Body, type Holds } from './clips.ts';
+import { applyBody, body, clipOf, face, loadClips, lower, mixBody, remember, sampleClip, twist, was, type Body, type Hold, type Holds, type V3, type Was } from './clips.ts';
+import { WORK, blowHolds, blowOf, blowTime, curve, cutHold } from './golpes.ts';
 import { GEMS } from './items.ts';
 import { lifeMaterial, type LifeUniforms } from './material.ts';
 import { BOW, ENEMY, FALLEN, FLINCH, IDLE, BULL, BULL_ROAR, BULL_RUN, DAZED, HARPY, SELLING } from './poses.ts';
 import { Rig, add, applyPose, at, grip, mixPose, sample, set, type Grip, type Pose } from './rig.ts';
-import { KINDS, ROLL, SWING, SWING_HIT, angleDiff, biting, moveOf, type Enemy, type Kind, type Player, kin, strikeOf, type Strike } from './sim.ts';
+import { KINDS, ROLL, SWING_HIT, angleDiff, biting, moveOf, type Enemy, type Kind, type Player, kin, strikeOf, type Strike } from './sim.ts';
 
 export const COLORS = ['#c0261c', '#1f63b8', '#d99a1e', '#2f8a4c'];
 const files = import.meta.glob<string>('./assets/*.glb', { eager: true, query: '?url', import: 'default' });
@@ -101,7 +102,7 @@ export type Actor = {
   hero?: Hero;
 };
 /** Lo que un jugador recuerda entre fotogramas: su cuerpo, el que tenía al cambiar de postura y cuánto queda de esa mezcla. */
-type Hero = { now: Body; goal: Body; from: Body; mode: string; fade: number; over: number; pace: number; back: boolean; turn: number; two: number; time: number };
+type Hero = { was: Was; now: Body; goal: Body; from: Body; mode: string; fade: number; over: number; last: number; pace: number; back: boolean; turn: number; two: number; gaze: number; time: number };
 
 function shell(model: string, tint: string, ghost?: THREE.Material): Actor {
   const root = new THREE.Group(), scene = clone(scenes.get(model)!);
@@ -209,7 +210,7 @@ const footRing = flat(new THREE.RingGeometry(0.5, 0.57, 40));
 export function createPlayer(id: number): Actor {
   const a = shell('heroe', COLORS[id], ghosts[id]);
   a.steel = textured('arsenal', COLORS[id]);
-  a.hero = { now: sampleClip(body(), 'reposo', 0), goal: body(), from: body(), mode: '', fade: 1, over: 0.1, pace: 0, back: false, turn: 0, two: 0, time: Math.random() * 9 };
+  a.hero = { was: was(), now: sampleClip(body(), 'reposo', 0), goal: body(), from: body(), mode: '', fade: 1, over: 0.1, last: 0, pace: 0, back: false, turn: 0, two: 0, gaze: 0, time: Math.random() * 9 };
   Object.assign(a.steel.u, { ...a.mat.u, uMetal: a.steel.u.uMetal }); // el destello de un golpe es el mismo
   const ring = new THREE.Mesh(footRing, new THREE.MeshBasicMaterial({ color: COLORS[id], transparent: true, opacity: 0.7, depthWrite: false }));
   ring.position.y = 0.09;
@@ -348,40 +349,29 @@ function stride(a: Actor, p: Pose, dt: number, amount = 1, arms = 1) {
 }
 
 const tip = new THREE.Vector3();
-/** Movimiento de cada golpe y el segundo en que da. */
-type Blow = [clip: string, hit: number];
-const BLOWS: { combo: Blow[]; special: Blow }[] = [
-  { combo: [['tajo', 0.2], ['reves', 0.2], ['alza', 0.4]], special: ['tajo', 0.2] },
-  { combo: [['estocada', 0.34], ['estocada', 0.34], ['barrido', 0.3]], special: ['estocada', 0.34] },
-  { combo: [['apunta', 0.25], ['apunta', 0.25], ['apunta', 0.25]], special: ['apunta', 0.25] },
-  { combo: [['doble_d', 0.19], ['doble_i', 0.4], ['doble_r', 0.2], ['aspa', 0.3]], special: ['molino', 0.07] },
-  { combo: [['barrido', 0.3], ['reves', 0.2], ['mazazo', 0.78]], special: ['mazazo', 0.8] },
-  { combo: [['conjuro', 0.32], ['conjuro', 0.32], ['conjuro', 0.32]], special: ['conjuro_grande', 1.05] },
+/** Cómo se lleva cada arma cuando no se está golpeando: quieto o andando, y corriendo. */
+const near: Hold = { dir: [0.72, -0.62, 0.3], up: [-0.6, -0.75, 0] }, fast: Hold = { dir: [0.82, 0.42, 0.38], up: [0.45, -0.85, 0], at: [0.16, 1.02, 0.36], pin: 0.65 };
+const other = ({ dir, up, at, pin }: Hold): Hold => ({ dir: [dir![0], dir![1], -dir![2]], up, at: at && [at[0], at[1], -at[2]], pin });
+const SHIELD: Hold = { dir: [0.45, 0, -0.9] }, RAISED: Hold = { dir: [0.62, 0, -0.78], at: [0.2, 1.08, -0.32], pin: 0.65 };
+const CARRY: [Holds, Holds][] = [
+  [{ R: near, L: SHIELD }, { R: fast, L: RAISED }],
+  [{ R: { at: [0.16, 1.02, 0.36], dir: [0.3, 0.95, 0.06], up: [0.95, -0.3, 0] } }, { R: { at: [0.08, 0.98, 0.36], dir: [0.93, 0.36, 0.04], up: [0.36, -0.93, 0] } }],
+  [{ R: { tilt: 0 }, L: { dir: [0.95, -0.25, 0.1], up: [0.2, 0.9, 0.35] } }, { R: { tilt: 0 }, L: { at: [0.18, 1.0, -0.36], pin: 0.7, dir: [0.9, -0.4, 0.05], up: [0.4, 0.86, -0.3] } }],
+  [{ R: near, L: other(near) }, { R: fast, L: other(fast) }],
+  [{ R: { at: [0.3, 1.1, 0.22], dir: [-0.62, 0.75, 0.24], up: [-0.75, -0.6, 0] }, two: [-0.2, -0.2] }, { R: { at: [0.26, 1.16, 0.24], dir: [-0.78, 0.6, 0.16], up: [-0.6, -0.78, 0] }, two: [-0.2, -0.2] }], // al hombro
+  [{ R: { at: [0.2, 1.06, 0.36], dir: [0.22, 0.97, 0.05], up: [0.97, -0.22, 0] } }, { R: { at: [0.1, 1.0, 0.38], dir: [0.8, 0.6, 0.06], up: [0.6, -0.8, 0] } }],
 ];
-const BLADE = 0.95, SHIELD: Holds['L'] = { dir: [0.45, 0, -0.9] };
-/** Cómo se lleva cada arma cuando no se está golpeando. */
-const LOW: Holds['R'] = { dir: [0.55, -0.72, 0.42], up: [0.8, 0.6, 0] }, LOW_L: Holds['L'] = { dir: [0.55, -0.72, -0.42], up: [0.8, 0.6, 0] };
-const CARRY: Holds[] = [
-  { R: LOW, L: SHIELD },
-  { R: { at: [0.16, 1.02, 0.36], dir: [0.3, 0.95, 0.06], up: [-0.95, 0.3, 0] } },
-  { R: { tilt: 0 }, L: { dir: [0.95, -0.25, 0.1], up: [0.2, 0.9, 0.35] } },
-  { R: LOW, L: LOW_L },
-  { R: { at: [0.3, 1.1, 0.22], dir: [-0.62, 0.75, 0.24], up: [-0.75, -0.6, 0] }, two: [-0.2, -0.2] }, // al hombro
-  { R: { at: [0.2, 1.06, 0.36], dir: [0.22, 0.97, 0.05], up: [-0.97, 0.22, 0] } },
-];
-/** Y al golpear. */
-const STRIKE: Holds[] = [
-  { R: { tilt: BLADE }, L: { dir: [0.75, 0, -0.65] } },
-  { R: { dir: [1, 0.02, 0], up: [0, 1, 0], free: true }, two: [0.18, 0.7] },
-  CARRY[2],
-  { R: { tilt: BLADE }, L: { tilt: BLADE } },
-  { R: { tilt: BLADE }, two: [-0.2, -0.2] },
-  { R: { dir: [0.75, 0.66, 0], up: [-0.66, 0.75, 0], free: true } },
-];
-const SWEEP: Holds = { R: { tilt: 1.1 }, two: [-0.5, -0.22] };
-const BOTH: Holds = { R: { arms: 0.25 }, two: [-0.2, -0.2] }, WORK: Holds = { R: { arms: 0.6 }, two: [0.15, 0.32] }, FREE: Holds = { R: { tilt: 0 } };
-const CHOP: Holds = { R: { arms: 0.6, slide: 0.24 }, two: [-0.1, 0.06] };
-const COVER: Holds = { R: { tilt: 0.5 }, L: { at: [0.46, 1.1, -0.08], dir: [1, 0, 0.05], free: true } };
+const mixV = (a: V3, b: V3, k: number) => a.map((v, i) => v + (b[i] - v) * k) as V3;
+const mixHold = (a: Hold, b: Hold, k: number): Hold => (a.dir && b.dir
+  ? { dir: mixV(a.dir, b.dir, k), up: mixV(a.up ?? [0, 1, 0], b.up ?? [0, 1, 0], k), at: a.at && b.at ? mixV(a.at, b.at, k) : a.at ?? b.at, pin: (a.at ? a.pin ?? 1 : 0) * (1 - k) + (b.at ? b.pin ?? 1 : 0) * k }
+  : k < 0.5 ? a : b);
+/** `k`: de quieto (0) a correr (1). */
+function carry(w: number, k: number): Holds {
+  const [a, b] = CARRY[w];
+  return { R: mixHold(a.R, b.R, k), L: a.L && b.L && mixHold(a.L, b.L, k), two: a.two };
+}
+const FREE: Holds = { R: { tilt: 0 } }, CAST: Holds = { R: { arms: 0.6 }, two: [0.15, 0.32] };
+const COVER: Holds = { R: { dir: [0.75, 0.55, 0.35], up: [0.5, -0.8, 0] }, L: { at: [0.46, 1.1, -0.08], dir: [1, 0, 0.05], free: true } };
 
 /** Andar, trotar o correr según la velocidad, con los pies al ritmo del suelo y la cadera hacia donde se va. */
 const GAITS: [speed: number, clip: string][] = [[1.2, 'andar'], [3.1, 'trote'], [6.2, 'correr']];
@@ -404,8 +394,8 @@ function gait(a: Actor, h: Hero, dt: number, low?: string) {
 }
 const still: Body[] = [];
 
-/** Devuelve true en el instante en que arranca un golpe, para lanzar su estela y su sonido. `tool`: con qué recolecta (2: a mano). */
-export function posePlayer(a: Actor, p: Player, dt: number, tool = 2): boolean {
+/** Devuelve true en el instante en que arranca un golpe, para lanzar su estela y su sonido. `tool`: con qué recolecta (2: a mano), y `beat`, cuánto dura cada golpe. */
+export function posePlayer(a: Actor, p: Player, dt: number, tool = 2, beat = 1): boolean {
   dress(a, p.eq);
   const w = p.act === 'rec' ? TOOL + tool : p.act === 'pesca' ? TOOL + 3 : p.w, h = a.hero!;
   if (a.weapon !== w) arm(a, w);
@@ -417,27 +407,32 @@ export function posePlayer(a: Actor, p: Player, dt: number, tool = 2): boolean {
   // Micropausa: al acertar, el golpe se queda clavado un instante y luego recupera el tiempo.
   if (a.hold > 0) { a.hold -= dt; a.lag += dt; } else a.lag = Math.max(0, a.lag - dt * 0.8);
 
-  let started = false, mode: string = p.act, over = 0.16, holds = w < TOOL ? CARRY[w] : FREE;
-  const g = h.goal, rest = (still[0] ??= body()), t = Math.max(0, p.t - a.lag), moving = Math.min(1, Math.max(0, (a.speed - 0.25) / 0.7));
+  let started = false, mode: string = p.act, over = 0.16, holds = FREE, gaze = 0.85;
+  const shown = (still[1] ??= body()), g = h.goal, rest = (still[0] ??= body()), t = Math.max(0, p.t - a.lag), moving = Math.min(1, Math.max(0, (a.speed - 0.25) / 0.7));
   h.time += dt;
   a.root.children[0].rotation.y = 0;
   if (p.act === 'roll') {
     sampleClip(g, 'rodar', (p.t / ROLL.dur) * clipOf('rodar').dur);
     over = 0.06;
+    gaze = 0;
+    if (w < TOOL) holds = { ...carry(w, 0), tumble: true };
   } else if (p.act === 'down') {
     sampleClip(g, 'caer', p.t * 2);
     over = 0.1;
+    gaze = 0;
+    if (w < TOOL) holds = { ...carry(w, 0), tumble: true };
   } else if (attacking) {
-    const m = moveOf(p), [name, hit] = p.act === 'esp' ? BLOWS[p.w].special : BLOWS[p.w].combo[p.combo], end = name === 'mazazo' ? hit + 0.1 : clipOf(name).dur, at0 = m.hits[0];
-    sampleClip(g, name, t < at0 ? (t / at0) * hit : hit + ((t - at0) / (m.dur - at0)) * (end - hit));
+    const m = moveOf(p), blow = blowOf(p), at0 = m.hits[0], u = t < at0 ? t / at0 : 1 + (t - at0) / (m.dur - at0);
+    sampleClip(g, blow.clip, blowTime(blow, u, clipOf(blow.clip).dur));
     mode += p.combo;
-    over = Math.min(0.09, at0 * 0.6);
-    holds = name === 'mazazo' ? BOTH : p.w === 1 && name === 'barrido' ? SWEEP : STRIKE[p.w];
+    over = Math.max(0.08, Math.min(0.14, at0 * 0.55));
+    gaze = 1;
+    holds = blowHolds(blow, u);
     if (p.w === 2) {
       // El arco lo tensan las manos: el cuerpo solo se pone de lado.
       sample(a.goal, p.act === 'esp' ? BOW.special : BOW.combo[p.combo], t);
-      const v = (k: 'L' | 'Ld' | 'Lu' | 'R'): [number, number, number] => [at(a.goal, k), at(a.goal, k, 1), at(a.goal, k, 2)];
-      holds = { L: { at: v('L'), dir: v('Ld'), up: v('Lu'), free: true }, R: { at: v('R'), dir: [0, 1, 0], free: true } };
+      const v = (k: 'L' | 'Ld' | 'Lu' | 'R'): V3 => [at(a.goal, k), at(a.goal, k, 1), at(a.goal, k, 2)];
+      holds = { L: { at: v('L'), dir: v('Ld'), up: v('Lu'), free: true }, R: { at: v('R'), dir: [0.2, 1, 0], up: [1, 0, 0], free: true } };
     }
     if (p.act === 'esp' && p.w === 4) g[g.length - 2] += 0.45 * Math.max(0, Math.sin((Math.min(1, t / at0) ** 1.5) * Math.PI)); // salta
     if (p.act === 'esp' && p.w === 3) a.root.children[0].rotation.y = Math.min(1, Math.max(0, (t - 0.05) / 0.45)) * Math.PI * 4;
@@ -449,30 +444,43 @@ export function posePlayer(a: Actor, p: Player, dt: number, tool = 2): boolean {
     if (p.t < m.hits[0] * 0.4) a.swung = '';
   } else if (p.act === 'cub') {
     sampleClip(g, 'guardia', h.time, true);
-    mixBody(g, g, gait(a, h, dt, 'guardia_anda'), moving);
+    mixBody(g, g, gait(a, h, dt, 'guardia_anda'), moving, lower);
     if (a.flinch > 0) g[g.length - 3] -= 0.1 * a.flinch; // encaja el golpe
     over = 0.1;
     holds = COVER;
   } else if (p.act === 'rec') {
-    const u = (t % SWING) / SWING, k = u < SWING_HIT ? (u / SWING_HIT) ** 1.7 : 1 - (1 - Math.cos(((u - SWING_HIT) / (1 - SWING_HIT)) * Math.PI)) / 2;
-    if (tool === 2) sampleClip(g, 'recoger', 1.2 - Math.cos(t * 2.6) * 1.1);
-    else sampleClip(g, tool ? 'mazazo' : 'hacha', tool ? 0.42 + k * 0.42 : 0.26 + k * 0.4);
     mode += tool;
-    holds = tool === 2 ? FREE : tool ? WORK : CHOP;
+    if (tool === 2) { sampleClip(g, 'recoger', 1.2 - Math.cos(t * 2.6) * 1.1); gaze = 0; }
+    else {
+      const work = WORK[tool], u = (t / beat + 1 - SWING_HIT) % 1;
+      sampleClip(g, work.clip, curve(work.when, u));
+      holds = { R: cutHold(work.R, u), two: work.two };
+      if (moving) mixBody(g, g, gait(a, h, dt), moving, lower); // el paso atrás hasta donde alcanza
+      gaze = 0.6;
+    }
   } else if (p.act === 'pesca') {
     if (biting(p)) { sampleClip(g, 'tirar', 0.6 + Math.sin(p.t * 9) * 0.3); mode = 'pica'; } else sampleClip(g, 'lanzar', p.t * 1.8);
-    holds = WORK;
+    holds = CAST;
   } else {
     sampleClip(g, 'reposo', h.time, true);
     if (moving) mixBody(g, g, gait(a, h, dt), moving);
+    if (w < TOOL) holds = carry(w, Math.min(1, Math.max(0, (a.speed - 2.2) / 2.5)));
     if (a.flinch > 0) mixBody(g, g, sampleClip(rest, 'golpe', 0.2), Math.min(1, a.flinch * 1.3), (b) => (lower(b) === 1 ? 0.25 : 1));
   }
   // Al cambiar de postura se funde desde donde estaba el cuerpo.
-  if (mode !== h.mode) { h.mode = mode; h.from.set(h.now); h.fade = 0; h.over = over; }
+  const again = attacking && p.t < h.last; // el mismo golpe, otra vez desde el principio
+  h.last = p.t;
+  if (mode !== h.mode || again) { h.mode = mode; h.from.set(h.now); h.fade = 0; h.over = over; }
+  const smooth = (f: number) => f * f * (3 - 2 * f), before = smooth(h.fade);
   h.fade = Math.min(1, h.fade + dt / h.over);
-  mixBody(h.now, h.from, g, h.fade * h.fade * (3 - 2 * h.fade));
+  const k = smooth(h.fade);
+  mixBody(h.now, h.from, g, k);
+  h.gaze += (gaze - h.gaze) * (1 - Math.exp(-dt * 20));
+  shown.set(h.now);
+  face(shown, h.gaze);
   h.two += ((holds.two ? 1 : 0) - h.two) * (1 - Math.exp(-dt * 22));
-  applyBody(a.rig, h.now, holds, a.right, a.left, h.two, h.fade < 1 ? 1 - Math.exp(-dt * 34) : 1);
+  applyBody(a.rig, shown, holds, a.right, a.left, h.two, h.was, h.fade < 1 ? (k - before) / (1 - before) : 1);
+  remember(h.was, a.rig, a.right, a.left);
   hold(a);
   if (!attacking) a.swung = '';
 

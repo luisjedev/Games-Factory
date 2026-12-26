@@ -19,7 +19,7 @@ import { lifeMaterial, veil, wind } from './material.ts';
 import { readSave, type Save } from './save.ts';
 import { QUALITY, createStage, type Quality } from './scene.ts';
 import { ambience, play as sound, setSound, wake, type Sound } from './sound.ts';
-import { AID, angleDiff, angleTo, biting, kin, isBoss, castSpot, type Vec, KINDS, STEP, addPlayer, canSleep, damaged, gatherTime, hurtPlayer, maxFood, maxHp, moveOf, newWorld, nodeAt, reachable, promote, spawnEnemy, type Act, type Cmd, type Enemy, type Ev, type Kind } from './sim.ts';
+import { AID, angleDiff, angleTo, biting, kin, isBoss, castSpot, type Vec, KINDS, STEP, addPlayer, canSleep, damaged, gatherBeat, gatherTime, hurtPlayer, maxFood, maxHp, moveOf, newWorld, nodeAt, reachable, promote, spawnEnemy, type Act, type Cmd, type Enemy, type Ev, type Kind } from './sim.ts';
 import { createTerrain } from './terrain.ts';
 import { createUi, heading8, type Prompt } from './ui.ts';
 import { DAY, dark, dayOf, raidOn } from './noche.ts';
@@ -814,7 +814,8 @@ function draw(dt: number) {
       stage.scene.add(a.root);
       actors.set(p.id, a);
     }
-    if (posePlayer(a, p, dt, p.act === 'rec' ? NODES[land.nodes[p.node].k].tool : undefined)) {
+    const digs = p.act === 'rec' ? land.nodes[p.node].k : undefined;
+    if (posePlayer(a, p, dt, digs && NODES[digs].tool, digs && gatherBeat(digs, p))) {
       fx.swing(p, a.root, p.act === 'esp' || moveOf(p).heavy ? '#ff9a3c' : '#ffd9a0');
       if ((p.w === 0 || p.w === 4) && p.act === 'atk' && p.combo === 2) fx.dust(p.x + Math.sin(p.a) * 1.6, p.z + Math.cos(p.a) * 1.6, 7, 1.2);
       sound(p.w === 2 ? 'bow' : p.w === 5 ? 'cast' : 'swing', p.x, p.z);
@@ -1071,6 +1072,8 @@ if (testing) {
       fall: (id = 0) => { const w = host().world, p = w.players.find((o) => o.id === id)!; p.inv = 0; hurtPlayer(w, p, 999, 0); },
       /** Altura de la cabeza del jugador: si baja de los hombros, la pose está rota. */
       head: () => actors.get(view.me!.id)!.rig.get('head').pos.y,
+      /** Retrato y medidas del jugador, suelto en un estudio: `herramientas/estudio.mjs`. */
+      studio: async (views: [number, number][], size?: number, wide?: number) => { const me = view.me!; return (await import('./estudio.ts')).studio(actors.get(me.id)!, me.a, views, size, wide); },
       lair: () => { const { x, z } = land.sites[land.lair]; return { x, z }; },
       zoom: (distance = 28) => { far = distance; snapCamera = true; },
       /** Quita los enemigos y no deja que vengan más, para probar sin sobresaltos. */

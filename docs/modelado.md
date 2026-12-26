@@ -52,6 +52,9 @@ Tripo pone malla y textura; el esqueleto es nuestro, y las animaciones de las cr
 - Armas: di «punta arriba, mango abajo» y aun así mira cómo vienen. El mango puede no ir por el centro y las cruces salen enormes (`FINO`).
 - Blender +Z es +Y en el juego: el filo del modelo mira hacia `Ru` de la pose.
 - **Personaje humano: animaciones de Tripo, no poses a mano.** Las poses por código se ven ortopédicas por mucho que se afinen. `tripo_text_to_motion` da movimiento humano; `tripo_retarget_model` lo pasa a un modelo con esqueleto y se exporta en GLB. En Ocaso, `models/movimientos.mjs` lo hornea en un `.bin` de 150 kB (giros respecto al reposo): `node models/movimientos.mjs` tras cambiar `CLIPS`, y `… ver <clip> <t0> <t1>` da la trayectoria de las manos para elegir el corte y el instante del golpe. `src/clips.ts` lo reproduce.
+  - **Las capturas no miran al frente:** suelen venir giradas 30-50°. `node models/movimientos.mjs hoja <clips>` las dibuja desde arriba; se corrige con el giro de `CLIPS`, y `face()` lleva la cabeza al objetivo.
+  - **El arma no la lleva la muñeca de la captura** (sale torcida o al revés): cuerpo de Tripo, y hoja y muñeca como datos en `src/golpes.ts` (plano del corte, filo por delante, ángulo en cada momento). `tests/golpes.test.ts` vigila que apunte al frente y corte con el filo.
+  - Antes de dar por buena una animación: `node herramientas/estudio.mjs ataca-espada` (cuatro vistas y desvíos en grados) y `node herramientas/tirones.mjs` (saltos entre fotogramas; más de unos 45 cm o 65° por fotograma se nota).
   - El esqueleto necesita columna, cuello, clavículas y puntera; con un solo hueso de torso el movimiento se pierde.
   - El golpe se estira en el tiempo para que dé cuando dicen las reglas, y los pasos avanzan según los metros recorridos: así los pies no patinan.
   - Lo que se lleva en la mano no viene en el movimiento: cada arma declara cómo se agarra (`CARRY` y `STRIKE` en `actors.ts`).
