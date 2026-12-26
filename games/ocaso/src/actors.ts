@@ -185,10 +185,12 @@ function polish(a: Actor, g: Gear | null, dt: number) {
 }
 
 const footRing = flat(new THREE.RingGeometry(0.5, 0.57, 40));
-export function createPlayer(id: number): Actor {
-  const a = shell('heroe', COLORS[id], ghosts[id]);
-  a.steel = lifeMaterial(COLORS[id]);
+/** Con `color` es un personaje del mundo: sin anillo a los pies. */
+export function createPlayer(id: number, color?: string): Actor {
+  const a = shell('heroe', color ?? COLORS[id], ghosts[id]);
+  a.steel = lifeMaterial(color ?? COLORS[id]);
   Object.assign(a.steel.u, { ...a.mat.u, uMetal: a.steel.u.uMetal }); // el destello de un golpe es el mismo
+  if (color) return a;
   const ring = new THREE.Mesh(footRing, new THREE.MeshBasicMaterial({ color: COLORS[id], transparent: true, opacity: 0.7, depthWrite: false }));
   ring.position.y = 0.09;
   a.root.add(ring);

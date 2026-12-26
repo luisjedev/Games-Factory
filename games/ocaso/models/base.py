@@ -451,3 +451,49 @@ for s in (-1, 1):
 for k, (y, z) in enumerate(((0.55, 0.05), (0.7, 0.05), (0.62, 0.14))):  # lingotes al lado
     m.bloque((0.45, y, z), (0.15, 0.06, 0.042), mezcla(rgb("#8d929c")[None], rgb("#c9ced6")[None], [k / 2])[0], forma=0.22, brillo=0.95, n=12, m=22)
 m.objeto("horno", ao=0.75, alcance=0.35, lejos=0)
+
+
+m = Figura()  # puesto del mercader: mostrador delante (+X), toldo detrás y mercancía
+TELA, TELA2, MORADO = rgb("#efe2c2"), rgb("#b23a26"), rgb("#6b3f86")
+for s in (-1, 1):
+    tronco(m, (-1.15, 1.2 * s, 0), (-1.15, 1.2 * s, 1.95), 0.05, sem=400.0 + s)
+    tronco(m, (-0.15, 1.2 * s, 0), (-0.15, 1.2 * s, 2.45), 0.05, sem=404.0 + s)
+v, u = np.meshgrid(np.linspace(0, 1, 26), np.linspace(-1, 1, 57), indexing="ij")
+x = -1.42 + 1.4 * v
+z = 1.92 + 0.58 * v - 0.13 * np.sin(np.pi * np.clip((v - 0.15) / 0.75, 0, 1)) * (1 - 0.5 * u ** 2)
+P = np.stack([x, 1.36 * u, z], -1)
+raya = (np.floor((u + 1) * 4.5).astype(int) % 2)[..., None]
+m.lamina(P, 0.014, (TELA * (1 - raya) + TELA2 * raya) * (0.93 + 0.08 * ruido(P, 5, 2))[..., None], reves=0.75)
+v, u = np.meshgrid(np.linspace(0, 1, 9), np.linspace(-1, 1, 73), indexing="ij")  # faldón con ondas
+P = np.stack([-0.02 + 0.03 * np.sin(u * 20) * v, 1.36 * u, 2.5 - v * (0.17 + 0.09 * np.abs(np.sin((u + 1) * 4.5 * np.pi)))], -1)
+raya = (np.floor((u + 1) * 4.5).astype(int) % 2)[..., None]
+m.lamina(P, 0.012, TELA * (1 - raya) + TELA2 * raya, reves=0.75)
+for k in range(3):  # tablero
+    viga(m, (0.52 + 0.21 * k, -1.15, 0.84), (0.52 + 0.21 * k, 1.15, 0.84), 0.2, 0.06, sem=410.0 + k)
+for s in (-1, 1):
+    for x in (0.5, 0.94):
+        viga(m, (x, 1.02 * s, 0), (x, 1.02 * s, 0.82), 0.08, 0.08, sem=415.0 + s + x)
+v, u = np.meshgrid(np.linspace(0, 1, 20), np.linspace(-1, 1, 60), indexing="ij")  # paño del mostrador
+P = np.stack([1.06 + 0.035 * np.sin(u * 17) * v - 0.05 * (1 - v) ** 4, 1.02 * u, 0.885 - 0.68 * v], -1)
+orla = suave(0.8, 0.84, v) * suave(0.96, 0.92, v)
+m.lamina(P, 0.014, mezcla(mezcla(lleno(MORADO, P), lleno(MORADO * 0.6, P), suave(-0.2, 0.5, ruido(P, 4, 2))), lleno(ORO, P), orla), reves=0.7)
+def vasija(x, y, z, e, c):
+    m.torno([(z + r[0] * e, r[1] * e, r[1] * e) for r in ((0.5, 0.05), (0.56, 0.1), (0.52, 0.09), (0.44, 0.07), (0.36, 0.15), (0.22, 0.17), (0.08, 0.1), (0.0, 0.07))], lambda t, a, P: mezcla(lleno(c, P), lleno(c * 0.65, P), suave(-0.2, 0.5, ruido(P, 6, 2))), centro=(x, y), seg=26, anillos=26, brillo=0.3)
+vasija(0.72, 0.92, 0.87, 0.8, rgb("#b5623a"))
+vasija(0.62, 0.62, 0.87, 0.6, rgb("#3f6f78"))
+for k in range(3):  # telas enrolladas
+    m.tubo([(0.52 + 0.14 * k, -1.02, 0.94), (0.52 + 0.14 * k, -0.62, 0.94)], 0.065, [TELA2, rgb("#d9a441"), rgb("#3f6f78")][k], seg=16, redondo=False)
+    m.tubo([(0.52 + 0.14 * k, -1.03, 0.94), (0.52 + 0.14 * k, -0.61, 0.94)], 0.03, TELA, seg=12)
+m.bloque((0.8, -0.18, 0.93), (0.17, 0.24, 0.06), ROBLE2, forma=0.15, n=12, m=22)  # bandeja con gemas
+for k, c in enumerate(("#ff7a2a", "#8fdcff", "#7dffa6", "#b890ff", "#ff4a5e", "#ffe36a")):
+    m.esfera((0.74 + 0.12 * (k % 2), -0.32 + 0.14 * (k // 2), 1.01), (0.045, 0.045, 0.055), rgb(c), n=8, m=10, brillo=0.95)
+m.torno([(0.9, 0.02, 0.02), (0.99, 0.17, 0.17), (1.0, 0.18, 0.18), (0.94, 0.12, 0.12), (0.88, 0.08, 0.08)], lambda t, a, P: lleno(ORO, P), centro=(0.72, 0.3), seg=24, anillos=16, brillo=0.8)  # frutero
+for k in range(9):
+    a, r = k * 2.4, 0.11 * np.sqrt((k % 6) / 6)
+    m.esfera((0.72 + r * np.cos(a), 0.3 + r * np.sin(a), 1.02 + 0.06 * (k > 5)), 0.05, [rgb("#6f3a63"), rgb("#c98a2c"), rgb("#8a9c3c")][k % 3], n=10, m=12, brillo=0.4)
+for x, y, e, c in ((-0.75, 0.85, 1.0, "#c9ad78"), (-0.45, 1.05, 0.8, "#b3935c"), (-0.95, -0.95, 0.95, "#c9ad78")):  # sacos
+    m.esfera((x, y, 0.24 * e), (0.24 * e, 0.22 * e, 0.27 * e), lambda D: mezcla(lleno(rgb(c), D), lleno(rgb(c) * 0.7, D), suave(-0.2, 0.4, ruido(D, 4, 2, x))), n=18, m=26, deforma=lambda D: 1 + 0.08 * ruido(D, 3, 2, y) - 0.1 * (D[..., 2] < -0.6))
+    m.tubo([(x, y, 0.47 * e), (x + 0.02, y, 0.56 * e), (x + 0.03, y, 0.63 * e)], [0.06, 0.045, 0.09], rgb(c), seg=14)
+    m.tubo([(x + 0.055 * np.cos(q), y + 0.055 * np.sin(q), 0.54 * e) for q in np.linspace(0, TAU, 17)], 0.012, CUERDA, seg=6)
+m.objeto("puesto", ao=0.7, alcance=0.3, lejos=0)
+

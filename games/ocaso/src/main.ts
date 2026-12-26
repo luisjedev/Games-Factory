@@ -6,6 +6,7 @@ import { createInput, gamepads, type Press } from './input.ts';
 import { bare, make, wield } from './equipo.ts';
 import { TREES, type Tree } from './talentos.ts';
 import { ruinOf } from './ruinas.ts';
+import { createStall } from './puesto.ts';
 import { createRods } from './pesca.ts';
 import { type Gem, GEMS, ITEMS, PIECE_LIST, ROD, isGem, FOOD, pieceInfo, readyOf, recipeOf, type Item, type Station } from './items.ts';
 import { moveFocus, type Way } from './focus.ts';
@@ -564,6 +565,8 @@ function react(e: Ev) {
   if (e.k === 'dawn' && e.n) { ui.title('Base saqueada', 'Se retiran tras romper media base: repara lo que queda'); play('horn'); return; }
   if (e.k === 'dawn') { ui.title('Amanece', 'Los que quedaban han huido'); play('clear'); return; }
   if (e.k === 'sleep') { ui.title(`Día ${dayOf(view.time)}`, `${mine ? 'Has' : `${e.who} ha`} dormido hasta el alba`); play('clear'); return; }
+  if (e.k === 'trader') { if (e.n) { ui.title('Ha llegado un mercader', `Ha acampado ${heading8(Math.atan2(e.x, e.z))} de la isla. Se va al anochecer`); play('gem'); } else ui.say('El mercader recoge y se va', 3); return; }
+  if (e.k === 'trade') { if (mine) play('craft'); return; }
   if (e.k === 'cook') { if (mine) play(e.who === 'horno' ? 'thud' : 'craft'); return; }
   if (e.k === 'craft' || e.k === 'eat') {
     if (mine) play(e.k);
@@ -608,7 +611,7 @@ function react(e: Ev) {
 }
 
 // --- Botín en el suelo ---
-const loot = new Map<number, THREE.Mesh>(), lootMat = lifeMaterial('#ffffff', 0.7), rods = createRods(stage.scene, lootMat);
+const loot = new Map<number, THREE.Mesh>(), lootMat = lifeMaterial('#ffffff', 0.7), rods = createRods(stage.scene, lootMat), market = createStall(stage.scene, lootMat);
 /** Una pisada cada vez que un pie llega al suelo. */
 function walk(a: Actor, x: number, z: number, on: boolean, name: 'step' | 'stomp') {
   const foot = Math.floor(a.phase / Math.PI - 0.5);
@@ -696,7 +699,7 @@ function handy(): [key: string, text: string, cost?: string, no?: boolean] | nul
   // Entre un árbol y un taller, la tecla es para lo que esté más cerca y de frente.
   const off = (o: Vec, r: number) => dist(o, me) - r - 0.7 * Math.cos(angleDiff(angleTo(me, o), me.a));
   const node = land.nodes[nodeAt(land, me, me.tools)], gap = node ? off(node, NODES[node.k].r) : Infinity;
-  const beside = (key: string) => (key.startsWith('arca|') || off(spot(key), pieceInfo(land.builds.get(key)!.piece).r ?? 0.3) <= gap ? key : null);
+  const beside = (key: string) => (key.startsWith('arca|') || key === 'puesto' || off(spot(key), pieceInfo(land.builds.get(key)!.piece).r ?? 0.3) <= gap ? key : null);
   const found = reachable(land, me, view.time), broken = damaged(land, me);
   const key = found && beside(found), worn = broken && beside(broken.key) ? broken : null;
   // Lo roto se repara antes de usarse, pero no en plena pelea: ahí ese botón del mando es para rodar.
@@ -709,6 +712,7 @@ function handy(): [key: string, text: string, cost?: string, no?: boolean] | nul
   }
   if (!key) return null;
   if (key.startsWith('arca|')) return [key, 'Abrir el arca'];
+  if (key === 'puesto') return [key, 'Comerciar'];
   if (land.builds.get(key)!.piece === 'cama' && canSleep(view.time) && !view.raid) return [key, 'Dormir hasta el alba'];
   const { piece, job } = land.builds.get(key)!, n = job ? readyOf(job, recipeOf(piece as Station, job.k).secs!, view.time) : 0;
   return key === me.bed ? null : [key, pieceInfo(piece).use!, n ? `${n} por recoger` : undefined];
@@ -737,7 +741,7 @@ function fallen(): Prompt | null {
   const me = view.me, p = me && me.act !== 'down' && view.players.find((o) => o.id !== me.id && o.act === 'down' && Math.hypot(o.x - me.x, o.z - me.z) < 5);
   return p ? { at: above(p.x, p.z, 1.5), text: `Quédate junto a ${p.name} para que se levante`, note: '', k: p.aid / AID, no: true } : null;
 }
-const spotOf = (key: string) => { if (key === 'pesca') return above(view.me!.x, view.me!.z, 2.6); const c = key.startsWith('arca|') ? land.sites[Number(key.split('|')[1])].arca : spot(key); return above(c.x, c.z, 2); };
+const spotOf = (key: string) => { if (key === 'pesca') return above(view.me!.x, view.me!.z, 2.6); if (key === 'puesto') return above(land.stall!.x, land.stall!.z, 2.7); const c = key.startsWith('arca|') ? land.sites[Number(key.split('|')[1])].arca : spot(key); return above(c.x, c.z, 2); };
 function press(k: Press) {
   const me = view.me;
   if (!me || me.act === 'down') return;
@@ -769,6 +773,7 @@ function press(k: Press) {
   if (!use) { if (gatherable()?.ok === false) { ui.say('Haz la herramienta en tu bolsa'); sound('no'); } return; }
   if (use[0] === 'pesca') { doAct(['pescar']); return; }
   const kind = land.builds.get(use[0])?.piece;
+  if (use[0] === 'puesto') return ui.show('puesto');
   if (use[2]) doAct(['reparar', use[0]]);
   else if (kind === 'taller' || kind === 'hoguera' || kind === 'horno' || kind === 'cofre') ui.show(use[0]);
   else doAct(['usar', use[0]]);
@@ -874,6 +879,7 @@ function draw(dt: number) {
   }
   terrain.update(me?.x ?? hero.x, me?.z ?? hero.z, dt, snapCamera);
   base.update(me, players, enemies, view.time, dt, ui.open);
+  market.update(land, me, dt);
   veil.uVeil.value = me ? 1 : 0;
   wind.uPush.value.forEach((v, i) => { const p = players[i]; v.set(p?.x ?? 999, 0, p?.z ?? 0); });
   const down = input.mode === 'obra' ? 2.6 : 0; // al construir, el panel tapa la parte de abajo: se encuadra más al sur
@@ -1050,6 +1056,8 @@ if (testing) {
       zoom: (distance = 28) => { far = distance; snapCamera = true; },
       /** Quita los enemigos y no deja que vengan más, para probar sin sobresaltos. */
       act: (a: Act) => host().act(a),
+      /** Pone el reloj en un día y espera a que el mercader acampe. */
+      stall: (day: number) => { const w = host().world; w.time = (day - 1) * 600 + 60; for (let i = 0; i < 90; i++) advance(neutral); return land.stall; },
       calm: () => { Object.assign(host().world, { enemies: [], wild: 1e9 }); },
       spawn: (k: Kind, x: number, z: number, elite = false) => { const e = spawnEnemy(host().world, k, { x, z }); e.mad = true; if (elite) promote(e); },
       /** Cambia al último enemigo aparecido, para preparar una escena. */

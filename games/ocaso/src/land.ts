@@ -1,6 +1,7 @@
 // El mundo: isla generada por semilla, lo que ha cambiado en ella y sus choques. Sin three.js ni DOM.
 // Anfitrión e invitados generan la misma isla; por la red solo viajan los cambios (`Change`).
 import { ruinAt, ruinOf, type Ruin } from './ruinas.ts';
+import type { Stall } from './mercader.ts';
 import { BATCH, PIECES, isItem, isPiece, pieceInfo, timed, type Bag, type Item, type Job, type Piece } from './items.ts';
 
 export type Vec = { x: number; z: number };
@@ -54,10 +55,11 @@ export const NODES: Record<NodeKind, { label: string; time: number; tool?: numbe
   rama: { label: 'Ramas', time: 0.4, r: 0.35, soft: true, back: 420, gives: [['madera', 2]] },
   canto: { label: 'Piedras sueltas', time: 0.4, r: 0.35, soft: true, back: 420, gives: [['piedra', 2]] },
 };
+export const STALL = 1.3; // radio del puesto del mercader
 export type Node = Vec & { k: NodeKind; s: number; a: number };
 export type Prop = Vec & { name: string; a: number; r: number };
 export type Site = Vec & { name: string; r: number; ring: number; arca: Vec; /** Qué clase de ruina es; el laberinto no tiene. */ kind?: Ruin };
-export type Solid = Vec & { r: number; hx?: number; hz?: number; node?: number; build?: string; soft?: boolean; door?: boolean; low?: boolean };
+export type Solid = Vec & { r: number; hx?: number; hz?: number; node?: number; build?: string; soft?: boolean; door?: boolean; low?: boolean; stall?: boolean };
 /** `hp`: lo que le queda a una pieza golpeada; sin él, está entera. */
 export type Build = { piece: Piece; rot: number; bag?: Bag; hp?: number; /** Segundo en que el huerto está a punto. */ at?: number; /** Lo que se está haciendo en una hoguera o un horno. */ job?: Job };
 
@@ -66,11 +68,12 @@ export type Change =
   | ['b', string, Piece, number] | ['x', string] | ['c', string, Bag] // pieza puesta, quitada, contenido de un cofre
   | ['l', number] | ['e', number] // arca vaciada, casilla explorada
   | ['g', string, number] // cuándo da fruto un huerto
+  | ['p', Stall | null] // el mercader llega, vende o se va
   | ['j', string, Job | null] // tanda de una hoguera o un horno
   | ['h', string, number] // aguante que le queda a una pieza
   | ['v', number] // arca llena otra vez
   | ['m']; // el Minotauro ha caído
-export type LandState = { g: [number, number][]; b: [string, Piece, number, Bag?, number?, number?][]; l: number[]; e: number[]; /** Veces que ha caído el Minotauro. */ m?: number; /** Tandas en marcha. */ j?: [string, Item, number, number][] };
+export type LandState = { g: [number, number][]; b: [string, Piece, number, Bag?, number?, number?][]; l: number[]; e: number[]; /** Veces que ha caído el Minotauro. */ m?: number; /** Tandas en marcha. */ j?: [string, Item, number, number][]; /** Puesto del mercader. */ p?: Stall | null };
 
 
 /** Centro y forma de una casilla. `s|i|j` suelo, `t` techo, `m` mueble, `h` borde a lo largo de x, `v` a lo largo de z. */
@@ -112,6 +115,7 @@ export class Land {
   seen = new Set<number>();
   lair = 0; // ruina del Minotauro: la más alejada
   beaten = 0;
+  stall: Stall | null = null;
   rev = 0; // cambia con las construcciones
   private grid = new Map<number, Solid[]>();
   private n: ReturnType<typeof noise>;
@@ -324,7 +328,7 @@ export class Land {
     if (info.slot !== 'techo') for (const o of around) {
       if (o.build || o.soft) continue; // las plantas se quitan al construir
       const hit = info.slot === 'mueble' ? dist(o, c) < o.r + info.r! : dist(nearest(box, o), o) < o.r - 0.05;
-      if (hit) return o.node === undefined ? 'Hay una ruina en medio' : 'Hay que despejar el terreno antes';
+      if (hit) return o.stall ? 'Ahí está el mercader' : o.node === undefined ? 'Hay una ruina en medio' : 'Hay que despejar el terreno antes';
     }
     if (info.slot === 'mueble' && bodies.some((b) => dist(b, c) < info.r! + 0.5)) return 'Hay alguien en medio';
     if (info.slot === 'techo') {
@@ -363,6 +367,14 @@ export class Land {
       case 'c': { const b = this.builds.get(c[1]); if (b) b.bag = c[2]; break; }
       case 'h': { const b = this.builds.get(c[1]); if (b) b.hp = c[2] < (pieceInfo(b.piece).hp ?? 0) ? c[2] : undefined; break; }
       case 'g': { const b = this.builds.get(c[1]); if (b) b.at = c[2]; break; }
+      case 'p': {
+        if (this.stall?.day !== c[1]?.day) {
+          for (const [cell, list] of this.grid) if (list.some((o) => o.stall)) this.grid.set(cell, list.filter((o) => !o.stall));
+          if (c[1]) this.add({ x: c[1].x, z: c[1].z, r: STALL, stall: true });
+        }
+        this.stall = c[1];
+        break;
+      }
       case 'j': { const b = this.builds.get(c[1]); if (b) b.job = c[2] ?? undefined; break; }
       case 'l': this.looted.add(c[1]); break;
       case 'v': this.looted.delete(c[1]); break;
@@ -379,7 +391,7 @@ export class Land {
   }
   save(): LandState {
     return {
-      g: [...this.gone], l: [...this.looted], e: [...this.seen], m: this.beaten,
+      g: [...this.gone], l: [...this.looted], e: [...this.seen], m: this.beaten, p: this.stall,
       j: [...this.builds].flatMap(([k, { job }]) => (job ? [[k, job.k, job.n, Math.round(job.at)] as [string, Item, number, number]] : [])),
       b: [...this.builds].map(([k, b]) => (b.at !== undefined ? [k, b.piece, b.rot, {}, b.hp ?? 0, Math.round(b.at)] : b.hp ? [k, b.piece, b.rot, b.bag ?? {}, b.hp] : b.bag ? [k, b.piece, b.rot, b.bag] : [k, b.piece, b.rot])),
     };
@@ -397,6 +409,7 @@ export class Land {
       const b = this.builds.get(j?.[0]), at = b?.piece;
       if ((at === 'hoguera' || at === 'horno') && timed(at).some((r) => r.id === j[1]) && Number.isInteger(j[2]) && j[2] > 0 && Number.isFinite(j[3])) b!.job = { k: j[1], n: Math.min(BATCH, j[2]), at: j[3] };
     }
+    if (s.p && [s.p.x, s.p.z, s.p.day].every(Number.isFinite)) this.apply(['p', { x: s.p.x, z: s.p.z, day: s.p.day, left: list(s.p.left).map((n) => (Number.isInteger(n) ? Math.max(0, n) : 0)) }]);
     for (const i of list(s.l)) if (this.sites[i]) this.looted.add(i);
     this.beaten = Number.isInteger(s.m) ? Math.max(0, Math.min(99, s.m!)) : 0;
     for (const i of list(s.e)) if (Number.isInteger(i)) this.seen.add(i);

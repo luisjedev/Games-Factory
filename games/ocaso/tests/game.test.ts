@@ -1,3 +1,4 @@
+import { comes, offersOf } from '../src/mercader.ts';
 import { RUINS } from '../src/ruinas.ts';
 import { TALENT_LIST, TOP_LEVEL, before, cleanTalents, levelOf, whyNot, type Talent } from '../src/talentos.ts';
 import assert from 'node:assert/strict';
@@ -7,7 +8,7 @@ import {
   type Cmd, type World,
 } from '../src/sim.ts';
 import { GEAR, SLOTS, bare as naked, compare, make, times, wield } from '../src/equipo.ts';
-import { readyOf, GEM_LIST, PIECES, PIECE_LIST } from '../src/items.ts';
+import { readyOf, GEM_LIST, PIECES, PIECE_LIST, type Bag, type Item } from '../src/items.ts';
 import { Land, NODES, dist, keyAt, spot } from '../src/land.ts';
 import { DAWN, DAY, DUSK, NIGHT, dark, raidOn } from '../src/noche.ts';
 import { packSave, readSave } from '../src/save.ts';
@@ -476,6 +477,45 @@ test('hoguera y horno trabajan solos: tandas de 20, se recoge a medias y se guar
   // Los datos de un archivo tocado se ignoran.
   const odd = new Land(8, { ...w.land.save(), j: [[key, 'asado', 3, 0], ['m|9|9', 'hierro', 3, 0], [key, 'hierro', 1e9, 0]] as any });
   assert.equal(odd.builds.get(key)!.job!.n, 20);
+});
+
+test('el mercader viene algunos días, cambia hasta agotar y se va de noche', () => {
+  const visits = Array.from({ length: 400 }, (_, i) => comes(8, i + 1)).filter(Boolean).length;
+  assert.ok(comes(8, 2) && !comes(8, 1) && visits > 100 && visits < 220, `${visits}`);
+  for (let seed = 0; seed < 40; seed++) for (const day of [2, 9, 40]) {
+    const all = offersOf(seed, day);
+    assert.equal(all.length, 5);
+    assert.deepEqual(all, offersOf(seed, day), 'los dos lados ven lo mismo');
+    for (const { get, want } of all) {
+      assert.ok(Object.values(want).length && Object.values(want).every((n) => n! >= 1 && n! < 120), JSON.stringify(want));
+      if ('item' in get) assert.ok(!(get.item in want), 'no pide lo mismo que da');
+    }
+  }
+  const host = new HostSession({ id: 'mundo-3', name: 'M', seed: 8 }, 'Ana'), w = host.world, p = w.players[0];
+  w.wild = 1e9;
+  p.inv = 1e9;
+  w.time = DAY + 5;
+  run(w, 1);
+  const { stall } = w.land;
+  assert.ok(stall && w.land.sites.every((s) => dist(s, stall) > s.r + 8) && w.land.shore(stall.x, stall.z) > 8);
+  const offers = offersOf(8, 2), i = offers.findIndex((o) => 'item' in o.get), { want, get } = offers[i] as { want: Bag; get: { item: Item; n: number } };
+  assert.ok(act(w, p, ['trocar', i]), 'desde lejos no');
+  Object.assign(p, { x: stall.x + 2, z: stall.z });
+  assert.equal(reachable(w.land, p), 'puesto');
+  p.bag = {};
+  assert.equal(act(w, p, ['trocar', i]), 'No llevas lo que pide');
+  p.bag = times(want, 10);
+  for (let n = 0; n < offers[i].times; n++) assert.equal(act(w, p, ['trocar', i]), null);
+  assert.equal(p.bag[get.item], get.n * offers[i].times);
+  assert.equal(act(w, p, ['trocar', i]), 'Ya no le queda');
+  for (const bad of [-1, 99, 0.5, 'x', null]) assert.ok(act(w, p, ['trocar', bad] as never));
+  const again = new HostSession(readSave(JSON.parse(JSON.stringify(host.save())))!, 'Ana').world;
+  assert.deepEqual(again.land.stall, w.land.stall, 'se guarda con lo vendido');
+  assert.ok(again.land.near(stall.x, stall.z).some((o) => o.stall), 'y ocupa su sitio');
+  w.time = DAY + NIGHT;
+  run(w, 1);
+  assert.equal(w.land.stall, null);
+  assert.ok(!w.land.near(stall.x, stall.z).some((o) => o.stall));
 });
 
 test('cada ruina es de una clase, y a las lejanas llegan refuerzos antes de poder abrir el arca', () => {

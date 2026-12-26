@@ -4,7 +4,8 @@ import { TALENT_LIST, TREE_LIST, levelOf, treeOf, whyNot, type Talent, type Tree
 import { DAWN, DAY, DUSK, NIGHT, dayOf, hour, raidOn } from './noche.ts';
 import { ARMS, GEAR, MAX_GEAR, PACK, SLOTS, bare, dismantle, equip, fitsSlot, homeOf, isGear, make, times, total, unequip, upgradeCost, wield, type Gear, type Outfit, type Slot, type Stats } from './equipo.ts';
 import { BATCH, FOOD, ITEMS, MAX_FOOD, POWER, ROD, TOOL_SPEED, GEM_LIST, finish, give, has, isGem, isItem, isPiece, move, pay, pieceInfo, readyOf, recipeOf, recipes, timed, type Bag, type Gem, type GemBag, type Item, type Piece } from './items.ts';
-import { CELL, Land, NODES, REACH, dist, fits, rand, seenAt, spot, type Build, type Change, type LandState, type NodeKind, type Vec } from './land.ts';
+import { comes, offersOf } from './mercader.ts';
+import { CELL, Land, NODES, REACH, STALL, dist, fits, rand, seenAt, spot, type Build, type Change, type LandState, type NodeKind, type Vec } from './land.ts';
 
 export { rand, type Vec };
 /** Orden de un jugador para un paso. `a`: ángulo al que apunta, con dirección (sin a, cos a). `b`: botones.
@@ -138,7 +139,7 @@ export type Enemy = Vec & {
 export type Shot = Vec & { id: number; a: number; v: number; own: number; dmg: number; push: number; heavy: boolean; life: number; /** Radio en que estalla un orbe. */ orb?: number; set?: (Gem | null)[] };
 export type Ev = {
   id: number; tick: number;
-  k: 'hit' | 'block' | 'die' | 'hurt' | 'down' | 'spawn' | 'alert' | 'chip' | 'fell' | 'got' | 'cast' | 'fish' | 'flee' | 'build' | 'unbuild' | 'craft' | 'eat' | 'loot' | 'aid' | 'refill' | 'call' | 'cook' | 'bed' | 'clear'
+  k: 'hit' | 'block' | 'die' | 'hurt' | 'down' | 'spawn' | 'alert' | 'chip' | 'fell' | 'got' | 'cast' | 'fish' | 'flee' | 'build' | 'unbuild' | 'craft' | 'eat' | 'loot' | 'aid' | 'refill' | 'call' | 'cook' | 'trader' | 'trade' | 'bed' | 'clear'
     | 'warn' | 'wave' | 'held' | 'dawn' | 'sleep' | 'crack' | 'break' | 'repair' | 'bolt' | 'harvest' | 'burn' | 'zap' | 'wave2' | 'socket' | 'guard' | 'parry' | 'open' | 'blast' | 'quake' | 'equip' | 'level' | 'breath' | 'crit' | 'roar' | 'stagger' | 'won';
   x: number; z: number; n: number; who: string; by: number;
 };
@@ -943,6 +944,20 @@ function freeSpot(w: World, c: Vec, from: number, to: number): Vec | null {
 export const REFILL = 4;
 
 /** Puebla lo que rodea a los jugadores y olvida lo que queda lejos. Dos veces por segundo. */
+/** El mercader acampa por la mañana en un claro, lejos de ruinas y bases, y recoge al hacerse de noche. */
+function trader(w: World) {
+  const { land } = w, day = dayOf(w.time), open = hour(w.time) < NIGHT;
+  if (land.stall && (!open || land.stall.day !== day)) { emit(w, 'trader', land.stall, 0); change(w, ['p', null]); }
+  if (land.stall || !open || !comes(w.seed, day)) return;
+  for (let i = 0; i < 12; i++) {
+    const a = rand(w) * TAU, d = 28 + rand(w) * 60, at = { x: Math.round(Math.sin(a) * d), z: Math.round(Math.cos(a) * d) };
+    if (land.shore(at.x, at.z) < 9 || land.nodesNear(at.x, at.z, STALL + 1).length || land.props.some((o) => dist(o, at) < o.r + STALL + 1)) continue;
+    if (land.sites.some((o) => dist(o, at) < o.r + 9) || [...land.builds.keys()].some((k) => dist(spot(k), at) < 16) || w.players.some((p) => dist(p, at) < 12)) continue;
+    change(w, ['p', { ...at, day, left: offersOf(land.seed, day).map((o) => o.times) }]);
+    emit(w, 'trader', at, 1);
+    return;
+  }
+}
 function populate(w: World) {
   const { land } = w, alive = w.players.filter((p) => p.act !== 'down');
   const close = (c: Vec, d: number) => w.players.some((p) => dist(p, c) < d);
@@ -978,6 +993,7 @@ function populate(w: World) {
     for (const i of again) change(w, ['v', i]);
     if (again.length) emit(w, 'refill', land.sites[again[0]]);
   }
+  trader(w);
   for (const p of alive) for (const dx of [-8, 0, 8]) for (const dz of [-8, 0, 8]) { // lo que ha visto el grupo
     const cell = seenAt(p.x + dx, p.z + dz);
     if (!land.seen.has(cell)) change(w, ['e', cell]);
@@ -997,7 +1013,7 @@ function populate(w: World) {
   }
   const at = freeSpot(w, p, 20, 27), wild = w.enemies.filter((e) => e.site < 0 && !e.raid && e.k !== 'ciervo' && dist(e, p) < 40).length;
   if (!at || Math.hypot(at.x, at.z) < 26 || wild >= 3 + Math.floor(far / 40) || alive.some((o) => dist(o, at) < 18)) return;
-  if (land.sites.some((o) => dist(o, at) < o.r + 6) || [...land.builds.keys()].some((k) => dist(spot(k), at) < 14)) return;
+  if (land.sites.some((o) => dist(o, at) < o.r + 6) || (land.stall && dist(land.stall, at) < 16) || [...land.builds.keys()].some((k) => dist(spot(k), at) < 14)) return;
   const k = rand(w), kind: Kind = far > 70 && k < 0.2 ? 'legionario' : far > 55 && k < 0.36 ? 'arpia' : far > 40 && k < 0.5 ? 'satiro' : far > 32 && k >= 0.5 && k < 0.7 ? 'jabali' : 'lobo';
   for (let n = kind === 'lobo' ? 1 + Math.floor(rand(w) * (far > 45 ? 3 : 2)) : 1; n > 0; n--) spawnEnemy(w, kind, freeSpot(w, at, 0, 2.5) ?? at);
 }
@@ -1027,6 +1043,7 @@ export type Act =
   | ['meter' | 'sacar', string, Item] | ['usar', string] | ['reparar', string] | ['restaurar', string] // restaurar: toda la base, desde un taller
   | ['gema', number, number, Gem | ''] // mano, hueco y gema; vacía, la quita
   | ['cocer', string, string, number] | ['recoger', string] // poner una tanda en la hoguera o el horno, y sacar lo hecho
+  | ['trocar', number] // aceptar una oferta del mercader
   | ['pescar'] // lanza el sedal y, cuando pica, lo recoge
   | ['talento', Talent] | ['olvidar', Tree] // olvidar devuelve todos los puntos de ese árbol
   | ['equipar', number, Slot] | ['guardar', Slot] | ['deshacer', number] | ['mejorar', string, Slot | number]; // número: lugar entre lo suelto
@@ -1046,6 +1063,7 @@ function repairCost(b: Build, p: Pick<Player, 'tal'>): Bag {
 export function reachable(land: Land, p: Vec, time = Infinity): string | null {
   let best = 2.3, found: string | null = null;
   for (const [i, site] of land.sites.entries()) if (!land.looted.has(i) && dist(site.arca, p) < best) { best = dist(site.arca, p); found = `arca|${i}`; }
+  if (land.stall && dist(land.stall, p) - STALL + 0.4 < best) { best = dist(land.stall, p) - STALL + 0.4; found = 'puesto'; }
   for (const o of land.near(p.x, p.z)) {
     const b = o.build && land.builds.get(o.build);
     if (b && pieceInfo(b.piece).use && !(b.at! > time) && dist(o, p) < best) { best = dist(o, p); found = o.build!; }
@@ -1153,6 +1171,21 @@ export function act(w: Pick<World, 'land'> & Partial<World>, p: Player, a: Act, 
     finish(p, recipe.id);
     gain(real, [p], 18, 'oficio');
     emit(real, 'craft', p, 0, recipe.id, p.id);
+  } else if (kind === 'trocar') {
+    const { stall } = land, offer = stall && Number.isInteger(x) ? offersOf(land.seed, stall.day)[x as number] : undefined;
+    if (!stall || !offer) return 'El mercader se ha ido';
+    if (dist(stall, p) > STALL + 2.6) return 'Acércate más';
+    if (!(stall.left[x as number] > 0)) return 'Ya no le queda';
+    if (!has(p.bag, offer.want)) return 'No llevas lo que pide';
+    const { get } = offer;
+    if ('gear' in get && p.pack.length >= PACK) return 'No te cabe más equipo: deshaz algo';
+    if (dry) return null;
+    pay(p.bag, offer.want);
+    if ('item' in get) { give(p.bag, get.item, get.n); emit(real, 'got', p, get.n, get.item, p.id); }
+    else if ('gem' in get) { p.gems = { ...p.gems, [get.gem]: (p.gems[get.gem] ?? 0) + 1 }; emit(real, 'got', p, 1, get.gem, p.id); }
+    else p.pack = [...p.pack, { ...get.gear }];
+    change(real, ['p', { ...stall, left: stall.left.map((n, i) => (i === x ? n - 1 : n)) }]);
+    emit(real, 'trade', p, 0, '', p.id);
   } else if (kind === 'cocer' || kind === 'recoger') {
     const b = typeof x === 'string' ? land.builds.get(x) : undefined, at = b?.piece;
     if ((at !== 'hoguera' && at !== 'horno') || !isNear(x as string, p)) return 'Acércate más';

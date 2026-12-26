@@ -1,6 +1,7 @@
 // Interfaz durante la partida: barras, bolsa, mapa, avisos, construcción y paneles de taller, cocina y cofre.
 import { COLORS, gearShape } from './actors.ts';
 import { ARMS, FAMILIES, GEAR, PACK, ROMAN, SLOTS, SLOT_NAMES, compare, fitsSlot, gearName, gearNote, homeOf, isGear, make, statsOf, tellStats, upgradeCost, type Family, type Gear, type Slot } from './equipo.ts';
+import { offersOf } from './mercader.ts';
 import { BATCH, FOOD, GEMS, GEM_LIST, ITEMS, MAX_LEVEL, POWER, PIECE_LIST, ROD, TOOLS, foodNote, nameOf, pieceInfo, readyOf, recipeOf, recipes, timed, type Bag, type Gem, type Item, type Piece, type Station } from './items.ts';
 import { SEEN, seenAt, spot, type Land } from './land.ts';
 import { ruinOf } from './ruinas.ts';
@@ -131,6 +132,7 @@ export function createUi(icon: (name: string, custom?: THREE.BufferGeometry) => 
       if (names) { g.font = '700 14px Cinzel'; g.textAlign = 'center'; g.lineWidth = 4; g.strokeStyle = '#ecdcb6'; g.strokeText(s.name, a, b - 10); g.fillStyle = '#3b2114'; g.fillText(s.name, a, b - 10); if (s.kind) { g.font = '600 13px Alegreya'; g.strokeText(ruinOf(s.kind).name, a, b + 21); g.fillText(ruinOf(s.kind).name, a, b + 21); } }
     }
     for (const [k, b] of land.builds) if (b.piece === 'cama') { const p = spot(k); mark(p.x, p.z, k === view.me?.bed ? '#ff8a5c' : '#c9b89a', 5, 'casa'); }
+    if (land.stall) mark(land.stall.x, land.stall.z, '#b98be0', 6, 'casa');
     for (const d of view.drops) if (d.k === 'saco') mark(d.x, d.z, d.name === view.me?.name ? '#ff5a44' : '#d0ae78', 5, 'punto');
     if (view.raid) { // por dónde viene el asedio: una flecha roja en el borde, o en su sitio si cabe
       const [a, b] = put(view.raid.x + Math.sin(view.raid.a) * 27, view.raid.z + Math.cos(view.raid.a) * 27), far = Math.hypot(a - half, b - half), k = Math.min(1, (half - 16) / far);
@@ -287,29 +289,30 @@ export function createUi(icon: (name: string, custom?: THREE.BufferGeometry) => 
     const me = view.me;
     if (!open || !me || !land) return;
     const key = open, b = land.builds.get(key), tab = TABS.find(([k]) => k === key);
-    if ((!tab && !b) || me.act === 'down') return show(null);
+    const stall = key === 'puesto' ? land.stall : null;
+    if ((!tab && !b && !stall) || me.act === 'down') return show(null);
     if (key === 'mapa') drawMap(big, 0, 0, 2.18, view, true);
     const bag = b?.piece === 'cofre' ? me.bag : stock(land, me.bag, key);
     const broken = b?.piece === 'taller' ? ruined(land, key, me) : { keys: [], cost: {} };
-    const sign = JSON.stringify([key, me.bag, bag, broken, me.eq, me.pack, me.hand, me.tools, me.gems, me.xp, me.oficio, me.tal, grove, arm, pick, scrapping, bench, b?.bag, b?.job, b?.job && readyOf(b.job, recipeOf(b.piece as Station, b.job.k).secs!, view.time), me.food.map((f) => [f.k, Math.ceil(f.t / 60)])]);
+    const sign = JSON.stringify([key, me.bag, bag, broken, me.eq, me.pack, me.hand, me.tools, me.gems, me.xp, me.oficio, me.tal, grove, arm, pick, scrapping, bench, stall, b?.bag, b?.job, b?.job && readyOf(b.job, recipeOf(b.piece as Station, b.job.k).secs!, view.time), me.food.map((f) => [f.k, Math.ceil(f.t / 60)])]);
     if (sign === panelSign) return cooking?.(view.time);
     const first = panelSign === '';
     cooking = null;
     panelSign = sign;
     const was = focusable(panel).indexOf(document.activeElement as HTMLElement), scroll = panel.querySelector('.list')?.scrollTop ?? 0;
     const head = el('header'), body = el('div', 'body'), list = el('div', 'list');
-    head.append(el('h2', '', tab ? tab[1] : pieceInfo(b!.piece).name));
+    head.append(el('h2', '', tab ? tab[1] : stall ? 'Mercader' : pieceInfo(b!.piece).name));
     if (tab) head.append(...TABS.map(([k, label]) => button(`tab soft${k === key ? ' on' : ''}`, label, () => show(k))));
     if (b?.piece === 'taller') head.append(...BENCH.map((label, i) => button(`tab soft${i === bench ? ' on' : ''}`, label, () => { bench = i; })));
     const close = button('close soft', '✕', () => show(null));
     close.setAttribute('aria-label', 'Cerrar');
     head.append(close);
     hush();
-    panel.classList.toggle('wide', b?.piece === 'cofre' || b?.piece === 'hoguera' || b?.piece === 'horno' || key === 'talentos');
+    panel.classList.toggle('wide', b?.piece === 'cofre' || b?.piece === 'hoguera' || b?.piece === 'horno' || stall !== null || key === 'talentos');
     const craft = (at: Station, from: string) => recipes(at, me).map((r) => row(r.icon, r.name, r.note, r.cost && at === 'taller' ? priceFor(me, r.cost) : r.cost, bag, () => act(['hacer', from, r.id])));
     if (key === 'mapa') {
       const map = el('div', 'chart');
-      map.append(big, el('small', '', 'Rombo: ruina · Cuernos: el Minotauro · Casa: cama · Punto rojo: tu saco'));
+      map.append(big, el('small', '', `Rombo: ruina · Cuernos: el Minotauro · Casa: cama · ${land.stall ? 'Casa violeta: mercader · ' : ''}Punto rojo: tu saco`));
       body.append(map);
     } else if (key === 'bolsa') {
       const byHand = craft('mano', 'mano'), gear = el('div', 'grid');
@@ -404,6 +407,15 @@ export function createUi(icon: (name: string, custom?: THREE.BufferGeometry) => 
       const spent = me.tal.some((t) => treeOf(t) === grove);
       list.append(both, tree, heading(grove === 'xp' ? 'Sube peleando, saqueando ruinas y aguantando asedios' : 'Sube recolectando, fabricando, cocinando, cazando y pescando', ...(spent ? [button('soft', 'Repartir de nuevo', () => act(['olvidar', grove]))] : [])));
       body.append(list);
+    } else if (stall) {
+      list.append(el('p', '', 'Cambia cosas tuyas por las suyas. Se va al anochecer, y otro día traerá otras'), ...offersOf(land.seed, stall.day).map(({ get, want }, i) => {
+        const left = stall.left[i], stock = left > 0 ? (left === 1 ? 'Le queda 1' : `Le quedan ${left}`) : 'Agotado';
+        const [icon, label, note] = 'item' in get ? [get.item, `${get.n} × ${ITEMS[get.item]}`, stock] : 'gem' in get ? [get.gem, GEMS[get.gem].name, `${stock} · ${GEMS[get.gem].note}`] : [get.gear.k, gearName(get.gear), `${stock} · ${gearNote(get.gear)}`];
+        const line = row(icon, label, note, want, me.bag, () => act(['trocar', i]));
+        line.classList.toggle('poor', left < 1 || Object.entries(want).some(([k, n]) => (me.bag[k as Item] ?? 0) < n));
+        return line;
+      }));
+      body.append(list);
     } else if (b!.piece === 'cofre') {
       const mine = el('div', 'list'), chest = b!.bag!, all = (from: Bag, ok: (k: Item) => boolean, kind: 'meter' | 'sacar') => () => {
         for (const k of Object.keys(from) as Item[]) if (ok(k) && !act([kind, key, k])) return;
@@ -453,7 +465,7 @@ export function createUi(icon: (name: string, custom?: THREE.BufferGeometry) => 
       }));
       body.append(list);
     }
-    if (!tab && b!.piece !== 'cofre' && JSON.stringify(bag) !== JSON.stringify(me.bag)) list.prepend(el('p', '', 'Cuenta también lo guardado en los cofres cercanos'));
+    if (!tab && b && b.piece !== 'cofre' && JSON.stringify(bag) !== JSON.stringify(me.bag)) list.prepend(el('p', '', 'Cuenta también lo guardado en los cofres cercanos'));
     panel.replaceChildren(head, body);
     cooking?.(view.time);
     const can = focusable(panel), start = can.indexOf((body.querySelector('button:not(:disabled):not(h3 button)') ?? close) as HTMLElement);
