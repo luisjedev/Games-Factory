@@ -3,7 +3,7 @@ import { COLORS, gearShape } from './actors.ts';
 import { ARMS, FAMILIES, GEAR, PACK, ROMAN, SLOTS, SLOT_NAMES, fitsSlot, gearName, gearNote, homeOf, isGear, make, statsOf, tellStats, upgradeCost, type Family, type Gear, type Slot } from './equipo.ts';
 import { FOOD, GEMS, GEM_LIST, ITEMS, MAX_LEVEL, POWER, PIECE_LIST, TOOLS, foodNote, nameOf, pieceInfo, recipes, type Bag, type Gem, type Item, type Piece, type Station } from './items.ts';
 import { SEEN, seenAt, spot, type Land } from './land.ts';
-import { WAVES, maxHp, maxSt, specialCost, statsFor, RESPAWN, type Act, type Player } from './sim.ts';
+import { WAVES, stock, maxHp, maxSt, specialCost, statsFor, RESPAWN, type Act, type Player } from './sim.ts';
 import { BRANCHES, TALENTS, TOP_LEVEL, inBranch, levelOf, pointsLeft, whyNot, type Branch } from './talentos.ts';
 import { DUSK, NIGHT, dayOf, hour } from './noche.ts';
 import { focusable } from './focus.ts';
@@ -266,7 +266,8 @@ export function createUi(icon: (name: string, custom?: THREE.BufferGeometry) => 
     const key = open, b = land.builds.get(key), tab = TABS.find(([k]) => k === key);
     if ((!tab && !b) || me.act === 'down') return show(null);
     if (key === 'mapa') drawMap(big, 0, 0, 2.18, view, true);
-    const sign = JSON.stringify([key, me.bag, me.eq, me.pack, me.hand, me.tools, me.gems, me.xp, me.tal, arm, pick, scrapping, bench, b?.bag, me.food.map((f) => [f.k, Math.ceil(f.t / 60)])]);
+    const bag = b?.piece === 'cofre' ? me.bag : stock(land, me.bag, key);
+    const sign = JSON.stringify([key, me.bag, bag, me.eq, me.pack, me.hand, me.tools, me.gems, me.xp, me.tal, arm, pick, scrapping, bench, b?.bag, me.food.map((f) => [f.k, Math.ceil(f.t / 60)])]);
     if (sign === panelSign) return;
     const first = panelSign === '';
     panelSign = sign;
@@ -280,7 +281,7 @@ export function createUi(icon: (name: string, custom?: THREE.BufferGeometry) => 
     head.append(close);
     detail = el('div', 'detail');
     panel.classList.toggle('wide', b?.piece === 'cofre');
-    const craft = (at: Station, from: string) => recipes(at, me).map((r) => row(r.icon, r.name, r.note, r.cost, me.bag, () => act(['hacer', from, r.id])));
+    const craft = (at: Station, from: string) => recipes(at, me).map((r) => row(r.icon, r.name, r.note, r.cost, bag, () => act(['hacer', from, r.id])));
     if (key === 'mapa') {
       const map = el('div', 'chart');
       map.append(big, el('small', '', 'Rombo: ruina · Cuernos: el Minotauro · Casa: cama · Punto rojo: tu saco'));
@@ -369,14 +370,14 @@ export function createUi(icon: (name: string, custom?: THREE.BufferGeometry) => 
       list.append(heading('En el cofre', button('soft', 'Sacar todo', all(chest, () => true, 'sacar'))), grid(chest, () => 'Pulsa para llevártelo', (k) => act(['sacar', key, k]), 15));
       body.append(mine, list);
     } else if (b!.piece === 'taller') {
-      const all = Object.keys(GEAR).filter((k) => !GEAR[k].rare), make1 = (k: string) => row(k, GEAR[k].name, gearNote(make(k)), GEAR[k].cost, me.bag, () => act(['hacer', key, k]));
+      const all = Object.keys(GEAR).filter((k) => !GEAR[k].rare), make1 = (k: string) => row(k, GEAR[k].name, gearNote(make(k)), GEAR[k].cost, bag, () => act(['hacer', key, k]));
       if (bench === 0) list.append(...all.filter((k) => GEAR[k].slot === 'arma').map(make1));
       else if (bench === 1) for (const f of Object.keys(FAMILIES) as Family[]) list.append(heading(`Armadura ${FAMILIES[f].name}`), ...all.filter((k) => GEAR[k].family === f).map(make1));
       else if (bench === 2) list.append(...all.filter((k) => GEAR[k].slot === 'collar' || GEAR[k].slot === 'abalorio').map(make1));
       else {
         const better = (g: Gear, where: Slot | number) => {
           const cost = upgradeCost(g), next = { ...g, n: g.n + 1 };
-          return row(g.k, cost ? gearName(next) : gearName(g), !cost ? 'Al máximo' : GEAR[g.k].slot === 'arma' ? `Daño +${Math.round((POWER[next.n] / POWER[g.n] - 1) * 100)} % y un hueco más para gemas` : tellStats(statsOf(next)), cost, me.bag, () => act(['mejorar', key, where]));
+          return row(g.k, cost ? gearName(next) : gearName(g), !cost ? 'Al máximo' : GEAR[g.k].slot === 'arma' ? `Daño +${Math.round((POWER[next.n] / POWER[g.n] - 1) * 100)} % y un hueco más para gemas` : tellStats(statsOf(next)), cost, bag, () => act(['mejorar', key, where]));
         };
         list.append(heading('Lo que llevas puesto'), ...SLOTS.filter((s) => me.eq[s]).map((s) => better(me.eq[s]!, s)), heading('Herramientas'), ...craft('taller', key));
         if (me.pack.length) list.append(heading('Piezas sueltas'), ...me.pack.map((g, i) => better(g, i)));
@@ -386,6 +387,7 @@ export function createUi(icon: (name: string, custom?: THREE.BufferGeometry) => 
       list.append(...craft(b!.piece as Station, key));
       body.append(list);
     }
+    if (!tab && b!.piece !== 'cofre' && JSON.stringify(bag) !== JSON.stringify(me.bag)) list.prepend(el('p', '', 'Cuenta también lo guardado en los cofres cercanos'));
     panel.replaceChildren(head, body);
     if (body.querySelector('.slot, .talent')) panel.append(detail);
     const can = focusable(panel), start = can.indexOf((body.querySelector('button:not(:disabled):not(h3 button)') ?? close) as HTMLElement);

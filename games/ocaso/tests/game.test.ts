@@ -510,6 +510,22 @@ test('escorpión, huerto y estandarte hacen lo suyo', () => {
   assert.ok(plain > 0 && helped > plain, `el estandarte anima: ${plain} y ${helped}`);
 });
 
+test('el taller gasta primero la bolsa y luego los cofres cercanos, no los lejanos', () => {
+  const w = arena(), p = w.players[0];
+  const bench = 'm|1|0', near = 'm|-2|0', far = 'm|15|0', c = spot(bench);
+  for (const [k, piece] of [[bench, 'taller'], [near, 'cofre'], [far, 'cofre']] as const) w.land.apply(['b', k, piece, 0]);
+  Object.assign(p, { x: c.x, z: c.z + 1.5 });
+  const cost = GEAR.lanza.cost, k = Object.keys(cost)[0] as keyof typeof cost;
+  p.bag = { ...cost, [k]: 1 };
+  w.land.apply(['c', far, { [k]: 99 }]);
+  assert.equal(act(w, p, ['hacer', bench, 'lanza']), 'Faltan materiales');
+  w.land.apply(['c', near, { [k]: cost[k]! + 4 }]);
+  assert.equal(act(w, p, ['hacer', bench, 'lanza']), null);
+  assert.deepEqual(p.bag, {});
+  assert.deepEqual(w.land.builds.get(near)!.bag, { [k]: 5 });
+  assert.equal(w.land.builds.get(far)!.bag![k], 99);
+});
+
 test('el ciervo huye de quien se acerca, no ataca y se calma lejos', () => {
   const w = arena(), p = w.players[0];
   Object.assign(p, { x: 0, z: 0 });

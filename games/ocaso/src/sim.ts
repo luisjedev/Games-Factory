@@ -947,6 +947,35 @@ export function reachable(land: Land, p: Vec, time = Infinity): string | null {
 }
 const isNear = (key: string, p: Vec) => { const c = spot(key); return Math.hypot(c.x - p.x, c.z - p.z) < 3.4; };
 
+/** Los cofres que surten a un taller u hoguera. */
+const chestsBy = (land: Land, key: string) => {
+  const c = spot(key);
+  return [...land.builds].filter(([k, b]) => b.bag && dist(spot(k), c) < 12);
+};
+/** Con lo que se cuenta al fabricar ahí: la bolsa y los cofres cercanos. */
+export function stock(land: Land, bag: Bag, key: string): Bag {
+  const sum = { ...bag };
+  if (land.builds.has(key)) for (const [, b] of chestsBy(land, key)) for (const [k, n] of Object.entries(b.bag!)) give(sum, k as Item, n);
+  return sum;
+}
+/** Paga primero con la bolsa y lo que falte sale de los cofres. */
+function spend(w: World, p: Player, key: string, cost: Bag) {
+  const left = { ...cost };
+  const take = (bag: Bag) => {
+    for (const k of Object.keys(left) as Item[]) {
+      const n = Math.min(left[k]!, bag[k] ?? 0);
+      if (n) { give(bag, k, -n); give(left, k, -n); }
+    }
+  };
+  take(p.bag);
+  if (w.land.builds.has(key)) for (const [k, b] of chestsBy(w.land, key)) {
+    if (!Object.keys(left).some((i) => b.bag![i as Item])) continue;
+    const bag = { ...b.bag };
+    take(bag);
+    change(w, ['c', k, bag]);
+  }
+}
+
 /** Ejecuta una acción o explica por qué no se puede. Los datos pueden venir de la red: se comprueba todo.
  * Con `dry` solo se comprueba: el invitado lo usa para avisar al momento. */
 export function act(w: Pick<World, 'land'> & Partial<World>, p: Player, a: Act, dry = false): string | null {
@@ -987,11 +1016,11 @@ export function act(w: Pick<World, 'land'> & Partial<World>, p: Player, a: Act, 
     const at = x === 'mano' ? x : typeof x === 'string' ? land.builds.get(x)?.piece : undefined;
     if ((at !== 'taller' && at !== 'hoguera' && at !== 'mano') || (at !== 'mano' && !isNear(x as string, p))) return 'Acércate más';
     if (at === 'taller' && isGear(y) && !GEAR[y].rare) {
-      if (!has(p.bag, GEAR[y].cost)) return 'Faltan materiales';
+      if (!has(stock(land, p.bag, x as string), GEAR[y].cost)) return 'Faltan materiales';
       const slot = homeOf(p, y), wear = !p.eq[slot];
       if (!wear && p.pack.length >= PACK) return 'No te cabe más equipo: deshaz algo';
       if (dry) return null;
-      pay(p.bag, GEAR[y].cost);
+      spend(real, p, x as string, GEAR[y].cost);
       p.pack = [...p.pack, make(y)];
       if (wear) equip(p, p.pack.length - 1, slot);
       emit(real, 'craft', p, 0, y, p.id);
@@ -999,9 +1028,9 @@ export function act(w: Pick<World, 'land'> & Partial<World>, p: Player, a: Act, 
     }
     const recipe = recipes(at, p).find((o) => o.id === y);
     if (!recipe?.cost) return 'Ya está al máximo';
-    if (!has(p.bag, recipe.cost)) return 'Faltan materiales';
+    if (!has(stock(land, p.bag, x as string), recipe.cost)) return 'Faltan materiales';
     if (dry) return null;
-    pay(p.bag, recipe.cost);
+    spend(real, p, x as string, recipe.cost);
     finish(p, recipe.id);
     emit(real, 'craft', p, 0, recipe.id, p.id);
   } else if (kind === 'comer') {
@@ -1112,9 +1141,9 @@ export function act(w: Pick<World, 'land'> & Partial<World>, p: Player, a: Act, 
     if (typeof x !== 'string' || land.builds.get(x)?.piece !== 'taller' || !isNear(x, p)) return 'Acércate más';
     const g = typeof y === 'number' ? p.pack[y] : (SLOTS as readonly unknown[]).includes(y) ? p.eq[y as Slot] : null, cost = g && upgradeCost(g);
     if (!g || g.n >= MAX_GEAR || !cost) return 'Ya está al máximo';
-    if (!has(p.bag, cost)) return 'Faltan materiales';
+    if (!has(stock(land, p.bag, x), cost)) return 'Faltan materiales';
     if (dry) return null;
-    pay(p.bag, cost);
+    spend(real, p, x, cost);
     const better = { ...g, n: g.n + 1 };
     if (typeof y === 'number') p.pack = p.pack.map((o, i) => (i === y ? better : o));
     else p.eq = { ...p.eq, [y as Slot]: better };
