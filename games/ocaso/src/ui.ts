@@ -3,8 +3,8 @@ import { COLORS, gearShape } from './actors.ts';
 import { ARMS, FAMILIES, GEAR, PACK, ROMAN, SLOTS, SLOT_NAMES, fitsSlot, gearName, gearNote, homeOf, isGear, make, statsOf, tellStats, upgradeCost, type Family, type Gear, type Slot } from './equipo.ts';
 import { FOOD, GEMS, GEM_LIST, ITEMS, MAX_LEVEL, POWER, PIECE_LIST, TOOLS, foodNote, nameOf, pieceInfo, recipes, type Bag, type Gem, type Item, type Piece, type Station } from './items.ts';
 import { SEEN, seenAt, spot, type Land } from './land.ts';
-import { REFILL, WAVES, ruined, stock, maxHp, maxSt, specialCost, statsFor, RESPAWN, type Act, type Player } from './sim.ts';
-import { BRANCHES, TALENTS, TOP_LEVEL, inBranch, levelOf, pointsLeft, whyNot, type Branch } from './talentos.ts';
+import { REFILL, WAVES, ruined, stock, maxHp, maxSt, priceFor, specialCost, statsFor, RESPAWN, type Act, type Player } from './sim.ts';
+import { BRANCHES, TALENTS, TOP_LEVEL, TREES, TREE_LIST, before, inBranch, levelOf, pointsLeft, treeOf, whyNot, type Branch, type Tree } from './talentos.ts';
 import { DUSK, NIGHT, dayOf, hour } from './noche.ts';
 import { focusable } from './focus.ts';
 import type * as THREE from 'three';
@@ -208,12 +208,14 @@ export function createUi(icon: (name: string, custom?: THREE.BufferGeometry) => 
   // --- Paneles ---
   const panel = $('#panel');
   let open: string | null = null, panelSign = '', arm = 0; // `arm`: arma en la que se engarza
-  let pick: Slot | null = null, scrapping = false, bench = 0; // ranura elegida, deshacer piezas y sección del taller
+  let pick: Slot | null = null, scrapping = false, bench = 0, grove: Tree = 'xp'; // ranura elegida, deshacer piezas, sección del taller y árbol de talentos
+  const ROW = 82; // alto de cada fila del árbol de talentos
   const BENCH = ['Armas', 'Armadura', 'Joyas', 'Mejorar'];
   /** `bolsa`, `mapa`, o la clave de un taller, una hoguera o un cofre. */
   function show(what: string | null) {
     if (what && what !== open) { panelSign = ''; pick = null; scrapping = false; bench = 0; }
     open = what;
+    hush();
     panel.hidden = !what;
     $('#hud').classList.toggle('panel', Boolean(what));
     if (!what) (document.activeElement as HTMLElement | null)?.blur();
@@ -230,13 +232,26 @@ export function createUi(icon: (name: string, custom?: THREE.BufferGeometry) => 
     b.addEventListener('click', click);
     return b;
   };
-  /** Lo que se señala o tiene el foco se explica abajo. */
-  let detail = el('div');
-  function explain(b: HTMLElement, name: string, note: string) {
-    const tell = () => detail.replaceChildren(el('b', '', name), el('span', '', note));
-    b.addEventListener('focus', tell);
+  /** Lo que se señala con el ratón, o tiene el foco con teclado y mando, se explica en un cartel flotante a su lado. */
+  const tip = $('#tip');
+  let mouse = true, pad = false;
+  addEventListener('pointermove', () => { mouse = true; });
+  addEventListener('keydown', () => { mouse = false; }, true);
+  const hush = () => { tip.hidden = true; };
+  function explain(b: HTMLElement, name: string, note: string, extra = '', bad = false) {
+    const tell = () => {
+      const foot = el('em', bad ? 'bad' : '', extra);
+      tip.replaceChildren(el('b', '', name), el('span', '', note), ...(extra ? [foot] : []));
+      tip.hidden = false;
+      const r = b.getBoundingClientRect(), t = tip.getBoundingClientRect(), x = Math.max(8, Math.min(innerWidth - t.width - 8, r.left + r.width / 2 - t.width / 2)), over = r.top - t.height - 10;
+      tip.style.translate = `calc(${x}px / var(--ui)) calc(${over > 8 ? over : r.bottom + 10}px / var(--ui))`;
+    };
+    // El foco puede desplazar la lista: se coloca cuando ya está quieta.
+    b.addEventListener('focus', () => { if (!mouse || pad) requestAnimationFrame(() => { if (document.activeElement === b) tell(); }); });
+    b.addEventListener('blur', hush);
     b.addEventListener('pointerenter', tell);
-    b.setAttribute('aria-label', `${name}. ${note}`);
+    b.addEventListener('pointerleave', hush);
+    b.setAttribute('aria-label', [name, note, extra].filter(Boolean).join('. '));
     return b;
   }
   const slot = (icon: string, name: string, note: string, mark: string | HTMLElement, click = () => {}) => {
@@ -272,8 +287,8 @@ export function createUi(icon: (name: string, custom?: THREE.BufferGeometry) => 
     if ((!tab && !b) || me.act === 'down') return show(null);
     if (key === 'mapa') drawMap(big, 0, 0, 2.18, view, true);
     const bag = b?.piece === 'cofre' ? me.bag : stock(land, me.bag, key);
-    const broken = b?.piece === 'taller' ? ruined(land, key) : { keys: [], cost: {} };
-    const sign = JSON.stringify([key, me.bag, bag, broken, me.eq, me.pack, me.hand, me.tools, me.gems, me.xp, me.tal, arm, pick, scrapping, bench, b?.bag, me.food.map((f) => [f.k, Math.ceil(f.t / 60)])]);
+    const broken = b?.piece === 'taller' ? ruined(land, key, me) : { keys: [], cost: {} };
+    const sign = JSON.stringify([key, me.bag, bag, broken, me.eq, me.pack, me.hand, me.tools, me.gems, me.xp, me.oficio, me.tal, grove, arm, pick, scrapping, bench, b?.bag, me.food.map((f) => [f.k, Math.ceil(f.t / 60)])]);
     if (sign === panelSign) return;
     const first = panelSign === '';
     panelSign = sign;
@@ -285,9 +300,9 @@ export function createUi(icon: (name: string, custom?: THREE.BufferGeometry) => 
     const close = button('close soft', '✕', () => show(null));
     close.setAttribute('aria-label', 'Cerrar');
     head.append(close);
-    detail = el('div', 'detail');
-    panel.classList.toggle('wide', b?.piece === 'cofre');
-    const craft = (at: Station, from: string) => recipes(at, me).map((r) => row(r.icon, r.name, r.note, r.cost, bag, () => act(['hacer', from, r.id])));
+    hush();
+    panel.classList.toggle('wide', b?.piece === 'cofre' || key === 'talentos');
+    const craft = (at: Station, from: string) => recipes(at, me).map((r) => row(r.icon, r.name, r.note, r.cost && at === 'taller' ? priceFor(me, r.cost) : r.cost, bag, () => act(['hacer', from, r.id])));
     if (key === 'mapa') {
       const map = el('div', 'chart');
       map.append(big, el('small', '', 'Rombo: ruina · Cuernos: el Minotauro · Casa: cama · Punto rojo: tu saco'));
@@ -320,7 +335,7 @@ export function createUi(icon: (name: string, custom?: THREE.BufferGeometry) => 
       const bonus = tellStats({ ...statsFor(me), hp: 0, st: 0 }), sum = el('p', 'sum', `Vida ${maxHp(me)} · Energía ${maxSt(me)}${bonus ? ` · ${bonus}` : ''}`);
       const fits = me.pack.map((g, i) => ({ g, i })).filter(({ g }) => !pick || fitsSlot(g.k, pick)), bag = el('div', 'grid');
       bag.append(...fits.map(({ g, i }) => {
-        const to = pick ?? homeOf(me, g.k), s = slot(g.k, gearName(g), scrapping ? 'Pulsa para deshacerla y recuperar la mitad de los materiales' : `${gearNote(g)}. Pulsa para ponértela: ${SLOT_NAMES[to].toLowerCase()}`, el('i', '', ROMAN[g.n]), () => act(scrapping ? ['deshacer', i] : ['equipar', i, to]));
+        const to = pick ?? homeOf(me, g.k), s = slot(g.k, gearName(g), scrapping ? `Pulsa para deshacerla y recuperar ${me.tal.includes('tasador') ? 'tres cuartos' : 'la mitad'} de los materiales` : `${gearNote(g)}. Pulsa para ponértela: ${SLOT_NAMES[to].toLowerCase()}`, el('i', '', ROMAN[g.n]), () => act(scrapping ? ['deshacer', i] : ['equipar', i, to]));
         s.classList.toggle('scrap', scrapping);
         return s;
       }));
@@ -354,19 +369,36 @@ export function createUi(icon: (name: string, custom?: THREE.BufferGeometry) => 
       if (!have.length) list.append(el('p', '', 'Las gemas salen de las arcas de las ruinas, de los asedios y, a veces, de los enemigos.'));
       body.append(list);
     } else if (key === 'talentos') {
-      const l = levelOf(me.xp), left = pointsLeft(me.xp, me.tal), tree = el('div', 'tree'), bar = el('div', 'bar xp');
-      bar.append(el('i'), el('span', '', l.n < TOP_LEVEL ? `${l.have} / ${l.need}` : 'Nivel máximo'));
-      fill(bar, l.have / l.need);
-      for (const k of Object.keys(BRANCHES) as Branch[]) {
-        const col = el('div');
-        col.append(el('h4', '', BRANCHES[k]), ...inBranch(k).map((t) => {
-          const { icon, name, note } = TALENTS[t], has = me.tal.includes(t), why = whyNot(me.xp, me.tal, t), s = button(`talent${has ? ' has' : why ? ' shut' : ''}`, '', () => act(['talento', t]));
+      const both = el('div', 'groves');
+      both.append(...TREE_LIST.map((t) => {
+        const l = levelOf(me[t]), left = pointsLeft(me, t), s = button(`grove soft${t === grove ? ' on' : ''}`, '', () => { grove = t; }), bar = el('div', 'bar xp');
+        bar.append(el('i'), el('span', '', l.n < TOP_LEVEL ? `${l.have} / ${l.need}` : 'Nivel máximo'));
+        fill(bar, l.have / l.need);
+        s.append(el('b', '', `${TREES[t]} · nivel ${l.n}`), el('small', left ? 'new' : '', left === 1 ? '1 punto por usar' : left ? `${left} puntos por usar` : 'Sin puntos'), bar);
+        return s;
+      }));
+      const tree = el('div', 'tree');
+      for (const k of (Object.keys(BRANCHES) as Branch[]).filter((o) => BRANCHES[o].tree === grove)) {
+        const col = el('div'), net = el('div', 'net'), lines: string[] = [], [X, Y] = [(c: number) => 50 + c * 100, (r: number) => r * ROW + 28];
+        for (const t of inBranch(k)) {
+          const { icon, name, note, at: [r, c] } = TALENTS[t], has = me.tal.includes(t), why = has ? null : whyNot(me, t), s = button(`talent${has ? ' has' : why ? ' shut' : ' free'}`, '', () => act(['talento', t]));
+          for (const o of before(t)) {
+            const [r0, c0] = TALENTS[o].at;
+            lines.push(`<path class="${has && me.tal.includes(o) ? 'lit' : ''}" d="M${X(c0)} ${Y(r0)}V${Y(r) - 34}H${X(c)}V${Y(r)}"/>`);
+          }
+          s.style.gridArea = `${r + 1} / ${c + 1}`;
           s.append(img(icon), el('b', '', name));
-          return explain(s, name, `${note}${has ? '' : why ? `. ${why}` : '. Pulsa para aprenderlo'}`);
-        }));
+          net.append(explain(s, name, note, has ? 'Aprendido' : why ?? 'Pulsa para aprenderlo', Boolean(why)));
+        }
+        lines.sort((a, b) => Number(a.includes('lit')) - Number(b.includes('lit'))); // las encendidas, encima
+        net.insertAdjacentHTML('afterbegin', `<svg viewBox="0 0 300 ${ROW * 4}" preserveAspectRatio="none" aria-hidden="true">${lines.join('')}</svg>`);
+        const title = el('h4', '', BRANCHES[k].name);
+        title.append(el('small', '', BRANCHES[k].about));
+        col.append(title, net, el('small', 'one', 'De las tres últimas, solo una'));
         tree.append(col);
       }
-      list.append(heading(`Nivel ${l.n} · ${left === 1 ? 'Queda 1 punto' : left ? `Quedan ${left} puntos` : 'Sin puntos'}`, ...(me.tal.length ? [button('soft', 'Repartir de nuevo', () => act(['olvidar']))] : [])), bar, tree);
+      const spent = me.tal.some((t) => treeOf(t) === grove);
+      list.append(both, tree, heading(grove === 'xp' ? 'Sube peleando, saqueando ruinas y aguantando asedios' : 'Sube recolectando, fabricando, cocinando y cazando', ...(spent ? [button('soft', 'Repartir de nuevo', () => act(['olvidar', grove]))] : [])));
       body.append(list);
     } else if (b!.piece === 'cofre') {
       const mine = el('div', 'list'), chest = b!.bag!, all = (from: Bag, ok: (k: Item) => boolean, kind: 'meter' | 'sacar') => () => {
@@ -376,14 +408,14 @@ export function createUi(icon: (name: string, custom?: THREE.BufferGeometry) => 
       list.append(heading('En el cofre', button('soft', 'Sacar todo', all(chest, () => true, 'sacar'))), grid(chest, () => 'Pulsa para llevártelo', (k) => act(['sacar', key, k]), 15));
       body.append(mine, list);
     } else if (b!.piece === 'taller') {
-      const all = Object.keys(GEAR).filter((k) => !GEAR[k].rare), make1 = (k: string) => row(k, GEAR[k].name, gearNote(make(k)), GEAR[k].cost, bag, () => act(['hacer', key, k]));
+      const all = Object.keys(GEAR).filter((k) => !GEAR[k].rare), make1 = (k: string) => row(k, GEAR[k].name, gearNote(make(k)), priceFor(me, GEAR[k].cost), bag, () => act(['hacer', key, k]));
       if (broken.keys.length) list.append(row('muro', 'Reparar la base', `${broken.keys.length === 1 ? 'Una pieza dañada' : `${broken.keys.length} piezas dañadas`}. Si no alcanza para todo, empieza por lo más cercano`, broken.cost, bag, () => act(['restaurar', key])));
       if (bench === 0) list.append(...all.filter((k) => GEAR[k].slot === 'arma').map(make1));
       else if (bench === 1) for (const f of Object.keys(FAMILIES) as Family[]) list.append(heading(`Armadura ${FAMILIES[f].name}`), ...all.filter((k) => GEAR[k].family === f).map(make1));
       else if (bench === 2) list.append(...all.filter((k) => GEAR[k].slot === 'collar' || GEAR[k].slot === 'abalorio').map(make1));
       else {
         const better = (g: Gear, where: Slot | number) => {
-          const cost = upgradeCost(g), next = { ...g, n: g.n + 1 };
+          const full = upgradeCost(g), cost = full && priceFor(me, full), next = { ...g, n: g.n + 1 };
           return row(g.k, cost ? gearName(next) : gearName(g), !cost ? 'Al máximo' : GEAR[g.k].slot === 'arma' ? `Daño +${Math.round((POWER[next.n] / POWER[g.n] - 1) * 100)} % y un hueco más para gemas` : tellStats(statsOf(next)), cost, bag, () => act(['mejorar', key, where]));
         };
         list.append(heading('Lo que llevas puesto'), ...SLOTS.filter((s) => me.eq[s]).map((s) => better(me.eq[s]!, s)), heading('Herramientas'), ...craft('taller', key));
@@ -396,7 +428,6 @@ export function createUi(icon: (name: string, custom?: THREE.BufferGeometry) => 
     }
     if (!tab && b!.piece !== 'cofre' && JSON.stringify(bag) !== JSON.stringify(me.bag)) list.prepend(el('p', '', 'Cuenta también lo guardado en los cofres cercanos'));
     panel.replaceChildren(head, body);
-    if (body.querySelector('.slot, .talent')) panel.append(detail);
     const can = focusable(panel), start = can.indexOf((body.querySelector('button:not(:disabled):not(h3 button)') ?? close) as HTMLElement);
     can[first ? Math.max(0, start) : Math.max(0, Math.min(was, can.length - 1))]?.focus();
     list.scrollTop = scroll;
@@ -409,7 +440,7 @@ export function createUi(icon: (name: string, custom?: THREE.BufferGeometry) => 
       const need = me.tools[0] ? { m: 3, p: 3, what: 'un pico' } : { m: 3, p: 2, what: 'un hacha' };
       return madera >= need.m && piedra >= need.p ? `Abre la bolsa (${KEY.bolsa[d]}) y haz ${need.what}` : `Recoge ramas y piedras sueltas para hacer ${need.what}: madera ${Math.min(need.m, madera)}/${need.m}, piedra ${Math.min(need.p, piedra)}/${need.p}`;
     }
-    if (pointsLeft(me.xp, me.tal) > 0) return `Has subido de nivel: elige un talento (${KEY.talentos[d]})`;
+    for (const t of TREE_LIST) if (pointsLeft(me, t) > 0) return `Has subido de nivel en ${TREES[t].toLowerCase()}: elige un talento (${KEY.talentos[d]})`;
     if (GEM_LIST.some((g) => me.gems[g]) && ARMS.some((s) => { const g = me.eq[s]; return g && (g.g ?? []).filter(Boolean).length < g.n; })) return `Tienes una gema suelta: engárzala en un arma (${KEY.bolsa[d]}, pestaña Gemas)`;
     if (!built.has('taller')) return madera >= 10 && piedra >= 4 ? `Construye un taller: pulsa ${key}` : `Tala árboles y pica rocas: madera ${Math.min(10, madera)}/10, piedra ${Math.min(4, piedra)}/4`;
     if (!built.has('hoguera')) return `Construye una hoguera (${key}) para cocinar: comer sube tu vida`;
@@ -454,6 +485,7 @@ export function createUi(icon: (name: string, custom?: THREE.BufferGeometry) => 
     },
     /** `use`: lo que hay a mano, ya en palabras. */
     update(view: View, dt: number, use: Prompt | null, device: Device) {
+      pad = device === 'mando';
       const { me, players } = view;
       for (const [k, t] of toasts) if ((t.t -= dt) <= 0) { t.e.remove(); toasts.delete(k); }
       if (sayLeft > 0 && (sayLeft -= dt) <= 0) $('#say').hidden = true;
@@ -466,13 +498,15 @@ export function createUi(icon: (name: string, custom?: THREE.BufferGeometry) => 
         const cost = specialCost(me);
         stBar.classList.toggle('low', me.st < cost);
         stBar.style.setProperty('--coste', `${(cost / maxSt(me)) * 100}%`);
-        if (xpSign !== `${me.xp}|${me.tal.length}`) {
-          xpSign = `${me.xp}|${me.tal.length}`;
-          const l = levelOf(me.xp);
-          text($('#level b'), String(l.n));
-          $('#level').style.setProperty('--xp', `${(l.have / l.need) * 360}deg`);
-          $('#level').classList.toggle('new', pointsLeft(me.xp, me.tal) > 0);
-          $('#level').title = l.n < TOP_LEVEL ? `Nivel ${l.n}: ${l.have} de ${l.need}` : `Nivel ${l.n}, el máximo`;
+        if (xpSign !== `${me.xp}|${me.oficio}|${me.tal.length}`) {
+          xpSign = `${me.xp}|${me.oficio}|${me.tal.length}`;
+          for (const [id, t] of [['#level', 'xp'], ['#craft', 'oficio']] as const) {
+            const l = levelOf(me[t]), e = $(id);
+            text(e.firstElementChild!, String(l.n));
+            e.style.setProperty('--xp', `${(l.have / l.need) * 360}deg`);
+            e.classList.toggle('new', pointsLeft(me, t) > 0);
+            e.title = `${TREES[t]}: nivel ${l.n}${l.n < TOP_LEVEL ? `, ${l.have} de ${l.need}` : ', el máximo'}`;
+          }
         }
         $('#hud').classList.toggle('hurt', me.act !== 'down' && me.hp < top * 0.3);
         weapons.forEach((e, i) => {

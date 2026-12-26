@@ -1,11 +1,11 @@
-import { TOP_LEVEL, cleanTalents, levelOf } from '../src/talentos.ts';
+import { TALENT_LIST, TOP_LEVEL, before, cleanTalents, levelOf, whyNot, type Talent } from '../src/talentos.ts';
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import {
-  AID, ATTACK, DODGE, GATHER, GUARD, KINDS, MAX_HP, WEAPONS, maxSt, statsFor, RESPAWN, SPECIAL, STEP, act, addPlayer, angleTo, gatherTime, hurtEnemy, hurtPlayer, canSleep, damaged, maxHp, newWorld, promote, reachable, ruined, waveOf, spawnEnemy, step,
+  AID, ATTACK, DODGE, GATHER, GUARD, KINDS, MAX_HP, WEAPONS, maxSt, statsFor, RESPAWN, SPECIAL, STEP, act, addPlayer, angleTo, gatherTime, hurtEnemy, hurtPlayer, canSleep, damaged, maxHp, newWorld, priceFor, promote, reachable, ruined, waveOf, spawnEnemy, step,
   type Cmd, type World,
 } from '../src/sim.ts';
-import { GEAR, SLOTS, bare as naked, make, wield } from '../src/equipo.ts';
+import { GEAR, SLOTS, bare as naked, make, times, wield } from '../src/equipo.ts';
 import { GEM_LIST, PIECES, PIECE_LIST } from '../src/items.ts';
 import { Land, NODES, dist, keyAt, spot } from '../src/land.ts';
 import { DAWN, DAY, DUSK, NIGHT, dark, raidOn } from '../src/noche.ts';
@@ -591,14 +591,14 @@ test('desde el taller se repara toda la base, o hasta donde alcance', () => {
   w.land.apply(['b', 'm|1|0', 'taller', 0]);
   for (const k of ['m|3|0', 'm|5|0', 'm|7|0']) { w.land.apply(['b', k, 'cofre', 0]); w.land.apply(['h', k, 80]); } // a la mitad: 4 de madera
   Object.assign(p, { x: c.x, z: c.z + 1.5, bag: {} });
-  assert.deepEqual(ruined(w.land, 'm|1|0'), { keys: ['m|3|0', 'm|5|0', 'm|7|0'], cost: { madera: 12 } });
+  assert.deepEqual(ruined(w.land, 'm|1|0', w.players[0]), { keys: ['m|3|0', 'm|5|0', 'm|7|0'], cost: { madera: 12 } });
   assert.equal(act(w, p, ['restaurar', 'm|1|0']), 'Faltan materiales');
   p.bag = { madera: 9 };
   assert.equal(act(w, p, ['restaurar', 'm|1|0'], true), null);
   assert.equal(p.bag.madera, 9, 'comprobar no gasta');
   assert.equal(act(w, p, ['restaurar', 'm|1|0']), null);
   assert.equal(p.bag.madera, 1);
-  assert.deepEqual(ruined(w.land, 'm|1|0').keys, ['m|7|0']);
+  assert.deepEqual(ruined(w.land, 'm|1|0', w.players[0]).keys, ['m|7|0']);
 });
 
 test('en la mesa la comida dura más, y luego no se acorta', () => {
@@ -684,24 +684,29 @@ test('el Minotauro: se estampa contra lo que choca, se enfurece a media vida y s
 });
 
 test('niveles y talentos: orden, puntos, efectos y reparto de nuevo', () => {
-  const w = arena(), p = w.players[0];
+  const w = arena(), p = w.players[0], learn = (t: Talent) => act(w, p, ['talento', t]);
   assert.equal(levelOf(0).n, 1);
   assert.equal(levelOf(60).n, 2);
   assert.equal(levelOf(1e9).n, TOP_LEVEL);
-  assert.ok(act(w, p, ['talento', 'piel']), 'sin puntos no');
+  assert.ok(learn('piel'), 'sin puntos no');
   p.xp = 55;
   p.hp = 20;
   const e = spawnEnemy(w, 'lobo', { x: 0, z: 1.5 });
   e.hp = 1;
   run(w, 0.5, { b: ATTACK });
   assert.equal(levelOf(p.xp).n, 2, 'matar da experiencia');
+  assert.equal(p.oficio, 0, 'pero no de supervivencia');
   assert.equal(p.hp, MAX_HP, 'subir de nivel cura');
-  assert.ok(act(w, p, ['talento', 'reflejos']), 'primero el anterior de su rama');
-  assert.equal(act(w, p, ['talento', 'piel']), null);
+  assert.ok(learn('reflejos'), 'primero la raíz de su rama');
+  assert.ok(learn('manos'), 'los puntos de un árbol no valen en el otro');
+  assert.equal(learn('piel'), null);
   assert.equal(maxHp(p), MAX_HP + 20);
-  assert.ok(act(w, p, ['talento', 'brazo']), 'sin más puntos');
+  assert.ok(learn('brazo'), 'sin más puntos');
   p.xp = 1e6;
-  for (const t of ['reflejos', 'egida', 'aliento'] as const) assert.equal(act(w, p, ['talento', t]), null, t);
+  assert.ok(learn('aliento'), 'la especialización pide uno de los dos caminos');
+  for (const t of ['reflejos', 'contra', 'aliento'] as const) assert.equal(learn(t), null, t);
+  assert.ok(learn('baluarte'), 'solo una especialización por rama');
+  assert.equal(learn('guardia'), null, 'los dos caminos se combinan');
   p.inv = 0;
   assert.ok(hurtPlayer(w, p, 999, 0));
   assert.equal(p.hp, 1, 'último aliento');
@@ -709,9 +714,43 @@ test('niveles y talentos: orden, puntos, efectos y reparto de nuevo', () => {
   hurtPlayer(w, p, 999, 0);
   assert.equal(p.act, 'down', 'solo una vez');
   p.act = 'idle';
-  assert.equal(act(w, p, ['olvidar']), null);
-  assert.deepEqual(p.tal, []);
-  assert.deepEqual(cleanTalents(60, ['egida', 'brazo', 'piel', 'x']), ['brazo'], 'lo guardado se comprueba');
+  p.oficio = 60;
+  assert.equal(learn('manos'), null);
+  assert.equal(act(w, p, ['olvidar', 'xp']), null);
+  assert.deepEqual(p.tal, ['manos'], 'cada árbol se reparte aparte');
+  assert.deepEqual(cleanTalents({ xp: 60, oficio: 0 }, ['egida', 'brazo', 'piel', 'manos', 'x']), ['brazo'], 'lo guardado se comprueba');
+});
+
+test('los talentos no dan para todo y cada uno se puede alcanzar', () => {
+  for (const goal of TALENT_LIST) {
+    const p = { xp: 1e9, oficio: 1e9, tal: [] as Talent[] }, need = (t: Talent) => { if (before(t).length && !before(t).some((o) => p.tal.includes(o))) need(before(t)[0]); assert.equal(whyNot(p, t), null, t); p.tal.push(t); };
+    need(goal);
+  }
+  assert.ok(TALENT_LIST.length / 2 > 2 * (TOP_LEVEL - 1));
+});
+
+test('la supervivencia sube recolectando y sus talentos cuentan', () => {
+  const w = arena(), p = w.players[0];
+  w.land.nodes = [{ k: 'cipres', x: 0, z: 1.2 }, { k: 'cipres', x: 3, z: 2 }, { k: 'cipres', x: 30, z: 2 }] as any;
+  w.land.gone.clear();
+  w.land.nodesNear = (x, z, r) => w.land.nodes.flatMap((n, i) => (dist(n, { x, z }) < r + 1 && !w.land.gone.has(i) ? [i] : []));
+  p.tools = [1, 1];
+  p.tal = ['manos', 'lenador', 'raices', 'siega'];
+  run(w, 4, { b: GATHER });
+  assert.deepEqual([...w.land.gone.keys()].sort(), [0, 1], 'cae otro igual que esté cerca, y no el lejano');
+  assert.equal(p.oficio, 12);
+  assert.equal(p.xp, 0);
+  p.tal = ['herrero'];
+  assert.deepEqual(priceFor(p, { hierro: 10, cuero: 1 }), { hierro: 8, cuero: 1 });
+  for (const n of [1, 2, 3, 4, 5, 6, 7, 8, 9, 13, 21]) assert.ok(times({ hierro: n }, 0.75).hierro! <= times({ hierro: n }, 0.8).hierro!, 'hacer y deshacer nunca da ganancia');
+});
+
+test('esquivar carga el contragolpe', () => {
+  const w = arena(), p = w.players[0], e = spawnEnemy(w, 'minotauro', { x: 0, z: 2.4 });
+  p.tal = ['piel', 'reflejos', 'contra'];
+  Object.assign(e, { a: Math.PI, act: 'wind', mad: true, t: KINDS.minotauro.wind - 0.05 });
+  run(w, 0.2, { x: 1, b: DODGE });
+  assert.ok(p.counter > w.time);
 });
 
 test('equipar, guardar, mejorar y deshacer piezas', () => {

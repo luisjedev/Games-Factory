@@ -33,7 +33,7 @@ const PARTS: Record<string, [names: Record<Family, string>, weight: number]> = {
   botas: [{ lino: 'Sandalias', cuero: 'Botas', hierro: 'Grebas' }, 0.9],
 };
 
-const times = (b: Bag, k: number): Bag => Object.fromEntries(Object.entries(b).map(([i, n]) => [i, Math.max(1, Math.round(n * k))]));
+export const times = (b: Bag, k: number): Bag => Object.fromEntries(Object.entries(b).map(([i, n]) => [i, Math.max(1, Math.round(n * k))]));
 export const GEAR: Record<string, Info> = {
   espada: { slot: 'arma', w: 0, name: 'Espada y escudo', note: 'El secundario te cubre: mantenlo, y levántalo justo a tiempo para aturdir', cost: { hierro: 2, madera: 6, cuero: 1 } },
   dobles: { slot: 'arma', w: 3, name: 'Doble espada', note: 'La más rápida. El secundario es un torbellino', cost: { hierro: 5, cuero: 3 } },
@@ -82,8 +82,8 @@ export function upgradeCost(g: Gear): Bag | null {
   more.hierro = (more.hierro ?? 0) + (slot === 'arma' ? 2 : 1) * g.n;
   return more;
 }
-/** Lo que se recupera al deshacer una pieza: la mitad. */
-export const scrap = (g: Gear) => times(GEAR[g.k].cost, 0.5);
+/** Lo que se recupera al deshacer una pieza: la mitad, si no se dice otra parte. */
+export const scrap = (g: Gear, part = 0.5) => times(GEAR[g.k].cost, part);
 export const bare = (): Outfit => ({ casco: null, collar: null, hombreras: null, pecho: null, guantes: null, pantalones: null, botas: null, abalorio: null, arma1: { k: 'espada', n: 1, g: [] }, arma2: null });
 export const make = (k: string, n = 1): Gear => (GEAR[k].slot === 'arma' ? { k, n, g: [] } : { k, n });
 
@@ -106,8 +106,8 @@ export function unequip(p: Wearer, slot: Slot) {
   p.pack = [...p.pack, old];
   wield(p, p.hand);
 }
-export function dismantle(p: Wearer, i: number) {
-  for (const [k, n] of Object.entries(scrap(p.pack[i]))) give(p.bag, k as Item, n);
+export function dismantle(p: Wearer, i: number, part?: number) {
+  for (const [k, n] of Object.entries(scrap(p.pack[i], part))) give(p.bag, k as Item, n);
   p.pack = p.pack.filter((_, n) => n !== i);
 }
 /** Dónde iría una pieza: su ranura, o para un arma la primera libre y, si no, la que está en la mano. */

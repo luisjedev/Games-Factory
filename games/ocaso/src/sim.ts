@@ -1,7 +1,7 @@
 // Reglas del juego, sin three.js ni DOM. El anfitrión ejecuta `step`; los invitados solo `stepPlayer`, para predecirse.
-import { TALENT_LIST, levelOf, whyNot, type Talent } from './talentos.ts';
+import { TALENT_LIST, TREE_LIST, levelOf, treeOf, whyNot, type Talent, type Tree } from './talentos.ts';
 import { DAWN, DAY, DUSK, NIGHT, dayOf, hour, raidOn } from './noche.ts';
-import { ARMS, GEAR, MAX_GEAR, PACK, SLOTS, bare, dismantle, equip, fitsSlot, homeOf, isGear, make, total, unequip, upgradeCost, wield, type Gear, type Outfit, type Slot, type Stats } from './equipo.ts';
+import { ARMS, GEAR, MAX_GEAR, PACK, SLOTS, bare, dismantle, equip, fitsSlot, homeOf, isGear, make, times, total, unequip, upgradeCost, wield, type Gear, type Outfit, type Slot, type Stats } from './equipo.ts';
 import { FOOD, MAX_FOOD, POWER, TOOL_SPEED, GEM_LIST, finish, give, has, isGem, isItem, isPiece, move, pay, pieceInfo, recipes, type Bag, type Gem, type GemBag, type Item, type Piece } from './items.ts';
 import { CELL, Land, NODES, REACH, dist, fits, rand, seenAt, spot, type Build, type Change, type LandState, type NodeKind, type Vec } from './land.ts';
 
@@ -105,12 +105,13 @@ export type Player = Vec & {
   eq: Outfit; pack: Gear[]; hand: number;
   /** Gemas sueltas. `zap` y `wave`: momento y paso del último rayo y de la última onda. */
   gems: GemBag; zap: number; wave: number;
-  /** Experiencia, talentos y momento en que vuelve «Último aliento». La lista tampoco se modifica en su sitio. */
-  xp: number; tal: Talent[]; breath: number;
+  /** Experiencia de combate y de supervivencia, talentos y momento en que vuelve «Último aliento». La lista tampoco se modifica en su sitio.
+   * `counter`: hasta cuándo vale el contragolpe. */
+  xp: number; oficio: number; tal: Talent[]; breath: number; counter: number;
   /** Caído: segundos que llevan ayudándolo a levantarse. */
   aid: number;
 };
-const KEEP = ['x', 'z', 'hp', 'w', 'kills', 'bag', 'eq', 'pack', 'hand', 'food', 'bed', 'tools', 'gems', 'xp', 'tal'] as const;
+const KEEP = ['x', 'z', 'hp', 'w', 'kills', 'bag', 'eq', 'pack', 'hand', 'food', 'bed', 'tools', 'gems', 'xp', 'oficio', 'tal'] as const;
 /** Lo que se guarda de un jugador entre partidas. */
 export type SavedPlayer = Pick<Player, (typeof KEEP)[number]>;
 export type Kind = 'lobo' | 'satiro' | 'legionario' | 'arpia' | 'minotauro' | 'ciervo' | 'jabali';
@@ -198,14 +199,21 @@ export function statsFor(p: Pick<Player, 'eq' | 'tal'>): Stats {
     const s = total(p.eq);
     if (p.tal.includes('brazo')) s.dmg += 0.1;
     if (p.tal.includes('piel')) s.hp += 20;
+    if (p.tal.includes('resuello')) s.regen += 0.2;
+    if (p.tal.includes('baluarte')) s.armor += 0.12;
+    if (p.tal.includes('trotamundos')) s.speed += 0.08;
     sums.set(p.eq, (o = { tal: p.tal, s }));
   }
   return o.s;
 }
 export const specialCost = (p: Pick<Player, 'w' | 'tal'>) => WEAPONS[p.w].cost * (p.tal.includes('fuelle') ? 0.8 : 1);
 const rollCost = (p: Player) => ROLL.cost * (p.tal.includes('reflejos') ? 0.67 : 1);
-export const maxHp = (p: Body) => p.food.reduce((n, f) => n + FOOD[f.k]!.hp, MAX_HP + Math.round(statsFor(p).hp));
-export const maxSt = (p: Body) => p.food.reduce((n, f) => n + FOOD[f.k]!.st, MAX_ST + Math.round(statsFor(p).st));
+const meal = (p: Body, k: 'hp' | 'st') => Math.round(p.food.reduce((n, f) => n + FOOD[f.k]![k], 0) * (p.tal.includes('banquete') ? 1.3 : 1));
+export const maxHp = (p: Body) => MAX_HP + Math.round(statsFor(p).hp) + meal(p, 'hp');
+export const maxSt = (p: Body) => MAX_ST + Math.round(statsFor(p).st) + meal(p, 'st');
+export const maxFood = (p: Pick<Player, 'tal'>) => MAX_FOOD + (p.tal.includes('despensa') ? 1 : 0);
+/** Lo que le cuesta el equipo del taller. */
+export const priceFor = (p: Pick<Player, 'tal'>, cost: Bag) => (p.tal.includes('herrero') ? times(cost, 0.8) : cost);
 /** Lo que suman las comidas a una cualidad. */
 const fed = (p: Pick<Player, 'food'>, k: 'dmg' | 'regen') => p.food.reduce((n, f) => n + (FOOD[f.k]![k] ?? 0), 0);
 export const weaponOf = (p: Pick<Player, 'eq' | 'hand'>) => p.eq[ARMS[p.hand]]!;
@@ -215,7 +223,7 @@ export function addPlayer(w: World, id: number, name: string, saved?: SavedPlaye
   const p: Player = {
     id, name, x: Math.sin(a) * 1.5, z: Math.cos(a) * 1.5, a: Math.PI / 4, hp: MAX_HP, st: MAX_ST, w: 0, act: 'idle', t: 0,
     combo: 0, gap: 0, inv: 2, q: 0, qt: 0, dx: 0, dz: 0, mx: 0, mz: 0, vx: 0, vz: 0, go: 0, kills: 0,
-    bag: {}, eq: bare(), pack: [], hand: 0, food: [], bed: '', calm: 0, tools: [0, 0], node: -1, wait: 0, gems: {}, zap: 0, wave: 0, xp: 0, tal: [], breath: 0, aid: 0, ...structuredClone(saved),
+    bag: {}, eq: bare(), pack: [], hand: 0, food: [], bed: '', calm: 0, tools: [0, 0], node: -1, wait: 0, gems: {}, zap: 0, wave: 0, xp: 0, oficio: 0, tal: [], breath: 0, counter: 0, aid: 0, ...structuredClone(saved),
   };
   wield(p, p.hand);
   if (p.hp <= 0) revive(w, p); // se fue estando caído
@@ -373,7 +381,7 @@ export function hurtPlayer(w: World, p: Player, dmg: number, a: number, by?: Ene
   if (p.act === 'down' || p.inv > 0 || (p.act === 'roll' && p.t < ROLL.safe)) return false;
   if (by && p.tal.includes('egida')) hurtEnemy(w, by, { dmg: 12, push: 1 }, a + Math.PI, p);
   if (p.act === 'cub' && Math.abs(angleDiff(a + Math.PI, p.a)) < 1.25) {
-    const toll = dmg * (p.tal.includes('fuelle') ? 0.72 : 0.9);
+    const toll = dmg * (p.tal.includes('guardia') ? 0.58 : 0.9);
     if (p.t < PARRY) {
       p.st = Math.min(maxSt(p), p.st + 15);
       p.inv = 0.25;
@@ -396,6 +404,7 @@ export function hurtPlayer(w: World, p: Player, dmg: number, a: number, by?: Ene
     dmg *= 0.6;
     emit(w, 'open', p, 0, String(p.id), p.id);
   }
+  if (p.tal.includes('tenaz') && p.hp < maxHp(p) / 3) dmg *= 0.65;
   dmg = Math.max(1, Math.round(dmg * (1 - Math.min(0.7, statsFor(p).armor))));
   p.hp = Math.max(0, p.hp - dmg);
   p.inv = 0.45;
@@ -436,20 +445,30 @@ export function drop(w: World, at: Vec, k: Drop['k'], n: number): Drop {
 }
 
 /** Agota un recurso: no vuelve hasta dentro de un rato. */
-function exhaust(w: World, i: number) {
+function exhaust(w: World, i: number, soon = 1) {
   change(w, ['t', i]);
-  w.land.gone.set(i, w.time + NODES[w.land.nodes[i].k].back);
+  w.land.gone.set(i, w.time + NODES[w.land.nodes[i].k].back * soon);
 }
 /** Un golpe a lo que se está recolectando; el último lo rompe y suelta lo que da. */
 function gather(w: World, i: number, done: boolean, p: Player) {
   const node = w.land.nodes[i], info = NODES[node.k];
   if (w.land.gone.has(i)) return; // otro ha llegado antes
   if (!done) { emit(w, 'chip', node, i, node.k, p.id); return; }
-  exhaust(w, i);
+  harvest(w, i, p);
+  if (!p.tal.includes('siega') || info.tool === undefined) return;
+  const next = w.land.nodesNear(node.x, node.z, 5).filter((j) => w.land.nodes[j].k === node.k && !w.land.gone.has(j)).sort((a, b) => dist(w.land.nodes[a], node) - dist(w.land.nodes[b], node))[0];
+  if (next !== undefined) harvest(w, next, p);
+}
+/** Saca un recurso, con lo que añaden la herramienta y los talentos. */
+function harvest(w: World, i: number, p: Player) {
+  const node = w.land.nodes[i], info = NODES[node.k], mined = info.tool === 1, big = info.tool !== undefined, has = (t: Talent) => p.tal.includes(t);
+  exhaust(w, i, has('raices') ? 0.5 : 1);
   emit(w, 'fell', { x: angleTo(p, node), z: 0 }, i, node.k, p.id); // en `x` va hacia dónde cae
-  const extra = (info.tool === undefined ? 0 : p.tools[info.tool] - 1) + (p.tal.includes('ojo') ? 1 : 0); // una herramienta mejor saca más
-  gain(w, [p], info.tool === undefined ? 1 : 3);
-  for (const [k, n] of info.gives) for (let left = n + extra; left > 0; left -= 2) drop(w, node, k, Math.min(2, left));
+  const extra = (big ? p.tools[info.tool!] - 1 : 0) + (has(mined ? 'cantero' : 'lenador') ? 1 : 0), twice = has('abundancia') && rand(w) < 0.25 ? 2 : 1;
+  gain(w, [p], big ? 6 : 2, 'oficio');
+  for (const [k, n] of info.gives) for (let left = (n + extra) * twice; left > 0; left -= 2) drop(w, node, k, Math.min(2, left));
+  if (has('veta') && node.k === 'roca' && rand(w) < 0.25) drop(w, node, 'hierro', 2);
+  if (has('zahori') && big && rand(w) < 0.05) drop(w, node, pickGem(w), 1);
 }
 
 /** Avisa a los suyos: quien ataca a uno se las ve con el grupo. */
@@ -488,26 +507,27 @@ export function hurtEnemy(w: World, e: Enemy, hit: { dmg: number; push: number; 
   }
   return dmg;
 }
-/** Reparte experiencia. Subir de nivel cura del todo. */
-function gain(w: World, who: Player[], xp: number) {
+/** Reparte experiencia. Subir de nivel en combate cura del todo. */
+function gain(w: World, who: Player[], xp: number, tree: Tree = 'xp') {
   for (const p of who) {
-    const before = levelOf(p.xp).n;
-    p.xp += xp;
-    const { n } = levelOf(p.xp);
+    const before = levelOf(p[tree]).n;
+    p[tree] += xp;
+    const { n } = levelOf(p[tree]);
     if (n === before) continue;
-    if (p.act !== 'down') { p.hp = maxHp(p); p.st = maxSt(p); }
-    emit(w, 'level', p, n, String(p.id), p.id);
+    if (tree === 'xp' && p.act !== 'down') { p.hp = maxHp(p); p.st = maxSt(p); }
+    emit(w, 'level', p, n, tree, p.id);
   }
 }
-const XP: Record<Kind, number> = { ciervo: 4, jabali: 16, lobo: 8, satiro: 11, legionario: 20, arpia: 12, minotauro: 220 };
+const XP: Record<Kind, number> = { ciervo: 12, jabali: 16, lobo: 8, satiro: 11, legionario: 20, arpia: 12, minotauro: 220 };
 function slain(w: World, e: Enemy, a: number, p?: Player) {
   emit(w, 'die', e, a, e.k, p?.id);
-  gain(w, w.players.filter((o) => dist(o, e) < 30), XP[e.k] * (e.elite ? ELITE.xp : 1)); // todo el grupo que esté cerca
+  gain(w, w.players.filter((o) => dist(o, e) < 30), XP[e.k] * (e.elite ? ELITE.xp : 1), e.k === 'ciervo' ? 'oficio' : 'xp'); // todo el grupo que esté cerca
   if (p) {
     p.kills++;
     if (p.act !== 'down' && p.tal.includes('sed')) { p.hp = Math.min(maxHp(p), p.hp + 8); p.st = Math.min(maxSt(p), p.st + 15); }
   }
-  for (const [k, n] of LOOT[e.k]) for (let left = n; left > 0; left -= 3) drop(w, e, k, Math.min(3, left));
+  const game = p?.tal.includes('cazador') && (e.k === 'lobo' || e.k === 'ciervo' || e.k === 'jabali') ? 1 : 0;
+  for (const [k, n] of LOOT[e.k]) for (let left = n + game; left > 0; left -= 3) drop(w, e, k, Math.min(3, left));
   if (e.k === 'minotauro') { // para cada uno: su cuerno, una pieza de hierro del mejor nivel y dos gemas
     for (const _ of w.players) {
       Object.assign(drop(w, e, 'pieza', 1), { gear: make('cuerno'), name: 'cuerno' });
@@ -541,32 +561,44 @@ function ignite(e: Enemy, total: number, p: Player) {
 /** Golpe de un arma, con lo que añaden sus gemas y los talentos. */
 function blow(w: World, p: Player, e: Enemy, hit: { dmg: number; push: number; heavy?: boolean }, a: number, set: (Gem | null)[]) {
   const graze = (o: Enemy, k: number, push = 0.5) => hurtEnemy(w, o, { dmg: Math.max(1, Math.round(hit.dmg * k)), push }, o === e ? a : angleTo(e, o), p);
-  const crit = p.tal.includes('certero') && rand(w) < 1 / 7, last = p.tal.includes('remate') && e.hp < e.top / 3;
-  if (crit || last) hit = { ...hit, dmg: Math.round(hit.dmg * (crit ? 2 : 1) * (last ? 1.4 : 1)) };
-  if (crit) emit(w, 'crit', e, 0, '', p.id);
+  const has = (t: Talent) => p.tal.includes(t), back = p.counter > w.time, crit = has('certero') && rand(w) < 1 / 7;
+  p.counter = 0;
+  const more = (crit ? 2 : 1) * (back ? 1.6 : 1) * (has('remate') && e.hp < e.top / 3 ? 1.4 : 1) * (has('oportunista') && (e.burn > 0 || e.cold > 0) ? 1.15 : 1);
+  if (more > 1) hit = { ...hit, dmg: Math.round(hit.dmg * more) };
+  if (crit || back) emit(w, 'crit', e, 0, '', p.id);
   let dealt = hurtEnemy(w, e, hit, a, p);
   if (p.tal.includes('ascuas') && hit.heavy && e.hp > 0) ignite(e, dealt * 0.3, p);
   if (!set.length) return;
-  if (set.includes('doble') && e.hp > 0 && rand(w) < 0.25) dealt += graze(e, 0.7);
-  if (set.includes('fuego') && e.hp > 0) ignite(e, dealt * 0.4, p);
-  if (set.includes('hielo')) e.cold = 2;
+  const gem = has('afinidad') ? 1.35 : 1;
+  if (set.includes('doble') && e.hp > 0 && rand(w) < 0.25 * gem) dealt += graze(e, 0.7);
+  if (set.includes('fuego') && e.hp > 0) ignite(e, dealt * 0.4 * gem, p);
+  if (set.includes('hielo')) e.cold = 2 * gem;
   const others = (r: number) => w.enemies.filter((o) => o !== e && o.hp > 0 && dist(o, e) < r && !w.land.walled(e, o));
   if (set.includes('rayo') && w.time >= p.zap) {
     const near = others(5.5).sort((x, y) => dist(x, e) - dist(y, e)).slice(0, 3);
     if (near.length) p.zap = w.time + 1;
-    for (const o of near) { emit(w, 'zap', e, 0, `${o.x.toFixed(1)}|${o.z.toFixed(1)}`, p.id); dealt += graze(o, 0.5); }
+    for (const o of near) { emit(w, 'zap', e, 0, `${o.x.toFixed(1)}|${o.z.toFixed(1)}`, p.id); dealt += graze(o, 0.5 * gem); }
   }
   if (set.includes('onda') && hit.heavy && w.tick - p.wave > 12) {
     p.wave = w.tick;
     emit(w, 'wave2', e, 0, '', p.id);
-    for (const o of others(3.6)) dealt += graze(o, 0.45, 5);
+    for (const o of others(3.6)) dealt += graze(o, 0.45 * gem, 5);
   }
-  if (set.includes('sangre')) p.hp = Math.min(maxHp(p), p.hp + dealt * 0.07);
+  if (set.includes('sangre')) p.hp = Math.min(maxHp(p), p.hp + dealt * 0.07 * gem);
 }
 
 /** A la mesa, la comida aprovecha más. */
 const seated = (land: Land, p: Vec) => [...land.builds].some(([k, b]) => b.piece === 'mesa' && dist(spot(k), p) < 4);
 const bannered = (land: Land, p: Vec) => [...land.builds].some(([k, b]) => b.piece === 'estandarte' && dist(spot(k), p) < 9);
+
+/** Lo que mejora la base lo pone cualquiera del grupo. */
+const crew = (w: World, t: Talent) => w.players.some((p) => p.tal.includes(t));
+/** Daño que añaden los talentos según el arma, la vida, la energía y el golpe. */
+function might(p: Player, m: Move) {
+  const has = (t: Talent) => p.tal.includes(t), kind = p.w === 0 || p.w === 3 ? 'duelista' : p.w === 1 || p.w === 4 ? 'coloso' : 'tirador';
+  return (has(kind) ? 0.2 : 0) + (has('mazazo') && m.heavy ? 0.2 : 0) + (has('furia') && p.hp < maxHp(p) * 0.4 ? 0.3 : 0)
+    + (has('torrente') && p.act === 'esp' ? 0.3 : 0) + (has('plenitud') && p.st > maxSt(p) * 0.8 ? 0.15 : 0);
+}
 
 /** Escorpión: a quién apunta, si ve a alguien. También lo usa el dibujo para girarlo. */
 export const BOLT = { range: 15, dmg: 24, every: 1.7, own: 99 };
@@ -584,13 +616,13 @@ function defend(w: World) {
     w.loaded.set(key, w.time + BOLT.every);
     // Apunta a donde estará cuando llegue el dardo.
     const v = 26, t = dist(e, c) / v, a = Math.atan2(e.x + e.vx * t - c.x, e.z + e.vz * t - c.z);
-    w.shots.push({ id: w.nextId++, x: c.x + Math.sin(a), z: c.z + Math.cos(a), a, v, own: BOLT.own, dmg: BOLT.dmg, push: 2.5, heavy: true, life: 0.75 });
+    w.shots.push({ id: w.nextId++, x: c.x + Math.sin(a), z: c.z + Math.cos(a), a, v, own: BOLT.own, dmg: BOLT.dmg * (crew(w, 'ingeniero') ? 1.5 : 1), push: 2.5, heavy: true, life: 0.75 });
     emit(w, 'bolt', c, a, key);
   }
 }
 
 function strike(w: World, p: Player, move: Move) {
-  const arm = weaponOf(p), m = { ...move, dmg: Math.round(move.dmg * POWER[arm.n] * (1 + statsFor(p).dmg + fed(p, 'dmg')) * (bannered(w.land, p) ? 1.1 : 1)) };
+  const arm = weaponOf(p), m = { ...move, dmg: Math.round(move.dmg * POWER[arm.n] * (1 + statsFor(p).dmg + fed(p, 'dmg') + might(p, move)) * (bannered(w.land, p) ? (crew(w, 'abanderado') ? 1.2 : 1.1) : 1)) };
   if (m.quake) emit(w, 'quake', p, m.range, '', p.id);
   if (m.arrows) {
     for (let i = 0; i < m.arrows; i++) {
@@ -644,7 +676,7 @@ function stepEnemy(w: World, e: Enemy) {
     else if (e.mad && far > 19) { e.mad = false; e.t = 0; e.home = { x: e.x, z: e.z }; }
     target = null;
   } else if (e.act === 'move' && !e.raid) {
-    if (!e.mad && far < NOTICE) anger(w, e);
+    if (!e.mad && far < NOTICE * (target?.tal.includes('sigilo') ? 0.6 : 1)) anger(w, e);
     else if (e.mad && (far > LOSE || (e.site >= 0 && dist(e, e.home) > LOSE))) { e.mad = false; e.t = 0; }
     if (!e.mad) target = null;
   }
@@ -685,7 +717,7 @@ function stepEnemy(w: World, e: Enemy) {
       let hit = false; // un mismo golpe alcanza a varios
       for (const p of w.players) {
         if (dist(p, e) > M.range + PLAYER_R || Math.abs(angleDiff(angleTo(e, p), e.a)) > M.arc / 2 + 0.2 || apart(p) || e.miss?.includes(p.id)) continue;
-        if (p.act === 'roll' && p.t < ROLL.safe) (e.miss ??= []).push(p.id);
+        if (p.act === 'roll' && p.t < ROLL.safe) { (e.miss ??= []).push(p.id); if (p.tal.includes('contra')) p.counter = w.time + 3; }
         else if (hurtPlayer(w, p, Math.round(M.dmg * (e.elite ? ELITE.dmg : 1)), angleTo(e, p), e)) hit = true;
       }
       if (hit) e.hit = true;
@@ -797,8 +829,9 @@ function preyOf(w: World, e: Enemy) {
 function batter(w: World, key: string, dmg: number, by?: Enemy) {
   const b = w.land.builds.get(key), full = b && pieceInfo(b.piece).hp;
   if (!b || !full) return;
+  if (crew(w, 'murallas')) dmg = Math.ceil(dmg * 0.75);
   const left = (b.hp ?? full) - dmg, c = spot(key);
-  if (by && b.piece === 'estacas') hurtEnemy(w, by, { dmg: 7, push: 2 }, angleTo(c, by));
+  if (by && b.piece === 'estacas') hurtEnemy(w, by, { dmg: crew(w, 'puas') ? 21 : 7, push: 2 }, angleTo(c, by));
   if (left > 0) { change(w, ['h', key, left]); emit(w, 'crack', c, left / full, b.piece); return; }
   if (b.bag && Object.keys(b.bag).length) Object.assign(drop(w, c, 'saco', 1), { bag: b.bag, name: 'el cofre' });
   change(w, ['x', key]);
@@ -965,18 +998,18 @@ export type Act =
   | ['poner', Piece, string, number] | ['quitar', string] | ['hacer', string, string] | ['comer', Item]
   | ['meter' | 'sacar', string, Item] | ['usar', string] | ['reparar', string] | ['restaurar', string] // restaurar: toda la base, desde un taller
   | ['gema', number, number, Gem | ''] // mano, hueco y gema; vacía, la quita
-  | ['talento', Talent] | ['olvidar'] // olvidar devuelve todos los puntos
+  | ['talento', Talent] | ['olvidar', Tree] // olvidar devuelve todos los puntos de ese árbol
   | ['equipar', number, Slot] | ['guardar', Slot] | ['deshacer', number] | ['mejorar', string, Slot | number]; // número: lugar entre lo suelto
 
 /** Pieza dañada a mano, y lo que cuesta dejarla como nueva: parte de su material principal. */
-export function damaged(land: Land, p: Vec): { key: string; cost: Bag } | null {
+export function damaged(land: Land, p: Vec & Pick<Player, 'tal'>): { key: string; cost: Bag } | null {
   let best = 2.4, key = '';
   for (const [k, b] of land.builds) if (b.hp !== undefined && dist(spot(k), p) < best) { best = dist(spot(k), p); key = k; }
-  return key ? { key, cost: repairCost(land.builds.get(key)!) } : null;
+  return key ? { key, cost: repairCost(land.builds.get(key)!, p) } : null;
 }
-function repairCost(b: Build): Bag {
+function repairCost(b: Build, p: Pick<Player, 'tal'>): Bag {
   const info = pieceInfo(b.piece), [k, n] = Object.entries(info.cost)[0];
-  return { [k]: Math.ceil(n * (1 - (b.hp ?? info.hp!) / info.hp!)) };
+  return { [k]: Math.ceil(n * (p.tal.includes('remiendo') ? 0.5 : 1) * (1 - (b.hp ?? info.hp!) / info.hp!)) };
 }
 
 /** Lo que tiene a mano para usar: su clave de construcción, o `arca|n` en una ruina sin saquear. */
@@ -992,10 +1025,10 @@ export function reachable(land: Land, p: Vec, time = Infinity): string | null {
 const isNear = (key: string, p: Vec) => { const c = spot(key); return Math.hypot(c.x - p.x, c.z - p.z) < 3.4; };
 
 /** Todo lo dañado alrededor de un taller, de cerca a lejos, y lo que cuesta en total. */
-export function ruined(land: Land, key: string): { keys: string[]; cost: Bag } {
+export function ruined(land: Land, key: string, p: Pick<Player, 'tal'>): { keys: string[]; cost: Bag } {
   const c = spot(key), cost: Bag = {};
   const keys = [...land.builds].filter(([k, b]) => b.hp !== undefined && dist(spot(k), c) < 40).map(([k]) => k).sort((a, b) => dist(spot(a), c) - dist(spot(b), c));
-  for (const k of keys) for (const [i, n] of Object.entries(repairCost(land.builds.get(k)!))) give(cost, i as Item, n);
+  for (const k of keys) for (const [i, n] of Object.entries(repairCost(land.builds.get(k)!, p))) give(cost, i as Item, n);
   return { keys, cost };
 }
 
@@ -1068,32 +1101,36 @@ export function act(w: Pick<World, 'land'> & Partial<World>, p: Player, a: Act, 
     const at = x === 'mano' ? x : typeof x === 'string' ? land.builds.get(x)?.piece : undefined;
     if ((at !== 'taller' && at !== 'hoguera' && at !== 'mano') || (at !== 'mano' && !isNear(x as string, p))) return 'Acércate más';
     if (at === 'taller' && isGear(y) && !GEAR[y].rare) {
-      if (!has(stock(land, p.bag, x as string), GEAR[y].cost)) return 'Faltan materiales';
+      const cost = priceFor(p, GEAR[y].cost);
+      if (!has(stock(land, p.bag, x as string), cost)) return 'Faltan materiales';
       const slot = homeOf(p, y), wear = !p.eq[slot];
       if (!wear && p.pack.length >= PACK) return 'No te cabe más equipo: deshaz algo';
       if (dry) return null;
-      spend(real, p, x as string, GEAR[y].cost);
-      p.pack = [...p.pack, make(y)];
+      spend(real, p, x as string, cost);
+      p.pack = [...p.pack, make(y, p.tal.includes('temple') ? 2 : 1)];
+      gain(real, [p], 18, 'oficio');
       if (wear) equip(p, p.pack.length - 1, slot);
       emit(real, 'craft', p, 0, y, p.id);
       return null;
     }
     const recipe = recipes(at, p).find((o) => o.id === y);
     if (!recipe?.cost) return 'Ya está al máximo';
-    if (!has(stock(land, p.bag, x as string), recipe.cost)) return 'Faltan materiales';
+    const cost = at === 'taller' ? priceFor(p, recipe.cost) : recipe.cost;
+    if (!has(stock(land, p.bag, x as string), cost)) return 'Faltan materiales';
     if (dry) return null;
-    spend(real, p, x as string, recipe.cost);
+    spend(real, p, x as string, cost);
     finish(p, recipe.id);
+    gain(real, [p], at === 'hoguera' ? 4 : 18, 'oficio');
     emit(real, 'craft', p, 0, recipe.id, p.id);
   } else if (kind === 'comer') {
     const food = isItem(x) ? FOOD[x] : undefined;
     if (!food || !p.bag[x as Item]) return 'No tienes nada que comer';
     const same = p.food.find((f) => f.k === x);
-    if (!same && p.food.length >= MAX_FOOD) return 'Ya no puedes comer más';
+    if (!same && p.food.length >= maxFood(p)) return 'Ya no puedes comer más';
     if (same && same.t > food.time * 0.5 && p.hp >= maxHp(p)) return 'Aún te dura';
     if (dry) return null;
     give(p.bag, x as Item, -1);
-    const t = food.time * (seated(land, p) ? 1.5 : 1);
+    const t = food.time * (seated(land, p) ? 1.5 : 1) * (p.tal.includes('cocinero') ? 1.5 : 1);
     if (same) same.t = Math.max(same.t, t); // si comió en la mesa, lo de ahora no se lo acorta
     else p.food.push({ k: x as Item, t });
     p.hp = Math.min(maxHp(p), p.hp + food.heal);
@@ -1126,7 +1163,8 @@ export function act(w: Pick<World, 'land'> & Partial<World>, p: Player, a: Act, 
       if (land.builds.get(x)!.at! > (w.time ?? Infinity)) return dry ? null : 'Aún no ha crecido';
       if (dry) return null;
       change(real, ['g', x, real.time + GROW]);
-      for (const [k, n] of [['higo', 2], ['higo', 2], ['fibra', 3]] as [Item, number][]) drop(real, spot(x), k, n);
+      for (const [k, n] of [['higo', 2], ['higo', 2], ['fibra', 3]] as [Item, number][]) drop(real, spot(x), k, n * (p.tal.includes('hortelano') ? 2 : 1));
+      gain(real, [p], 8, 'oficio');
       emit(real, 'harvest', spot(x), 0, '', p.id);
     } else {
       if (land.builds.get(x)?.piece !== 'cama' || !isNear(x, p)) return 'Acércate más';
@@ -1155,15 +1193,16 @@ export function act(w: Pick<World, 'land'> & Partial<World>, p: Player, a: Act, 
     if (z !== '' && !--p.gems[z as Gem]!) delete p.gems[z as Gem];
     emit(real, 'socket', p, 0, z as string, p.id);
   } else if (kind === 'talento') {
-    const why = TALENT_LIST.includes(x as Talent) ? whyNot(p.xp, p.tal, x as Talent) : 'Ahora no';
+    const why = TALENT_LIST.includes(x as Talent) ? whyNot(p, x as Talent) : 'Ahora no';
     if (why) return why;
     if (dry) return null;
     p.tal = [...p.tal, x as Talent];
     emit(real, 'socket', p, 0, x as string, p.id);
   } else if (kind === 'olvidar') {
-    if (!p.tal.length) return 'No tienes talentos que cambiar';
+    const keep = p.tal.filter((t) => treeOf(t) !== x);
+    if (!TREE_LIST.includes(x as Tree) || keep.length === p.tal.length) return 'No tienes talentos que cambiar';
     if (dry) return null;
-    p.tal = [];
+    p.tal = keep;
     p.hp = Math.min(p.hp, maxHp(p));
   } else if (kind === 'equipar') {
     const g = p.pack[x as number];
@@ -1189,11 +1228,11 @@ export function act(w: Pick<World, 'land'> & Partial<World>, p: Player, a: Act, 
     if (!g) return 'Ahora no';
     if (dry) return null;
     for (const k of g.g ?? []) if (k) p.gems[k] = (p.gems[k] ?? 0) + 1; // las gemas no se pierden
-    dismantle(p, x as number);
+    dismantle(p, x as number, p.tal.includes('tasador') ? 0.75 : 0.5);
     emit(real, 'unbuild', p, 0, '', p.id);
   } else if (kind === 'mejorar') {
     if (typeof x !== 'string' || land.builds.get(x)?.piece !== 'taller' || !isNear(x, p)) return 'Acércate más';
-    const g = typeof y === 'number' ? p.pack[y] : (SLOTS as readonly unknown[]).includes(y) ? p.eq[y as Slot] : null, cost = g && upgradeCost(g);
+    const g = typeof y === 'number' ? p.pack[y] : (SLOTS as readonly unknown[]).includes(y) ? p.eq[y as Slot] : null, full = g && upgradeCost(g), cost = full && priceFor(p, full);
     if (!g || g.n >= MAX_GEAR || !cost) return 'Ya está al máximo';
     if (!has(stock(land, p.bag, x), cost)) return 'Faltan materiales';
     if (dry) return null;
@@ -1201,12 +1240,13 @@ export function act(w: Pick<World, 'land'> & Partial<World>, p: Player, a: Act, 
     const better = { ...g, n: g.n + 1 };
     if (typeof y === 'number') p.pack = p.pack.map((o, i) => (i === y ? better : o));
     else p.eq = { ...p.eq, [y as Slot]: better };
+    gain(real, [p], 18, 'oficio');
     emit(real, 'craft', p, 0, g.k, p.id);
   } else if (kind === 'restaurar') {
     if (typeof x !== 'string' || land.builds.get(x)?.piece !== 'taller' || !isNear(x, p)) return 'Acércate más';
     let done = 0;
-    for (const k of ruined(land, x).keys) { // lo que alcance, empezando por lo más cercano
-      const b = land.builds.get(k)!, cost = repairCost(b);
+    for (const k of ruined(land, x, p).keys) { // lo que alcance, empezando por lo más cercano
+      const b = land.builds.get(k)!, cost = repairCost(b, p);
       if (!has(stock(land, p.bag, x), cost)) continue;
       if (dry) return null;
       spend(real, p, x, cost);
@@ -1217,7 +1257,7 @@ export function act(w: Pick<World, 'land'> & Partial<World>, p: Player, a: Act, 
   } else if (kind === 'reparar') {
     const b = typeof x === 'string' ? land.builds.get(x) : undefined;
     if (b?.hp === undefined || !isNear(x as string, p)) return 'Acércate más';
-    const cost = repairCost(b);
+    const cost = repairCost(b, p);
     if (!has(p.bag, cost)) return 'Faltan materiales para repararlo';
     if (dry) return null;
     pay(p.bag, cost);
@@ -1267,7 +1307,7 @@ export function step(w: World, cmds: Map<number, Cmd[]>) {
     for (const f of p.food) f.t -= STEP;
     p.food = p.food.filter((f) => f.t > 0);
     p.calm += STEP;
-    p.hp = Math.min(maxHp(p), p.hp + (p.calm > 6 ? 2 * STEP : 0)); // lejos del peligro se recupera poco a poco
+    p.hp = Math.min(maxHp(p), p.hp + (p.calm > (p.tal.includes('curtido') ? 3 : 6) ? (p.tal.includes('curtido') ? 6 : 2) * STEP : 0)); // lejos del peligro se recupera poco a poco
   }
   for (const e of w.enemies) if (e.hp > 0) {
     stepEnemy(w, e);

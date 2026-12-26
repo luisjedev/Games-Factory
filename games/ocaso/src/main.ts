@@ -4,6 +4,7 @@ import { createFx } from './fx.ts';
 import { createBase } from './base.ts';
 import { createInput, gamepads, type Press } from './input.ts';
 import { bare, make, wield } from './equipo.ts';
+import { TREES, type Tree } from './talentos.ts';
 import { type Gem, GEMS, ITEMS, PIECE_LIST, isGem, FOOD, pieceInfo, type Item } from './items.ts';
 import { moveFocus, type Way } from './focus.ts';
 import { Land, NODES, dist, keyAt, spot, type NodeKind } from './land.ts';
@@ -532,7 +533,8 @@ function react(e: Ev) {
   if (e.k === 'level') {
     fx.shock(e.x, e.z, 2.6, '#ffd36a');
     fx.burst(e.x, 1, e.z, 26, '#ffe2a0', 4, 1, 3);
-    if (mine) { ui.title(`Nivel ${e.n}`, 'Tienes un punto de talento'); play('clear'); } else ui.say(`${view.players.find((p) => p.id === e.by)?.name ?? 'Un amigo'} sube a nivel ${e.n}`);
+    const tree = TREES[e.who as Tree].toLowerCase();
+    if (mine) { ui.title(`Nivel ${e.n} de ${tree}`, 'Tienes un punto de talento'); play('clear'); } else ui.say(`${view.players.find((p) => p.id === e.by)?.name ?? 'Un amigo'} sube a nivel ${e.n} de ${tree}`);
     return;
   }
   if (e.k === 'breath') { fx.shock(e.x, e.z, 2.2, '#fff0c0'); fx.number(e.x, e.z, 'Último aliento', 'big'); play('parry'); return; }
@@ -1033,7 +1035,7 @@ if (testing) {
         Object.assign(p, { act: 'idle', combo: 0, eq: { ...bare(), ...Object.fromEntries(Object.entries(eq).map(([s, o]) => [s, one(o)])) }, pack: pack.map((o) => one(o)), tools });
         wield(p, p.hand);
       },
-      xp: (xp: number, tal: string[] = []) => { Object.assign(host().world.players[0], { xp, tal }); },
+      xp: (xp: number, tal: string[] = [], oficio = 0) => { Object.assign(host().world.players[0], { xp, tal, oficio }); },
       gems: (gems: Record<string, number>) => { Object.assign(host().world.players[0], { gems }); },
       /** Pone el reloj a los segundos del día que se pidan. `raid`: con asedio seguro. */
       hour: (h: number, raid = false) => {

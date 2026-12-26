@@ -52,6 +52,13 @@ test('se juega con teclado y ratón, y al caer se vuelve', async ({ page }) => {
   await page.keyboard.press('KeyT');
   await page.getByRole('button', { name: /^Brazo firme/ }).click();
   await expect.poll(async () => (await state(page)).player.tal).toEqual(['brazo']);
+  // La explicación va en un cartel flotante: el panel no cambia de alto al señalar.
+  const tall = () => page.locator('#panel').evaluate((e) => e.getBoundingClientRect().height), height = await tall();
+  await page.getByRole('button', { name: /^Coloso/ }).hover();
+  await expect(page.locator('#tip')).toContainText('espadón o lanza');
+  expect(await tall()).toBe(height);
+  await page.getByRole('button', { name: /^Supervivencia/ }).click();
+  await expect(page.getByRole('button', { name: /^Leñador/ })).toBeVisible();
   await page.keyboard.press('Escape');
 
   // En solitario el menú detiene la partida.
