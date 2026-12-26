@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { createEnemy, createPlayer, geometry, loadModels, poseEnemy, posePlayer, type Actor } from './actors.ts';
+import { createEnemy, createPlayer, geometry, loadModels, poseEnemy, posePlayer, release, type Actor } from './actors.ts';
 import { createFx } from './fx.ts';
 import { createBase } from './base.ts';
 import { createInput, gamepads, type Press } from './input.ts';
@@ -473,12 +473,8 @@ function life(e: Enemy, dt: number) {
   (el.firstChild as HTMLElement).style.transform = `scaleX(${(e.hp / e.top).toFixed(3)})`;
   fx.project(el, e.x, TALL[e.k], e.z);
 }
-function dropActor(a: Actor) {
-  stage.scene.remove(a.root);
-  a.mat.dispose();
-}
 function clearActors() {
-  for (const a of [...actors.values(), ...foes.values()]) dropActor(a);
+  for (const a of [...actors.values(), ...foes.values()]) release(a);
   for (const el of [...names.values(), ...lives.values()]) el.remove();
   lives.clear();
   fx.clear();
@@ -740,7 +736,7 @@ function press(k: Press) {
 function draw(dt: number) {
   const { me, players, enemies, shots } = view;
   for (const [id, a] of actors) if (!players.some((p) => p.id === id) && (id !== HERO || me)) {
-    dropActor(a);
+    release(a);
     actors.delete(id);
     names.get(id)?.remove();
     names.delete(id);
@@ -781,7 +777,7 @@ function draw(dt: number) {
     a.warn!.visible = false;
     const end = view.events.find((e) => e.k === 'die' && Math.hypot(e.x - a.x, e.z - a.z) < 2);
     if (end) fx.fall(a, end.n);
-    else dropActor(a);
+    else release(a);
     foes.delete(id);
     lives.get(id)?.remove();
     lives.delete(id);
@@ -1001,7 +997,7 @@ if (testing) {
       /** `eq`: piezas puestas, como `{ arma2: ['lanza', 2] }`; `pack`: sueltas. Lo que no se nombra queda vacío. */
       gear: (eq: Record<string, [string, number?, (Gem | null)[]?]>, pack: [string, number?][] = [], tools = [1, 1]) => {
         const p = host().world.players[0], one = ([k, n = 1, g]: [string, number?, (Gem | null)[]?]) => ({ ...make(k, n), ...(g && { g }) });
-        Object.assign(p, { eq: { ...bare(), ...Object.fromEntries(Object.entries(eq).map(([s, o]) => [s, one(o)])) }, pack: pack.map((o) => one(o)), tools });
+        Object.assign(p, { act: 'idle', combo: 0, eq: { ...bare(), ...Object.fromEntries(Object.entries(eq).map(([s, o]) => [s, one(o)])) }, pack: pack.map((o) => one(o)), tools });
         wield(p, p.hand);
       },
       xp: (xp: number, tal: string[] = []) => { Object.assign(host().world.players[0], { xp, tal }); },

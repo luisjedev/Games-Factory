@@ -1,6 +1,6 @@
 // Efectos: estelas de los golpes, destellos, chispas, polvo, cuerpos que caen y números de daño.
 import * as THREE from 'three';
-import { limp, type Actor } from './actors.ts';
+import { limp, release, type Actor } from './actors.ts';
 import type { Stage } from './scene.ts';
 import { moveOf, type Player } from './sim.ts';
 
@@ -231,7 +231,7 @@ export function createFx(stage: Stage, labels: HTMLElement) {
     /** Un enemigo muerto sale despedido, cae y se deshace. */
     fall(a: Actor, dir: number) { falling.push({ a, t: 0, dx: Math.sin(dir) * 7, dz: Math.cos(dir) * 7 }); },
     clear() {
-      for (const f of falling) { scene.remove(f.a.root); f.a.mat.dispose(); }
+      for (const f of falling) release(f.a);
       falling.length = 0;
     },
     update(dt: number) {
@@ -304,8 +304,7 @@ export function createFx(stage: Stage, labels: HTMLElement) {
         f.a.mat.u.uFade.value = Math.max(0, (f.t - 0.75) * 1.7);
         limp(f.a, dt, Math.min(1, f.t * 4));
         if (f.t < 1.35) continue;
-        scene.remove(f.a.root);
-        f.a.mat.dispose();
+        release(f.a);
         falling.splice(i, 1);
       }
     },

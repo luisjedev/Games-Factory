@@ -170,9 +170,10 @@ function arm(a: Actor, w: number) {
   a.root.children[0].add(a.string);
 }
 
+const footRing = flat(new THREE.RingGeometry(0.5, 0.57, 40));
 export function createPlayer(id: number): Actor {
   const a = shell('heroe', COLORS[id], ghosts[id]);
-  const ring = new THREE.Mesh(flat(new THREE.RingGeometry(0.5, 0.57, 40)), new THREE.MeshBasicMaterial({ color: COLORS[id], transparent: true, opacity: 0.7, depthWrite: false }));
+  const ring = new THREE.Mesh(footRing, new THREE.MeshBasicMaterial({ color: COLORS[id], transparent: true, opacity: 0.7, depthWrite: false }));
   ring.position.y = 0.09;
   a.root.add(ring);
   return a;
@@ -196,6 +197,15 @@ export function createEnemy(k: Kind): Actor {
   });
   a.warn = a.warns[0];
   return a;
+}
+
+/** Lo quita de la escena y suelta lo que solo es suyo: material, avisos y la textura de cada esqueleto. */
+export function release(a: Actor) {
+  a.root.removeFromParent();
+  a.mat.dispose();
+  a.string?.geometry.dispose();
+  for (const m of a.warns) (m.material as THREE.Material).dispose();
+  a.root.traverse((o) => { if (o instanceof THREE.SkinnedMesh) o.skeleton.dispose(); });
 }
 
 /** Geometría del icono de una pieza de equipo. De guantes y hombreras basta una: en cruz, las dos saldrían diminutas. */
