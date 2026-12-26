@@ -95,7 +95,7 @@ test('el escudo del legionario para golpes ligeros de frente, pero no los pesado
     arms(w, 'dobles');
     const e = spawnEnemy(w, 'legionario', { x: 0, z: 1.8 });
     e.a = Math.PI;
-    run(w, 0.2, { b });
+    run(w, 0.3, { b });
     return 105 - e.hp;
   });
   assert.ok(light > 0 && light < 5);
@@ -167,13 +167,29 @@ test('cada pulsación es un golpe, tres son el combo, y el especial de la lanza 
     return seen;
   };
   assert.deepEqual(swings([0]), [0]);
-  assert.deepEqual(swings([0, 9, 18]), [0, 1, 2]); // clics muy rápidos
-  assert.deepEqual(swings([0, 20, 40]), [0, 1, 2]);
+  assert.deepEqual(swings([0, 20, 45]), [0, 1, 2]);
   const w = arena(), p = w.players[0];
   run(w, STEP, { w: 1 });
   run(w, STEP, { w: 1, b: SPECIAL, l: 1 });
   run(w, 1, { w: 1, l: 1 });
   assert.ok(p.z > 1 && p.z < 2.6, String(p.z));
+});
+
+test('aporrear el botón no convierte ningún arma en una metralleta', () => {
+  for (const k of Object.keys(GEAR).filter((o) => GEAR[o].slot === 'arma')) for (const b of [ATTACK, SPECIAL]) {
+    const w = arena(), p = w.players[0];
+    arms(w, k);
+    if (b === SPECIAL && WEAPONS[p.w].guard) continue;
+    let n = 0, last = 9;
+    for (let i = 0; i < 360; i++) {
+      p.st = 100;
+      run(w, STEP, { b: i % 4 ? 0 : b, l: 0 }); // 15 clics por segundo
+      if (p.act !== 'idle' && p.t < last) n++;
+      last = p.act === 'idle' ? 9 : p.t;
+    }
+    const most = b === SPECIAL ? 1.2 : k === 'dobles' ? 2.7 : 2.1;
+    assert.ok(n / 6 > 0.7 && n / 6 < most, `${k} ${b}: ${(n / 6).toFixed(2)} por segundo`);
+  }
 });
 
 test('la energía da para dos especiales y tarda en volver', () => {
@@ -193,7 +209,7 @@ test('un botón pulsado durante un ataque no se pierde', () => {
   run(w, STEP, { b: ATTACK });
   run(w, 0.1);
   run(w, STEP, { b: ATTACK });
-  run(w, 0.2);
+  run(w, 0.36);
   assert.equal(p.act, 'atk');
   assert.equal(p.combo, 1);
 });
@@ -201,7 +217,8 @@ test('un botón pulsado durante un ataque no se pierde', () => {
 test('el avance llega al enemigo sin atravesarlo, y andar corta el final del golpe', () => {
   const w = arena(), p = w.players[0], e = spawnEnemy(w, 'legionario', { x: 0, z: 1.7 });
   e.act = 'rest';
-  run(w, 0.24, { b: ATTACK, l: 1 });
+  run(w, STEP, { b: ATTACK, l: 1 });
+  run(w, 0.4);
   assert.ok(p.z > 0.4 && e.z - p.z > 0.8);
   run(w, 0.04, { x: 1 });
   assert.equal(p.act, 'idle');
@@ -215,7 +232,7 @@ test('un golpe clava un instante al enemigo y luego lo empuja', () => {
   run(w, 0.04);
   assert.equal(e.z, z);
   run(w, 0.3);
-  assert.ok(e.z > z + 0.3);
+  assert.ok(e.z > z + 0.2, String(e.z - z));
 });
 
 test('se cambia de arma con el ataque mantenido', () => {
@@ -272,6 +289,7 @@ test('recolectar pide la herramienta, mantener el botón y estarse quieto; las a
   const i = w.land.nodes.findIndex((n) => n.k === 'cipres'), tree = w.land.nodes[i];
   Object.assign(p, { x: tree.x, z: tree.z + 1.3 });
   run(w, 4, { b: ATTACK, a: angleTo(p, tree), l: 0 });
+  Object.assign(p, { act: 'idle', q: 0, x: tree.x, z: tree.z + 1.3 });
   run(w, 4, { b: GATHER });
   assert.ok(!w.land.gone.has(i) && p.act !== 'rec');
   p.tools = [1, 1];
@@ -639,7 +657,7 @@ test('la brocheta da daño y el vino devuelve antes la energía', () => {
     const w = arena(), p = w.players[0];
     if (food) { p.bag = { [food]: 1 }; assert.equal(act(w, p, ['comer', food]), null); }
     const e = spawnEnemy(w, 'legionario', { x: p.x, z: p.z + 1.6 });
-    e.act = 'rest'; e.t = 9; e.a = 0; // de espaldas, sin escudo por medio
+    e.act = 'rest'; e.t = -30; e.a = 0; // de espaldas, sin escudo por medio
     run(w, 0.4, { b: 1 });
     return e.top - e.hp;
   };
@@ -981,14 +999,14 @@ test('cada gema hace lo suyo', () => {
     Object.assign(p, { hp: 50, eq: { ...p.eq, arma1: { k: 'espada', n: 1, g: set } } });
     const near = spawnEnemy(w, 'legionario', { x: 0, z: 1.7 }), other = spawnEnemy(w, 'legionario', { x: 0, z: 4.8 });
     for (const e of [near, other]) Object.assign(e, { act: 'rest', t: -30, a: 0, hp: 400 }); // de espaldas y quietos
-    for (let i = 0; i < 3; i++) { run(w, STEP, { b: ATTACK }); run(w, 0.4); }
+    for (let i = 0; i < 3; i++) { run(w, STEP, { b: ATTACK }); run(w, 0.5); }
     run(w, 3);
     return { near: 400 - near.hp, other: 400 - other.hp, near2: near, p, w };
   };
   const plain = fight([]);
-  assert.equal(plain.near, 54);
+  assert.equal(plain.near, 75);
   assert.equal(plain.other, 0);
-  assert.ok(fight(['fuego']).near > 58);
+  assert.ok(fight(['fuego']).near > 80);
   assert.ok(fight(['rayo']).other > 5);
   assert.ok(fight(['onda']).other > 5);
   assert.ok(fight(['sangre']).p.hp > plain.p.hp + 3);

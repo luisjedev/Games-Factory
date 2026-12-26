@@ -437,7 +437,7 @@ export function posePlayer(a: Actor, p: Player, dt: number, tool = 2, beat = 1):
       holds = { L: { at: v('L'), dir: v('Ld'), up: v('Lu'), free: true }, R: { at: v('R'), dir: [0.2, 1, 0], up: [1, 0, 0], free: true } };
     }
     if (p.act === 'esp' && p.w === 4) g[g.length - 2] += 0.45 * Math.max(0, Math.sin((Math.min(1, t / at0) ** 1.5) * Math.PI)); // salta
-    if (p.act === 'esp' && p.w === 3) a.root.children[0].rotation.y = Math.min(1, Math.max(0, (t - 0.05) / 0.45)) * Math.PI * 4;
+    if (p.act === 'esp' && p.w === 3) a.root.children[0].rotation.y = Math.min(1, Math.max(0, (t / m.dur - 0.07) / 0.61)) * Math.PI * 4;
     // Si se golpea andando, las piernas siguen andando; el empujón del propio golpe no cuenta.
     const walk = p.act === 'esp' && p.w === 1 ? moving : Math.min(1, Math.max(0, (Math.hypot(p.mx, p.mz) - 0.4) / 0.6));
     if (walk) mixBody(g, g, gait(a, h, dt), walk, lower);

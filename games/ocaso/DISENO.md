@@ -38,7 +38,7 @@ Gladius, lanza y arco. Gemas: fuego, hielo, rayo en cadena, robo de vida, golpe 
 
 ## Encargo de la noche del 26-12-2026 (en curso, por entregas; subir cada una comprobada)
 El usuario duerme: no preguntar, decidir. Mirar el límite de sesión cada 5-10 min (`get_usage`) y no dejar nada a medias. Solo este bioma (MVP).
-1. [x] Combate menos exagerado: especial de lanza más corto, un golpe por pulsación (combo de 3 = 3 pulsaciones), energía más lenta.
+1. [x] Combate menos exagerado: especial de lanza más corto, un golpe por pulsación (combo de 3 = 3 pulsaciones), energía más lenta. Ritmo aporreando el botón: 1,5-1,9 golpes por segundo (dobles 2,4; espadón 1,2) y un especial por segundo como mucho; una prueba lo vigila. Más rápido se siente como una metralleta.
 2. [x] Tocones fuera al construir encima. Herramientas con ranura propia: hacha (árboles y plantas) y pico (piedra y hierro). Recolectar: acercarse, «Recolectar», mantener pulsado, se rompe, se recoge.
 3. [x] Interfaz con el estilo del juego (sin fondo negro plano) y mejor navegación en bolsa, cofre y paneles.
    Hecho y subido hasta aquí. Diseño decidido para lo que sigue:
