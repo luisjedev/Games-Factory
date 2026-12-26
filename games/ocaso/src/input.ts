@@ -26,8 +26,8 @@ export function gamepads(): Gamepad[] {
 export const toWorld = (x: number, y: number) => ({ x: (x + y) * Math.SQRT1_2, z: (y - x) * Math.SQRT1_2 });
 
 /** Pulsaciones que no son combate. Un número elige pieza en modo construcción. */
-export type Press = 'usar' | 'obra' | 'bolsa' | 'equipo' | 'talentos' | 'mapa' | 'comer' | 'poner' | 'quitar' | 'girar' | 'sig' | 'ant' | number;
-const KEYS: Record<string, Press> = { KeyE: 'usar', KeyB: 'obra', Tab: 'bolsa', KeyM: 'mapa', KeyC: 'equipo', KeyT: 'talentos', KeyI: 'bolsa', KeyF: 'comer', KeyR: 'girar', KeyX: 'quitar' };
+export type Press = 'usar' | 'obra' | 'bolsa' | 'equipo' | 'talentos' | 'mapa' | 'comer' | 'poner' | 'quitar' | 'girar' | 'sig' | 'ant' | 'necesidad' | 'codicia' | 'pasar' | number;
+const KEYS: Record<string, Press> = { KeyE: 'usar', KeyB: 'obra', Tab: 'bolsa', KeyM: 'mapa', KeyC: 'equipo', KeyT: 'talentos', KeyI: 'bolsa', KeyF: 'comer', KeyR: 'girar', KeyX: 'quitar', Digit3: 'necesidad', Digit4: 'codicia', Digit5: 'pasar' };
 
 export type Input = {
   read(view: View, mouseAim: (x: number, y: number) => number): Omit<Cmd, 'n'>;
@@ -74,7 +74,7 @@ export function createInput(canvas: HTMLCanvasElement): Input {
     if (e.repeat) return;
     device = 'teclado';
     if (e.code in MOVE) held.add(e.code);
-    if (e.code in KEYS) presses.push(KEYS[e.code]);
+    if (e.code in KEYS && !(self.mode === 'obra' && e.code.startsWith('Digit'))) presses.push(KEYS[e.code]);
     if (/^Digit\d$/.test(e.code) && self.mode === 'obra') { presses.push((Number(e.code[5]) + 9) % 10); return; }
     if (e.code in BUTTONS) {
       if (BUTTONS[e.code] !== DODGE) mouse = null; // quien ataca con el teclado no apunta con el ratón
@@ -111,7 +111,7 @@ export function createInput(canvas: HTMLCanvasElement): Input {
       if (self.mode === 'obra') {
         for (const [i, k] of [[0, 'poner'], [1, 'obra'], [2, 'girar'], [3, 'quitar'], [4, 'ant'], [5, 'sig']] as [number, Press][]) if (tap(i)) presses.push(k);
       } else if (tap(0) && self.usable) presses.push('usar');
-      for (const [i, k] of [[8, 'bolsa'], [12, 'obra'], [13, 'comer']] as [number, Press][]) if (tap(i)) presses.push(k);
+      for (const [i, k] of [[8, 'bolsa'], [12, 'obra'], [13, 'comer'], [14, 'necesidad'], [15, 'codicia'], [11, 'pasar']] as [number, Press][]) if (tap(i)) presses.push(k);
       pollBefore = on;
       return presses.splice(0);
     },

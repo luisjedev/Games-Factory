@@ -6,6 +6,7 @@ import { ARMS, GEAR, MAX_GEAR, PACK, SLOTS, bare, dismantle, equip, fitsSlot, ho
 import { BATCH, FOOD, ITEMS, MAX_FOOD, POWER, ROD, ROD_SPEED, GEM_LIST, finish, give, has, isGem, isItem, isPiece, move, pay, pieceInfo, readyOf, recipeOf, recipes, timed, type Bag, type Gem, type GemBag, type Item, type Piece } from './items.ts';
 import { CAVES, caveAt, crowd, fierce, tough } from './cuevas.ts';
 import { comes, offersOf } from './mercader.ts';
+import { RARE, rarityOf } from './rareza.ts';
 import { CELL, Land, NODES, REACH, STALL, dist, fits, rand, seenAt, spot, type Build, type Change, type LandState, type NodeKind, type Vec } from './land.ts';
 
 export { rand, type Vec };
@@ -100,7 +101,7 @@ export const WEAPONS: Weapon[] = [
   },
 ];
 
-export type PlayerAct = 'idle' | 'atk' | 'esp' | 'cub' | 'roll' | 'rec' | 'pesca' | 'down';
+export type PlayerAct = 'idle' | 'atk' | 'esp' | 'cub' | 'roll' | 'rec' | 'pesca' | 'cama' | 'down';
 export type Player = Vec & {
   id: number; name: string; a: number; hp: number; st: number; w: number;
   act: PlayerAct; t: number; combo: number; gap: number; inv: number;
@@ -119,8 +120,13 @@ export type Player = Vec & {
   xp: number; oficio: number; tal: Talent[]; breath: number; counter: number;
   /** Caído: segundos que llevan ayudándolo a levantarse. */
   aid: number;
+  /** Quién es, entre partidas y a la vista de todos: marca sus sacos. `load`: sacos ajenos que lleva; no se guardan con él, sino en el suelo. */
+  tag: number; load: Sack[];
 };
-const KEEP = ['x', 'z', 'hp', 'w', 'kills', 'bag', 'eq', 'pack', 'hand', 'food', 'bed', 'tools', 'gems', 'xp', 'oficio', 'tal'] as const;
+/** Lo que llevaba quien cayó. */
+export type Sack = { tag: number; name: string; bag: Bag };
+export const MAX_LOAD = 4;
+const KEEP = ['x', 'z', 'hp', 'w', 'kills', 'bag', 'eq', 'pack', 'hand', 'food', 'bed', 'tools', 'gems', 'xp', 'oficio', 'tal', 'tag'] as const;
 /** Lo que se guarda de un jugador entre partidas. */
 export type SavedPlayer = Pick<Player, (typeof KEEP)[number]>;
 export type Kind = 'lobo' | 'satiro' | 'legionario' | 'arpia' | 'minotauro' | 'ciervo' | 'jabali' | 'erimanto' | 'centurion' | 'celeno';
@@ -153,17 +159,22 @@ export type Shot = Vec & { id: number; a: number; v: number; own: number; dmg: n
 export type Ev = {
   id: number; tick: number;
   k: 'hit' | 'block' | 'die' | 'hurt' | 'down' | 'spawn' | 'alert' | 'chip' | 'fell' | 'got' | 'cast' | 'fish' | 'flee' | 'build' | 'unbuild' | 'craft' | 'eat' | 'loot' | 'aid' | 'refill' | 'call' | 'cook' | 'cavewon' | 'cavein' | 'trader' | 'trade' | 'bed' | 'clear'
-    | 'warn' | 'wave' | 'held' | 'dawn' | 'sleep' | 'crack' | 'break' | 'repair' | 'bolt' | 'harvest' | 'burn' | 'zap' | 'wave2' | 'socket' | 'guard' | 'parry' | 'open' | 'blast' | 'quake' | 'equip' | 'level' | 'breath' | 'crit' | 'roar' | 'stagger' | 'won';
+    | 'warn' | 'wave' | 'held' | 'dawn' | 'sleep' | 'crack' | 'break' | 'repair' | 'bolt' | 'harvest' | 'burn' | 'zap' | 'wave2' | 'socket' | 'guard' | 'parry' | 'open' | 'blast' | 'quake' | 'equip' | 'level' | 'breath' | 'crit' | 'roar' | 'stagger' | 'won' | 'lift' | 'leave' | 'abed';
   x: number; z: number; n: number; who: string; by: number;
 };
 /** Asedio en marcha: centro de la base, de dónde vienen, oleada (0: aún no ha empezado) y segundos hasta la siguiente. */
 export type Raid = Vec & { a: number; wave: number; t: number; left: number; /** Piezas que había al empezar. */ size: number };
 export const WAVES = 3;
-/** Botín en el suelo. Con `bag`, es el saco de quien cayó. */
-export type Drop = Vec & { id: number; k: Item | Gem | 'saco' | 'pieza'; n: number; t: number; v: number; bag?: Bag; name?: string; gear?: Gear };
+/** Botín en el suelo. Con `bag`, es el saco de quien cayó: `tag` dice de quién, y 0, de cualquiera. `own`: solo lo ve y lo recoge ese jugador. */
+export type Drop = Vec & { id: number; k: Item | Gem | 'saco' | 'pieza'; n: number; t: number; v: number; bag?: Bag; name?: string; gear?: Gear; tag?: number; own?: number };
+/** Reparto a dados. `who`: quienes optan; `v`: lo que elige cada uno, en el mismo orden (-1, aún nada). Resuelto, `win` es el ganador (-1, nadie) y `dice` lo que han sacado. */
+export const PASS = 0, GREED = 1, NEED = 2;
+export type Roll = Vec & { id: number; k: Item | Gem | 'pieza'; n: number; gear?: Gear; t: number; who: number[]; v: number[]; win?: number; dice?: [id: number, n: number][] };
+export const ROLL_TIME = 60;
+const ROLL_SHOWN = 6; // segundos que se ve el resultado
 export type World = {
   seed: number; rng: number; tick: number; time: number; nextId: number; nextEv: number;
-  players: Player[]; enemies: Enemy[]; shots: Shot[]; events: Ev[]; drops: Drop[];
+  players: Player[]; enemies: Enemy[]; shots: Shot[]; events: Ev[]; drops: Drop[]; rolls: Roll[];
   land: Land; changes: Change[];
   clear: Map<number, number>; // ruina despejada -> segundo en que vuelven sus guardianes
   guards: Set<number>; // ruinas con los guardianes fuera
@@ -230,7 +241,7 @@ export const angleDiff = (a: number, b: number) => Math.atan2(Math.sin(a - b), M
 
 export function newWorld(seed: number, land?: LandState): World {
   return {
-    seed, rng: seed, tick: 0, time: 0, nextId: 1, nextEv: 1, players: [], enemies: [], shots: [], events: [], drops: [],
+    seed, rng: seed, tick: 0, time: 0, nextId: 1, nextEv: 1, players: [], enemies: [], shots: [], events: [], drops: [], rolls: [],
     land: new Land(seed, land), changes: [], loaded: new Map(), raid: null, nights: 0, clear: new Map(), guards: new Set(), calls: new Set(), rooms: [], wild: 5,
   };
 }
@@ -273,8 +284,9 @@ export function addPlayer(w: World, id: number, name: string, saved?: SavedPlaye
   const p: Player = {
     id, name, x: Math.sin(a) * 1.5, z: Math.cos(a) * 1.5, a: Math.PI / 4, hp: MAX_HP, st: MAX_ST, w: 0, act: 'idle', t: 0,
     combo: 0, gap: 0, inv: 2, q: 0, qt: 0, dx: 0, dz: 0, mx: 0, mz: 0, vx: 0, vz: 0, go: 0, kills: 0,
-    bag: {}, eq: bare(), pack: [], hand: 0, food: [], bed: '', calm: 0, tools: [0, 0, 0], bite: 0, node: -1, wait: 0, run: false, gems: {}, zap: 0, wave: 0, xp: 0, oficio: 0, tal: [], breath: 0, counter: 0, aid: 0, ...structuredClone(saved),
+    bag: {}, eq: bare(), pack: [], hand: 0, food: [], bed: '', calm: 0, tools: [0, 0, 0], bite: 0, node: -1, wait: 0, run: false, gems: {}, zap: 0, wave: 0, xp: 0, oficio: 0, tal: [], breath: 0, counter: 0, aid: 0, tag: 0, load: [], ...structuredClone(saved),
   };
+  p.tag ||= 1 + Math.floor(rand(w) * 2e9);
   wield(p, p.hand);
   if (p.hp <= 0) revive(w, p); // se fue estando caído
   w.players.push(p);
@@ -335,7 +347,7 @@ export function stepPlayer(p: Player, cmd: Cmd, land: Land): Blow[] {
   else if ((p.qt -= STEP) <= 0) p.q = p.qt = 0;
 
   // Antes que los botones: con el ataque mantenido también se cambia de arma, entre golpe y golpe.
-  const free = p.act === 'idle' || p.act === 'rec' || p.act === 'pesca' || p.act === 'cub' || ((p.act === 'atk' || p.act === 'esp') && p.t >= moveOf(p).free);
+  const free = p.act === 'idle' || p.act === 'rec' || p.act === 'pesca' || p.act === 'cama' || p.act === 'cub' || ((p.act === 'atk' || p.act === 'esp') && p.t >= moveOf(p).free);
   if (free && cmd.w !== p.hand && p.eq[ARMS[cmd.w]]) {
     p.act = 'idle';
     p.t = 0;
@@ -364,7 +376,7 @@ export function stepPlayer(p: Player, cmd: Cmd, land: Land): Blow[] {
     p.act = p.act === 'cub' ? 'idle' : 'cub';
     p.t = 0;
   }
-  if (p.act === 'pesca' && len > 0.3) { p.act = 'idle'; p.t = 0; }
+  if ((p.act === 'pesca' || p.act === 'cama') && len > 0.3) { p.act = 'idle'; p.t = 0; }
   // Recolectar: hay que estarse quieto y mantener el botón. Moverse, golpear o rodar lo corta.
   if (p.act === 'idle' || p.act === 'rec') {
     // -2: acaba de sacar algo. Hay que soltar el botón antes de ir a por lo siguiente.
@@ -421,7 +433,7 @@ export function stepPlayer(p: Player, cmd: Cmd, land: Land): Blow[] {
       p.node = -2;
       p.t = 0;
     }
-  } else if (p.act === 'pesca') {
+  } else if (p.act === 'pesca' || p.act === 'cama') {
     p.t += STEP;
   } else if (p.act === 'cub') {
     p.t += STEP;
@@ -442,7 +454,7 @@ export const PARRY = 0.2;
 /** Hiere a un jugador. Devuelve true si el golpe ha llegado, aunque lo pare el escudo. */
 export function hurtPlayer(w: World, p: Player, dmg: number, a: number, by?: Enemy) {
   if (p.act === 'down' || p.inv > 0 || (p.act === 'roll' && p.t < ROLL.safe)) return false;
-  if (p.act === 'pesca') { p.act = 'idle'; p.t = 0; }
+  if (p.act === 'pesca' || p.act === 'cama') { p.act = 'idle'; p.t = 0; }
   if (by && p.tal.includes('egida')) hurtEnemy(w, by, { dmg: 12, push: 1 }, a + Math.PI, p);
   if (p.act === 'cub' && Math.abs(angleDiff(a + Math.PI, p.a)) < 1.25) {
     const toll = dmg * (p.tal.includes('guardia') ? 0.58 : 0.9);
@@ -488,11 +500,10 @@ export function hurtPlayer(w: World, p: Player, dmg: number, a: number, by?: Ene
     p.t = w.players.some((o) => o !== p && o.act !== 'down' && dist(o, p) < 40) ? 0 : RESPAWN / 2;
     emit(w, 'down', p, 0, String(p.id));
     if (Object.keys(p.bag).length) { // lo que llevaba se queda donde ha caído
-      const sack = drop(w, p, 'saco', 1);
-      sack.bag = p.bag;
-      sack.name = p.name;
+      dropSack(w, p, { tag: p.tag, name: p.name, bag: p.bag });
       p.bag = {};
     }
+    spill(w, p);
     p.food = [];
   }
   return true;
@@ -502,6 +513,67 @@ const LOOT: Record<Kind, [Item, number][]> = {
   lobo: [['cuero', 1], ['carne', 1]], satiro: [['carne', 1], ['higo', 1], ['cuero', 1]], legionario: [['hierro', 2]],
   jabali: [['carne', 2], ['cuero', 2]], ciervo: [['carne', 2], ['cuero', 1]], arpia: [['fibra', 2], ['carne', 1]], erimanto: [['cuero', 8], ['carne', 6]], centurion: [['hierro', 8]], celeno: [['fibra', 12], ['hierro', 3]], minotauro: [['hierro', 9], ['cuero', 6]],
 };
+const dropSack = (w: World, at: Vec, s: Sack) => Object.assign(drop(w, at, 'saco', 1), s);
+/** Suelta los sacos ajenos: al caer y al irse, para que su dueño no los pierda. */
+export function spill(w: World, p: Player) {
+  for (const s of p.load) dropSack(w, p, s);
+  p.load = [];
+}
+/** Botín del grupo. De raro en adelante se tira a dados entre `who`; lo demás cae al suelo, y las piezas y gemas, para `turn` si se dice. */
+function spoil(w: World, at: Vec, o: Pick<Roll, 'k' | 'n' | 'gear'>, who: Player[], turn?: Player) {
+  if (who.length > 1 && rarityOf(o) >= RARE) {
+    w.rolls.push({ ...o, id: w.nextId++, x: at.x, z: at.z, t: ROLL_TIME, who: who.map((p) => p.id), v: who.map(() => -1) });
+    return;
+  }
+  const d = lay(w, at, o);
+  if (turn && w.players.length > 1 && (o.gear || isGem(o.k))) d.own = turn.id;
+}
+const lay = (w: World, at: Vec, { k, n, gear }: Pick<Roll, 'k' | 'n' | 'gear'>) => Object.assign(drop(w, at, k, n), gear && { gear, name: gear.k });
+/** Materiales, en montones de tres. */
+const heap = (w: World, at: Vec, k: Item, n: number, who: Player[]) => { for (let left = n; left > 0; left -= 3) spoil(w, at, { k, n: Math.min(3, left) }, who); };
+
+function stepRolls(w: World) {
+  for (const r of w.rolls) {
+    r.t -= STEP;
+    if (r.win !== undefined) continue;
+    const here = r.who.map((id, i) => ({ p: w.players.find((o) => o.id === id), v: r.v[i] })).filter((o) => o.p);
+    if (r.t > 0 && here.some((o) => o.v < 0)) continue;
+    const best = Math.max(PASS, ...here.map((o) => o.v)), pool = here.filter((o) => o.v === best).map((o) => o.p!);
+    r.t = ROLL_SHOWN;
+    r.win = -1;
+    if (best === PASS) { lay(w, r, r); continue; } // nadie lo quiere: al suelo, para cualquiera
+    let top: number[];
+    do { // con empate arriba, se repite la tirada
+      r.dice = pool.map((p) => [p.id, 1 + Math.floor(rand(w) * 100)]);
+      const high = Math.max(...r.dice.map(([, n]) => n));
+      top = r.dice.filter(([, n]) => n === high).map(([id]) => id);
+    } while (top.length > 1);
+    r.win = top[0];
+    const p = pool.find((o) => o.id === r.win)!;
+    if (r.gear && p.pack.length >= PACK) { lay(w, p, r).own = p.id; continue; } // no le cabe: le espera en el suelo
+    if (r.gear) p.pack = [...p.pack, r.gear];
+    else if (isGem(r.k)) p.gems = { ...p.gems, [r.k]: (p.gems[r.k] ?? 0) + r.n };
+    else give(p.bag, r.k as Item, r.n);
+    emit(w, 'got', p, r.n, r.gear?.k ?? r.k, p.id);
+  }
+  w.rolls = w.rolls.filter((r) => r.t > 0);
+}
+
+/** Acostados y en pie: la noche solo pasa cuando son los mismos. */
+export const abed = (players: Player[]) => { const up = players.filter((p) => p.act !== 'down'); return { n: up.filter((p) => p.act === 'cama').length, of: up.length }; };
+function rest(w: World) {
+  const { n, of } = abed(w.players);
+  if (!n) return;
+  const wake = () => { for (const p of w.players) if (p.act === 'cama') { p.act = 'idle'; p.t = 0; } };
+  if (w.raid || !canSleep(w.time)) return wake();
+  if (n < of || w.players.some((p) => p.act === 'cama' && p.t < DOZE)) return;
+  w.time += DAY - hour(w.time);
+  w.nights = dayOf(w.time) - 1;
+  wake();
+  emit(w, 'sleep', w.players[0], n);
+}
+const DOZE = 1.6; // segundos acostado antes de que pase la noche
+
 export function drop(w: World, at: Vec, k: Drop['k'], n: number): Drop {
   const a = rand(w) * TAU, d: Drop = { id: w.nextId++, x: at.x + Math.sin(a) * 0.7, z: at.z + Math.cos(a) * 0.7, k, n, t: 0, v: 0 };
   w.drops.push(d);
@@ -591,12 +663,13 @@ function slain(w: World, e: Enemy, a: number, p?: Player) {
     if (p.act !== 'down' && p.tal.includes('sed')) { p.hp = Math.min(maxHp(p), p.hp + 8); p.st = Math.min(maxSt(p), p.st + 15); }
   }
   const game = p?.tal.includes('cazador') && (e.k === 'lobo' || e.k === 'ciervo' || e.k === 'jabali') ? 1 : 0;
-  for (const [k, n] of LOOT[e.k]) for (let left = n + game; left > 0; left -= 3) drop(w, e, k, Math.min(3, left));
+  const near = w.players.filter((o) => dist(o, e) < 40), all = w.players;
+  for (const [k, n] of LOOT[e.k]) heap(w, e, k, n + game, near);
   if (e.k === 'minotauro') { // para cada uno: su cuerno, una pieza de hierro del mejor nivel y dos gemas
-    for (const _ of w.players) {
-      Object.assign(drop(w, e, 'pieza', 1), { gear: make('cuerno'), name: 'cuerno' });
-      dropGear(w, e, 'hierro', 3);
-      for (let i = 0; i < 2; i++) drop(w, e, pickGem(w), 1);
+    for (const o of all) {
+      spoil(w, e, { k: 'pieza', n: 1, gear: make('cuerno') }, all, o);
+      dropGear(w, e, 'hierro', 3, all, o);
+      for (let i = 0; i < 2; i++) spoil(w, e, { k: pickGem(w), n: 1 }, all, o);
     }
     change(w, ['m']);
     emit(w, 'won', e);
@@ -604,18 +677,18 @@ function slain(w: World, e: Enemy, a: number, p?: Player) {
   const cave = CAVES.findIndex((o) => o.boss === e.k);
   if (cave >= 0) { // para cada uno: su reliquia, una pieza y gemas, mejores cuanto más nivel
     const { level } = w.land.dens[cave], { prize, family, loot } = CAVES[cave];
-    for (const _ of w.players) {
-      Object.assign(drop(w, e, 'pieza', 1), { gear: make(prize, Math.min(MAX_GEAR, 1 + Math.floor(level / 3))), name: prize });
-      dropGear(w, e, family, Math.min(MAX_GEAR, 1 + Math.floor(level / 2)));
-      for (let i = Math.min(5, 1 + Math.floor(level / 2)); i > 0; i--) drop(w, e, pickGem(w), 1);
-      for (let i = 2 + level; i > 0; i -= 3) drop(w, e, loot, Math.min(3, i));
+    for (const o of all) {
+      spoil(w, e, { k: 'pieza', n: 1, gear: make(prize, Math.min(MAX_GEAR, 1 + Math.floor(level / 3))) }, all, o);
+      dropGear(w, e, family, Math.min(MAX_GEAR, 1 + Math.floor(level / 2)), all, o);
+      for (let i = Math.min(5, 1 + Math.floor(level / 2)); i > 0; i--) spoil(w, e, { k: pickGem(w), n: 1 }, all, o);
+      heap(w, e, loot, 2 + level, all);
     }
     for (const o of w.enemies) if (o !== e && o.site === e.site) o.hp = Math.min(o.hp, 1); // sin su jefe, los demás se vienen abajo
     change(w, ['q', cave, w.land.caves[cave].n, w.time + CAVE_REST]);
     emit(w, 'cavewon', e, cave);
   }
-  if (e.elite || rand(w) < GEM_LUCK[e.k] * (1 + (p ? statsFor(p).luck : 0))) drop(w, e, pickGem(w), 1);
-  if (e.k === 'legionario' && rand(w) < 0.1) dropGear(w, e, 'hierro', 1);
+  if (e.elite || rand(w) < GEM_LUCK[e.k] * (1 + (p ? statsFor(p).luck : 0))) spoil(w, e, { k: pickGem(w), n: 1 }, near);
+  if (e.k === 'legionario' && rand(w) < 0.1) dropGear(w, e, 'hierro', 1, near);
 }
 const GEM_LUCK: Record<Kind, number> = { ciervo: 0, jabali: 0.05, lobo: 0.02, satiro: 0.04, legionario: 0.07, arpia: 0.05, minotauro: 0, erimanto: 0, centurion: 0, celeno: 0 };
 /** Una gema al azar, entre las que menos tiene el grupo: así no salen siempre las mismas. */
@@ -633,15 +706,15 @@ const LAG = 0.3; // margen para quien juega por la red
 const nextBite = (w: World, p: Player) => p.t + 1 + ((2.5 + rand(w) * 4) / ROD_SPEED[p.tools[ROD]]) * (p.tal.includes('pescador') ? 0.7 : 1);
 
 function pickGem(w: World): Gem {
-  const count = (g: Gem) => w.players.reduce((n, p) => n + (p.gems[g] ?? 0) + [...Object.values(p.eq), ...p.pack].filter((o) => o?.g?.includes(g)).length, 0) + w.drops.filter((d) => d.k === g).length;
+  const count = (g: Gem) => w.players.reduce((n, p) => n + (p.gems[g] ?? 0) + [...Object.values(p.eq), ...p.pack].filter((o) => o?.g?.includes(g)).length, 0) + [...w.drops, ...w.rolls].filter((d) => d.k === g).length;
   const least = Math.min(...GEM_LIST.map(count)), few = GEM_LIST.filter((g) => count(g) === least);
   return few[Math.floor(rand(w) * few.length)];
 }
 
 /** Suelta una pieza de armadura o una joya al azar. Con `family`, de esa familia. */
-function dropGear(w: World, at: Vec, family: string | null, n: number) {
+function dropGear(w: World, at: Vec, family: string | null, n: number, who: Player[], turn?: Player) {
   const all = Object.keys(GEAR).filter((k) => GEAR[k].slot !== 'arma' && !GEAR[k].rare && (!family || GEAR[k].family === family)), k = all[Math.floor(rand(w) * all.length)];
-  Object.assign(drop(w, at, 'pieza', 1), { gear: make(k, n), name: k });
+  spoil(w, at, { k: 'pieza', n: 1, gear: make(k, n) }, who, turn);
 }
 
 /** Prende a un enemigo: `total` de daño en seis veces. Si ya arde más, no cambia. */
@@ -1027,8 +1100,8 @@ function siege(w: World) {
     r.left = kinds.length;
     emit(w, 'wave', from, r.wave);
   } else if (r.wave === WAVES && !foes.length) {
-    for (const [k, n] of [['hierro', 3 + Math.min(5, day)], ['cuero', 3], ['asado', w.players.length]] as [Item, number][]) for (let left = n; left > 0; left -= 3) drop(w, r, k, Math.min(3, left));
-    for (const _ of w.players) drop(w, r, pickGem(w), 1);
+    for (const [k, n] of [['hierro', 3 + Math.min(5, day)], ['cuero', 3], ['asado', w.players.length]] as [Item, number][]) heap(w, r, k, n, w.players);
+    for (const p of w.players) spoil(w, r, { k: pickGem(w), n: 1 }, w.players, p);
     gain(w, w.players, 60 + 10 * Math.min(5, day));
     emit(w, 'held', r);
     w.raid = null;
@@ -1193,6 +1266,9 @@ export type Act =
   | ['gema', number, number, Gem | ''] // mano, hueco y gema; vacía, la quita
   | ['cocer', string, string, number] | ['recoger', string] // poner una tanda en la hoguera o el horno, y sacar lo hecho
   | ['trocar', number] // aceptar una oferta del mercader
+  | ['tirar', number, number] // reparto y elección: `NEED`, `GREED` o `PASS`
+  | ['saco', number] | ['soltar', number] // recoger el saco de otro, y dejar en el suelo uno de los que lleva
+  | ['levantar'] // de la cama
   | ['pescar'] // lanza el sedal y, cuando pica, lo recoge
   | ['talento', Talent] | ['olvidar', Tree] // olvidar devuelve todos los puntos de ese árbol
   | ['equipar', number, Slot] | ['guardar', Slot] | ['deshacer', number] | ['mejorar', string, Slot | number]; // número: lugar entre lo suelto
@@ -1269,8 +1345,15 @@ function spend(w: World, p: Player, key: string, cost: Bag) {
  * Con `dry` solo se comprueba: el invitado lo usa para avisar al momento. */
 export function act(w: Pick<World, 'land'> & Partial<World>, p: Player, a: Act, dry = false): string | null {
   const { land } = w, real = w as World;
-  if (!Array.isArray(a) || p.act === 'down') return 'Ahora no';
+  if (!Array.isArray(a)) return 'Ahora no';
   const [kind, x, y, z] = a as [string, unknown, unknown, unknown];
+  if (kind === 'tirar') { // también desde el suelo
+    const r = w.rolls?.find((o) => o.id === x), i = r?.who.indexOf(p.id) ?? -1;
+    if (!r || i < 0 || r.win !== undefined || r.v[i] >= 0 || ![PASS, GREED, NEED].includes(y as number)) return 'Ya está repartido';
+    if (!dry) r.v[i] = y as number;
+    return null;
+  }
+  if (p.act === 'down') return 'Ahora no';
   if (kind === 'poner') {
     if (!isPiece(x) || !fits(x, y)) return 'Ahí no';
     const c = spot(y), cost = pieceInfo(x).cost;
@@ -1390,6 +1473,24 @@ export function act(w: Pick<World, 'land'> & Partial<World>, p: Player, a: Act, 
     give(to, y, n);
     give(from, y, -n);
     change(real, ['c', x as string, bag]);
+  } else if (kind === 'saco') {
+    const d = w.drops?.find((o) => o.id === x);
+    if (!d || d.k !== 'saco' || !d.tag || d.tag === p.tag || dist(d, p) > 3.4 || land.walled(p, d, '')) return 'Acércate más';
+    if (p.load.length >= MAX_LOAD) return 'No puedes con más sacos';
+    if (dry) return null;
+    real.drops = real.drops.filter((o) => o !== d);
+    p.load = [...p.load, { tag: d.tag, name: d.name ?? '', bag: d.bag ?? {} }];
+    emit(real, 'lift', p, d.tag, d.name, p.id);
+  } else if (kind === 'soltar') {
+    const s = p.load[x as number];
+    if (!s) return 'Ahora no';
+    if (dry) return null;
+    p.load = p.load.filter((o) => o !== s);
+    dropSack(real, p, s);
+    emit(real, 'leave', p, s.tag, s.name, p.id);
+  } else if (kind === 'levantar') {
+    if (p.act !== 'cama') return 'Ahora no';
+    if (!dry) { p.act = 'idle'; p.t = 0; }
   } else if (kind === 'pescar') {
     const at = castSpot(land, p);
     if (p.act !== 'pesca') {
@@ -1435,9 +1536,9 @@ export function act(w: Pick<World, 'land'> & Partial<World>, p: Player, a: Act, 
       if (dry) return null;
       change(real, ['l', i]);
       const ruin = site.kind && ruinOf(site.kind);
-      for (const [k, n] of ruin?.loot(site.ring) ?? ([['hierro', 10], ['cuero', 4], ['asado', 1]] as [Item, number][])) for (let left = n; left > 0; left -= 3) drop(real, site.arca, k, Math.min(3, left));
-      for (let i = real.players.length * (site.ring + (ruin?.gems ?? 0)); i > 0; i--) drop(real, site.arca, pickGem(real), 1);
-      for (const _ of real.players) dropGear(real, site.arca, ruin?.family ?? null, site.ring);
+      for (const [k, n] of ruin?.loot(site.ring) ?? ([['hierro', 10], ['cuero', 4], ['asado', 1]] as [Item, number][])) heap(real, site.arca, k, n, real.players);
+      for (let i = real.players.length * (site.ring + (ruin?.gems ?? 0)); i > 0; i--) spoil(real, site.arca, { k: pickGem(real), n: 1 }, real.players, real.players[i % real.players.length]);
+      for (const o of real.players) dropGear(real, site.arca, ruin?.family ?? null, site.ring, real.players, o);
       gain(real, real.players, 40 * site.ring);
       emit(real, 'loot', site.arca, i, site.name, p.id);
     } else if (land.builds.get(x)?.piece === 'huerto') {
@@ -1450,14 +1551,14 @@ export function act(w: Pick<World, 'land'> & Partial<World>, p: Player, a: Act, 
       emit(real, 'harvest', spot(x), 0, '', p.id);
     } else {
       if (land.builds.get(x)?.piece !== 'cama' || !isNear(land, x, p)) return 'Acércate más';
+      if (w.players?.some((o) => o.id !== p.id && o.act === 'cama' && o.bed === x)) return 'Esa cama está ocupada';
       if (dry) return null;
       const first = p.bed !== x;
       p.bed = x;
       if (first) emit(real, 'bed', p, 0, '', p.id);
-      if (canSleep(real.time) && !real.raid) { // la noche pasa para todos
-        real.time += DAY - hour(real.time);
-        real.nights = dayOf(real.time) - 1;
-        emit(real, 'sleep', p, 0, p.name, p.id);
+      if (canSleep(real.time) && !real.raid && p.act === 'idle') { // la noche pasa cuando se han acostado todos: `rest`
+        Object.assign(p, { act: 'cama', t: 0, mx: 0, mz: 0, vx: 0, vz: 0 });
+        if (real.players.length > 1) emit(real, 'abed', p, 0, p.name, p.id);
       }
     }
   } else if (kind === 'gema') {
@@ -1548,15 +1649,16 @@ export function act(w: Pick<World, 'land'> & Partial<World>, p: Player, a: Act, 
   } else return 'Ahora no';
   return null;
 }
-/** De noche, sin asedio pendiente, la cama adelanta el tiempo hasta el alba. */
+/** De noche, sin asedio pendiente, se puede dormir hasta el alba. */
 export const canSleep = (time: number) => hour(time) >= DUSK;
 
 function stepDrops(w: World) {
   for (const d of w.drops) {
     d.t += STEP;
     if (d.t < 0.5) continue; // un momento para verlo caer
+    if (d.own !== undefined && !w.players.some((p) => p.id === d.own)) d.own = undefined; // se ha ido: para cualquiera
     let who: Player | null = null;
-    for (const p of w.players) if (p.act !== 'down' && (d.k !== 'pieza' || p.pack.length < PACK) && dist(p, d) < (who ? dist(who, d) : 2.8)) who = p;
+    for (const p of w.players) if (p.act !== 'down' && (d.own === undefined || d.own === p.id) && (!d.tag || d.tag === p.tag) && (d.k !== 'pieza' || p.pack.length < PACK) && dist(p, d) < (who ? dist(who, d) : 2.8)) who = p;
     if (!who) { d.v = 0; continue; }
     const gap = dist(who, d);
     d.v = Math.min(16, d.v + 40 * STEP);
@@ -1629,5 +1731,7 @@ export function step(w: World, cmds: Map<number, Cmd[]>) {
   w.shots = w.shots.filter((s) => s.life > 0);
   w.enemies = w.enemies.filter((e) => e.hp > 0);
   stepDrops(w);
+  stepRolls(w);
+  rest(w);
   if (w.tick % 30 === 0) { populate(w); siege(w); }
 }

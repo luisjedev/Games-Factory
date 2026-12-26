@@ -27,6 +27,14 @@ Gladius, lanza y arco. Gemas: fuego, hielo, rayo en cadena, robo de vida, golpe 
 - 10 piezas en celdas de 2 m, sin roturas todavía: las rompen las noches de la fase 3. Taller (armas y corazas hasta III), hoguera, cofre, cama.
 - Varios mundos en `localStorage`, copia en archivo e importar. El invitado se reconoce por una clave secreta de su navegador.
 
+## Cooperativo (decidido con el usuario, 26-12)
+- Rarezas (`src/rareza.ts`): normal gris, poco común verde, raro azul, especial amarillo, legendario naranja. La de una pieza sube con su nivel; joyas un paso por delante; reliquias de jefe, fija. Todo objeto nuevo necesita la suya ahí (`LOOSE`).
+- De raro en adelante, en grupo, dados: `World.rolls`, acción `['tirar', id, NEED | GREED | PASS]`, 60 s; quien no contesta pasa; necesidad gana a codicia, luego 1-100, y con empate se repite. Si todos pasan, al suelo. Jefes, arcas y asedios: optan todos los conectados; enemigos sueltos, quien esté a menos de 40 m. Todo botín del grupo sale por `spoil`, nunca por `drop`.
+- Piezas y gemas por debajo de raro de arcas y jefes: una por jugador (`Drop.own`), y los demás ni las ven. Materiales: del primero que llega.
+- Saco: `tag` dice de quién es (`Player.tag`, público y guardado; 0, de cualquiera: cofres rotos y partidas viejas). Solo lo abre su dueño; otro lo lleva en `Player.load` (`['saco', id]`, `['soltar', i]`) y lo suelta al caer o irse.
+- Dormir: `act: 'cama'`; la noche pasa cuando están acostados todos los que siguen en pie (`rest`), cada uno en su cama.
+- Se prueba con `artifacts/coop.mjs` (dos navegadores) y `artifacts/coop-solo.mjs`.
+
 ## Arquitectura
 - `sim.ts`: reglas puras. El anfitrión ejecuta `step`; `stepPlayer` no toca nada fuera del jugador porque el invitado también lo ejecuta para predecirse. Lo que no es combate va por `act(w, p, acción, dry)`, que devuelve `null` o el motivo para no hacerlo.
 - `land.ts`: isla (semilla + lista de cambios), claves de celda y choques. `items.ts`: objetos, piezas y recetas. `save.ts`: valida lo que se importa.

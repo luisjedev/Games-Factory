@@ -3,11 +3,11 @@
 import { Land, dist, type Change, type LandState } from './land.ts';
 import { packSave, type Save } from './save.ts';
 import {
-  MAX_PLAYERS, STEP, act, addPlayer, angleDiff, newWorld, packPlayer, step, stepPlayer,
-  type Act, type Cmd, type Drop, type Enemy, type Ev, type Kind, type Player, type Raid, type SavedPlayer, type Shot, type World,
+  MAX_PLAYERS, STEP, act, addPlayer, angleDiff, newWorld, packPlayer, spill, step, stepPlayer,
+  type Act, type Cmd, type Drop, type Enemy, type Ev, type Kind, type Player, type Raid, type Roll, type SavedPlayer, type Shot, type World,
 } from './sim.ts';
 
-export const VERSION = 35; // súbelo al cambiar el protocolo o las reglas
+export const VERSION = 36; // súbelo al cambiar el protocolo o las reglas
 const SNAP_EVERY = 3; // pasos entre fotos: 20 por segundo
 const DELAY = 6; // pasos de retraso con los que el invitado ve a los demás, para interpolar
 const SILENCE = 8; // segundos sin noticias para dar por perdido a alguien
@@ -17,10 +17,10 @@ export const HOST_KEY = 'anfitrion';
 
 export type Link = { send(msg: unknown): void; close(): void; onMessage(msg: any): void; onClose(): void };
 export type View = {
-  me: Player | undefined; players: Player[]; enemies: Enemy[]; shots: Shot[]; events: Ev[]; drops: Drop[];
+  me: Player | undefined; players: Player[]; enemies: Enemy[]; shots: Shot[]; events: Ev[]; drops: Drop[]; rolls: Roll[];
   time: number; raid: Raid | null;
 };
-export const EMPTY: View = { me: undefined, players: [], enemies: [], shots: [], events: [], drops: [], time: 0, raid: null };
+export const EMPTY: View = { me: undefined, players: [], enemies: [], shots: [], events: [], drops: [], rolls: [], time: 0, raid: null };
 export interface Session {
   readonly land: Land;
   readonly host: boolean;
@@ -131,7 +131,7 @@ export class HostSession implements Session {
 
   private drop(guest: Guest) {
     const p = byId(this.world.players, guest.id);
-    if (p) this.known[guest.key] = packPlayer(p);
+    if (p) { spill(this.world, p); this.known[guest.key] = packPlayer(p); }
     this.guests = this.guests.filter((g) => g !== guest);
     this.world.players = this.world.players.filter((p) => p.id !== guest.id);
     guest.link.onClose = () => {};
@@ -157,13 +157,14 @@ export class HostSession implements Session {
       const base = {
         t: 's', k: w.tick, v: w.events, h: r2(w.time), r: w.raid,
         e: w.enemies.map((e) => [e.id, e.k, r2(e.x), r2(e.z), r2(e.a), e.hp, e.act, r2(e.t), (e.burn > 0 ? 1 : 0) + (e.cold > 0 ? 2 : 0) + (e.mad ? 4 : 0) + (e.rage ? 8 : 0) + (e.elite ? 16 : 0), e.mv, e.top]),
+        g: w.rolls.map((r) => [r.id, r.gear?.k ?? r.k, r.gear?.n ?? 0, r.n, Math.ceil(r.t), r.who, r.v, r.win ?? null, r.dice ?? 0]),
         s: w.shots.map((s) => [s.id, r2(s.x), r2(s.z), r2(s.a), s.own, s.heavy, s.orb ?? 0]),
       };
       for (const g of this.guests) {
         const me = byId(w.players, g.id)!;
         // Del botín, lo que tiene cerca; los sacos siempre, que salen en el mapa.
-        const d = w.drops.filter((d) => d.k === 'saco' || dist(d, me) < 45).map((d) => [d.id, r2(d.x), r2(d.z), d.k, d.name ?? '']);
-        g.link.send({ ...base, d, ack: g.ack, p: w.players.map((p) => (p.id === g.id ? p : { ...p, bag: {}, pack: [], gems: {} })) }); // lo de los demás no se ve: así cabe en un mensaje
+        const d = w.drops.filter((d) => d.k === 'saco' || (dist(d, me) < 45 && (d.own ?? g.id) === g.id)).map((d) => [d.id, r2(d.x), r2(d.z), d.k, d.name ?? '', d.tag ?? d.gear?.n ?? 0]);
+        g.link.send({ ...base, d, ack: g.ack, p: w.players.map((p) => (p.id === g.id ? p : { ...p, bag: {}, pack: [], gems: {}, load: [] })) }); // lo de los demás no se ve: así cabe en un mensaje
       }
     }
   }
@@ -173,14 +174,14 @@ export class HostSession implements Session {
     const players = mix(this.prev.players, w.players);
     return {
       me: byId(players, 0), players, enemies: mix(this.prev.enemies, w.enemies), shots: mix(this.prev.shots, w.shots),
-      events: w.events, drops: w.drops, time: w.time, raid: w.raid,
+      events: w.events, drops: w.drops.filter((d) => !d.own), rolls: w.rolls, time: w.time, raid: w.raid,
     };
   }
 
   close() { for (const g of [...this.guests]) this.drop(g); }
 }
 
-type Snap = { h: number; r: Raid | null; k: number; ack: number; v: Ev[]; p: Player[]; e: Enemy[]; s: Shot[]; d: Drop[] };
+type Snap = { h: number; r: Raid | null; k: number; ack: number; v: Ev[]; p: Player[]; e: Enemy[]; s: Shot[]; d: Drop[]; g: Roll[] };
 
 const NOWHERE = { seed: 0 } as Land; // hasta que llega la isla
 
@@ -252,7 +253,7 @@ export class GuestSession implements Session {
   /** Se comprueba aquí para avisar al momento; quien decide es el anfitrión. */
   act(a: Act) {
     if (!this.me) return 'Ahora no';
-    const why = act({ land: this.land, players: this.snaps.at(-1)?.p, enemies: this.snaps.at(-1)?.e }, this.me, a, true);
+    const why = act({ land: this.land, players: this.snaps.at(-1)?.p, enemies: this.snaps.at(-1)?.e, drops: this.snaps.at(-1)?.d, rolls: this.snaps.at(-1)?.g }, this.me, a, true);
     if (!why) this.link.send({ t: 'a', a });
     return why;
   }
@@ -266,7 +267,9 @@ export class GuestSession implements Session {
         ({ id, k, x, z, a, hp, act, t, hit: false, side: 1, vx: 0, vz: 0, mad: (f & 4) > 0, rage: (f & 8) > 0, elite: (f & 16) > 0, mv, top, home: { x, z }, site: -1, raid: false, prey: '', burn: f & 1, sear: 0, by: -1, cold: f & 2, jabs: 0, lost: 0, flee: 0 })),
       s: msg.s.map(([id, x, z, a, own, heavy, orb]: [number, number, number, number, number, boolean, number]) =>
         ({ id, x, z, a, own, heavy, orb, v: 0, dmg: 0, push: 0, life: 1 })),
-      d: msg.d.map(([id, x, z, k, name]: [number, number, number, Drop['k'], string]) => ({ id, x, z, k, name, n: 1, t: 1, v: 0 })),
+      d: msg.d.map(([id, x, z, k, name, more]: [number, number, number, Drop['k'], string, number]) => ({ id, x, z, k, name, n: 1, t: 1, v: 0, ...(k === 'saco' ? { tag: more } : k === 'pieza' && { gear: { k: name, n: more } }) })),
+      g: msg.g.map(([id, k, level, n, t, who, v, win, dice]: [number, string, number, number, number, number[], number[], number | null, Roll['dice'] | 0]) =>
+        ({ id, k: level ? 'pieza' : k, n, t, who, v, x: 0, z: 0, ...(level && { gear: { k, n: level } }), win: win ?? undefined, dice: dice || undefined })),
     };
     if (!last) this.clock = snap.k - DELAY;
     this.snaps.push(snap);
@@ -337,7 +340,7 @@ export class GuestSession implements Session {
       me.z += this.off.z;
       players[players.findIndex((p) => p.id === this.id)] = me;
     }
-    return { me, players, enemies: mix(from.e, to.e), shots: mix(from.s, to.s), events: last.v, drops: to.d, time: last.h, raid: last.r };
+    return { me, players, enemies: mix(from.e, to.e), shots: mix(from.s, to.s), events: last.v, drops: to.d, rolls: last.g, time: last.h, raid: last.r };
   }
 
   close() {

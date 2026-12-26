@@ -427,6 +427,11 @@ export function posePlayer(a: Actor, p: Player, dt: number, tool = 2): boolean {
     over = 0.1;
     gaze = 0;
     if (w < TOOL) holds = { ...carry(w, 0), tumble: true };
+  } else if (p.act === 'cama') {
+    sampleClip(g, 'caer', clipOf('caer').dur);
+    over = 0.35;
+    gaze = 0;
+    if (w < TOOL) holds = { ...carry(w, 0), tumble: true };
   } else if (attacking) {
     const m = moveOf(p), blow = blowOf(p), at0 = m.hits[0], u = t < at0 ? t / at0 : 1 + (t - at0) / (m.dur - at0);
     sampleClip(g, blow.clip, blowTime(blow, u, clipOf(blow.clip).dur));

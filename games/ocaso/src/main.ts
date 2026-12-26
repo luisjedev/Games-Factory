@@ -19,7 +19,8 @@ import { lifeMaterial, veil, wind } from './material.ts';
 import { readSave, type Save } from './save.ts';
 import { QUALITY, createStage, type Quality } from './scene.ts';
 import { ambience, play as sound, setSound, wake, type Sound } from './sound.ts';
-import { AID, angleDiff, angleTo, biting, kin, isBoss, castSpot, type Vec, KINDS, STEP, addPlayer, canSleep, damaged, gatherTime, hurtPlayer, maxFood, maxHp, moveOf, newWorld, nodeAt, reachable, promote, spawnEnemy, type Act, type Cmd, type Enemy, type Ev, type Kind } from './sim.ts';
+import { AID, GREED, NEED, PASS, abed, angleDiff, angleTo, biting, kin, isBoss, castSpot, type Vec, KINDS, STEP, addPlayer, canSleep, damaged, gatherTime, hurtPlayer, maxFood, maxHp, moveOf, newWorld, nodeAt, reachable, promote, spawnEnemy, type Act, type Cmd, type Enemy, type Ev, type Kind, type Player } from './sim.ts';
+import { RARITIES, rarityOf } from './rareza.ts';
 import { createTerrain } from './terrain.ts';
 import { createUi, heading8, type Prompt } from './ui.ts';
 import { DAY, dark, dayOf, raidOn } from './noche.ts';
@@ -124,8 +125,8 @@ function saveNow() {
 const since = (seconds: number) => (seconds < 3600 ? `${Math.max(1, Math.round(seconds / 60))} min` : `${Math.floor(seconds / 3600)} h ${Math.round((seconds % 3600) / 60)} min`);
 
 const HELP = {
-  teclado: [['WASD', 'moverte'], ['Ratón', 'apuntar'], ['Clic izquierdo', 'atacar: 3 clics, 3 golpes'], ['Clic derecho', 'especial, o cubrirte'], ['Mayús', 'correr: gasta energía'], ['Espacio', 'rodar'], ['1 2 o rueda', 'cambiar de arma'], ['E', 'usar, pescar, o mantener para recolectar'], ['F', 'comer'], ['B', 'construir'], ['Tab, C, T y M', 'bolsa, equipo, talentos y mapa'], ['Esc', 'menú']],
-  mando: [['Stick izquierdo', 'moverte'], ['Stick derecho', 'apuntar (opcional)'], ['RT', 'correr: gasta energía'], ['X', 'atacar: 3 pulsaciones, 3 golpes'], ['Y o LT', 'ataque especial'], ['B', 'rodar'], ['A', 'usar o rodar; mantener, recolectar'], ['LB y RB', 'cambiar de arma'], ['Cruceta ↑', 'construir'], ['Cruceta ↓', 'comer'], ['Vista', 'bolsa; LB y RB, equipo y más'], ['Menú', 'abrir el menú']],
+  teclado: [['WASD', 'moverte'], ['Ratón', 'apuntar'], ['Clic izquierdo', 'atacar: 3 clics, 3 golpes'], ['Clic derecho', 'especial, o cubrirte'], ['Mayús', 'correr: gasta energía'], ['Espacio', 'rodar'], ['1 2 o rueda', 'cambiar de arma'], ['E', 'usar, pescar, o mantener para recolectar'], ['F', 'comer'], ['B', 'construir'], ['3, 4 y 5', 'botín: necesidad, codicia o pasar'], ['Tab, C, T y M', 'bolsa, equipo, talentos y mapa'], ['Esc', 'menú']],
+  mando: [['Stick izquierdo', 'moverte'], ['Stick derecho', 'apuntar (opcional)'], ['RT', 'correr: gasta energía'], ['X', 'atacar: 3 pulsaciones, 3 golpes'], ['Y o LT', 'ataque especial'], ['B', 'rodar'], ['A', 'usar o rodar; mantener, recolectar'], ['LB y RB', 'cambiar de arma'], ['Cruceta ↑', 'construir'], ['Cruceta ↓', 'comer'], ['Cruceta ← → y R3', 'botín: necesidad, codicia o pasar'], ['Vista', 'bolsa; LB y RB, equipo y más'], ['Menú', 'abrir el menú']],
 };
 let helpFor = '';
 function showHelp() {
@@ -570,7 +571,15 @@ function react(e: Ev) {
   if (e.k === 'held') { ui.title('Asedio rechazado', 'Han dejado botín en la base'); play('clear'); return; }
   if (e.k === 'dawn' && e.n) { ui.title('Base saqueada', 'Se retiran tras romper media base: repara lo que queda'); play('horn'); return; }
   if (e.k === 'dawn') { ui.title('Amanece', 'Los que quedaban han huido'); play('clear'); return; }
-  if (e.k === 'sleep') { ui.title(`Día ${dayOf(view.time)}`, `${mine ? 'Has' : `${e.who} ha`} dormido hasta el alba`); play('clear'); return; }
+  if (e.k === 'sleep') { ui.title(`Día ${dayOf(view.time)}`, `${e.n > 1 ? 'Habéis' : 'Has'} dormido hasta el alba`); play('clear'); return; }
+  if (e.k === 'abed') { const { n, of } = abed(view.players); if (!mine) ui.say(`${e.who} se ha acostado: ${Math.min(of, Math.max(1, n))} de ${of}. La noche pasa cuando estéis todos`, 4); play('got'); return; }
+  if (e.k === 'lift' || e.k === 'leave') {
+    const own = e.n === view.me?.tag, by = view.players.find((p) => p.id === e.by)?.name ?? 'Un compañero';
+    if (own) ui.say(e.k === 'lift' ? `${by} lleva tu saco` : `${by} ha dejado tu saco en el suelo`, 4);
+    else if (mine) ui.say(e.k === 'lift' ? `Llevas el saco de ${e.who}: déjalo a su lado desde tu bolsa` : `Has dejado el saco de ${e.who}`, 4);
+    if (own || mine) play('got');
+    return;
+  }
   if (e.k === 'cavein') {
     if (!mine) return;
     snapCamera = true;
@@ -635,6 +644,21 @@ function walk(a: Actor, x: number, z: number, on: boolean, name: 'step' | 'stomp
   sound(name, x, z);
   if (name === 'stomp') fx.dust(x, z, 4, 1.3);
 }
+/** Resplandor en el suelo con el color de su rareza. */
+const haloShape = new THREE.PlaneGeometry(1.25, 1.25).rotateX(-Math.PI / 2), halos: THREE.MeshBasicMaterial[] = [];
+let haloMap: THREE.CanvasTexture | undefined;
+function halo(rare: number) {
+  if (!haloMap) {
+    const c = document.createElement('canvas'), g = c.getContext('2d')!;
+    c.width = c.height = 64;
+    const r = g.createRadialGradient(32, 32, 4, 32, 32, 32);
+    r.addColorStop(0, '#fff'); r.addColorStop(0.45, '#fff8'); r.addColorStop(1, '#fff0');
+    g.fillStyle = r;
+    g.fillRect(0, 0, 64, 64);
+    haloMap = new THREE.CanvasTexture(c);
+  }
+  return new THREE.Mesh(haloShape, halos[rare] ??= new THREE.MeshBasicMaterial({ map: haloMap, color: RARITIES[rare].color, transparent: true, depthWrite: false, opacity: 0.7 }));
+}
 function drawLoot(dt: number) {
   for (const [id, m] of loot) if (!view.drops.some((d) => d.id === id)) { m.removeFromParent(); loot.delete(id); }
   for (const d of view.drops) {
@@ -645,6 +669,8 @@ function drawLoot(dt: number) {
       m.userData.t = 0;
       m.rotation.y = d.id * 2.4;
       m.position.set(d.x, 0, d.z);
+      const rare = rarityOf(d);
+      if (rare) m.add(halo(rare));
       stage.scene.add(m);
       loot.set(d.id, m);
     }
@@ -654,6 +680,7 @@ function drawLoot(dt: number) {
     m.position.y = t < 0.45 ? Math.sin((t / 0.45) * Math.PI) * 0.9 : d.k === 'saco' ? 0 : 0.1 + Math.sin(t * 3 + d.id) * 0.05;
     m.scale.setScalar(Math.min(1, t * 6) * (d.k === 'saco' ? 1.15 : d.k === 'pieza' ? 0.75 : 1.1));
     if (d.k !== 'saco') m.rotation.y += dt * 1.6;
+    if (m.children[0]) m.children[0].position.y = (0.06 - m.position.y) / m.scale.y; // pegado al suelo aunque el objeto flote
   }
 }
 
@@ -709,6 +736,10 @@ function handy(): [key: string, text: string, cost?: string, no?: boolean] | nul
   const me = view.me;
   if (!me || me.act === 'down' || input.mode === 'obra' || !session) return null;
   if (me.act === 'rec') return null;
+  if (me.act === 'cama') { const { n, of } = abed(view.players); return ['levantar', 'Levantarse', of > 1 ? `${n} de ${of} acostados` : undefined]; }
+  const sack = view.drops.find((d) => d.k === 'saco' && d.tag && d.tag !== me.tag && dist(d, me) < 2.3 && !land.walled(me, d, ''));
+  // En plena pelea, ese botón del mando es para rodar.
+  if (sack && me.act === 'idle' && !view.enemies.some((e) => e.mad && dist(e, me) < 8)) return [`saco|${sack.id}`, `Recoger saco de ${sack.name}`];
   if (me.act === 'pesca') return ['pesca', biting(me) ? '¡Ha picado! Tira' : 'Espera a que pique'];
   // Entre un árbol y un taller, la tecla es para lo que esté más cerca y de frente.
   const off = (o: Vec, r: number) => dist(o, me) - r - 0.7 * Math.cos(angleDiff(angleTo(me, o), me.a));
@@ -732,7 +763,7 @@ function handy(): [key: string, text: string, cost?: string, no?: boolean] | nul
     const i = Number(key.slice(6)), { at } = land.caves[i];
     return [key, at ? 'Cueva vacía' : 'Entrar en la cueva', at ? `se llena en ${Math.max(1, Math.ceil((at - view.time) / DAY))} d` : `nivel ${land.dens[i].level}`, Boolean(at)];
   }
-  if (land.builds.get(key)!.piece === 'cama' && canSleep(view.time) && !view.raid) return [key, 'Dormir hasta el alba'];
+  if (land.builds.get(key)!.piece === 'cama' && canSleep(view.time) && !view.raid) { const { n, of } = abed(view.players); return [key, 'Dormir hasta el alba', of > 1 ? `${n} de ${of} acostados` : undefined]; }
   const { piece, job } = land.builds.get(key)!, n = job ? readyOf(job, recipeOf(piece as Station, job.k).secs!, view.time) : 0;
   return key === me.bed ? null : [key, pieceInfo(piece).use!, n ? `${n} por recoger` : undefined];
 }
@@ -760,10 +791,15 @@ function fallen(): Prompt | null {
   const me = view.me, p = me && me.act !== 'down' && view.players.find((o) => o.id !== me.id && o.act === 'down' && Math.hypot(o.x - me.x, o.z - me.z) < 5);
   return p ? { at: above(p.x, p.z, 1.5), text: `Quédate junto a ${p.name} para que se levante`, note: '', k: p.aid / AID, no: true } : null;
 }
-const spotOf = (key: string) => { if (key === 'pesca') return above(view.me!.x, view.me!.z, 2.6); if (key === 'salida') return above(view.me!.x, view.me!.z, 2.6); if (key.startsWith('cueva|')) { const m = land.mouths[Number(key.slice(6))]; return above(m.x, m.z, 2.6); } if (key === 'puesto') return above(land.stall!.x, land.stall!.z, 2.7); const c = key.startsWith('arca|') ? land.sites[Number(key.split('|')[1])].arca : spot(key); return above(c.x, c.z, 2); };
+const spotOf = (key: string) => { if (key.startsWith('saco|')) { const d = view.drops.find((o) => o.id === Number(key.slice(5))); if (d) return above(d.x, d.z, 1.6); } if (key === 'pesca' || key === 'levantar' || key.startsWith('saco|')) return above(view.me!.x, view.me!.z, 2.6); if (key === 'salida') return above(view.me!.x, view.me!.z, 2.6); if (key.startsWith('cueva|')) { const m = land.mouths[Number(key.slice(6))]; return above(m.x, m.z, 2.6); } if (key === 'puesto') return above(land.stall!.x, land.stall!.z, 2.7); const c = key.startsWith('arca|') ? land.sites[Number(key.split('|')[1])].arca : spot(key); return above(c.x, c.z, 2); };
 function press(k: Press) {
   const me = view.me;
-  if (!me || me.act === 'down') return;
+  if (!me) return;
+  if (k === 'necesidad' || k === 'codicia' || k === 'pasar') { // también caído; con un panel abierto, la cruceta es del panel
+    if (!ui.open || input.device === 'teclado') ui.vote(k === 'necesidad' ? NEED : k === 'codicia' ? GREED : PASS);
+    return;
+  }
+  if (me.act === 'down') return;
   if ((k === 'mapa' || k === 'equipo' || k === 'talentos') && ui.open !== k) { setBuilding(false); return ui.show(k); }
   if (ui.open) { if (k === 'bolsa' || k === 'usar' || k === 'mapa' || k === 'equipo' || k === 'talentos') closePanel(); return; }
   if (k === 'obra') return setBuilding(input.mode !== 'obra');
@@ -791,6 +827,8 @@ function press(k: Press) {
   if (k !== 'usar') return;
   if (!use) { if (gatherable()?.ok === false) { ui.say('Haz la herramienta en tu bolsa'); sound('no'); } return; }
   if (use[0] === 'pesca') { doAct(['pescar']); return; }
+  if (use[0] === 'levantar') { doAct(['levantar']); return; }
+  if (use[0].startsWith('saco|')) { doAct(['saco', Number(use[0].slice(5))]); return; }
   const kind = land.builds.get(use[0])?.piece;
   if (use[0] === 'puesto') return ui.show('puesto');
   if (use[1].startsWith('Reparar')) doAct(['reparar', use[0]]);
@@ -798,6 +836,13 @@ function press(k: Press) {
   else doAct(['usar', use[0]]);
 }
 
+/** Quien duerme se dibuja sobre su cama, aunque para las reglas siga de pie a su lado. */
+function inBed(p: Player): Player {
+  const b = land.builds.get(p.bed);
+  if (!b) return p;
+  const { x, z } = spot(p.bed), a = ((b.rot + 1) * Math.PI) / 2; // tumbado boca arriba, con la cabeza en la almohada
+  return { ...p, x: x + Math.sin(a) * 0.85, z: z + Math.cos(a) * 0.85, a };
+}
 function draw(dt: number) {
   const { me, players, enemies, shots } = view;
   for (const [id, a] of actors) if (!players.some((p) => p.id === id) && (id !== HERO || me)) {
@@ -816,11 +861,12 @@ function draw(dt: number) {
       actors.set(p.id, a);
     }
     const digs = p.act === 'rec' ? land.nodes[p.node].k : undefined;
-    if (posePlayer(a, p, dt, digs && NODES[digs].tool)) {
+    if (posePlayer(a, p.act === 'cama' ? inBed(p) : p, dt, digs && NODES[digs].tool)) {
       fx.swing(p, a.root, p.act === 'esp' || moveOf(p).heavy ? '#ff9a3c' : '#ffd9a0');
       if ((p.w === 0 || p.w === 4) && p.act === 'atk' && p.combo === 2) fx.dust(p.x + Math.sin(p.a) * 1.6, p.z + Math.cos(p.a) * 1.6, 7, 1.2);
       sound(p.w === 2 ? 'bow' : p.w === 5 ? 'cast' : 'swing', p.x, p.z);
     }
+    a.root.position.y = p.act === 'cama' && land.builds.has(p.bed) ? 0.5 : 0;
     walk(a, p.x, p.z, p.act === 'idle' || p.act === 'cub', 'step');
     if (p.id !== me?.id) {
       let el = names.get(p.id);
@@ -1103,6 +1149,9 @@ if (testing) {
       /** Entrada, salas y estado de cada cueva; con un número, las deja en ese nivel. */
       caves: (n?: number) => { const w = host().world; if (n !== undefined) w.land.caves.forEach((_, i) => { const c = ['q', i, n, 0] as const; w.land.apply([...c]); }); return w.land.dens.map((d, i) => ({ level: d.level, rooms: d.rooms, mouth: w.land.mouths[i], at: w.land.caves[i].at })); },
       act: (a: Act) => host().act(a),
+      /** Pone a repartir una pieza o una gema entre todos los conectados. */
+      roll: (k: string, n = 1) => { const w = host().world, gear = isGem(k) ? undefined : make(k, n), who = w.players.map((p) => p.id); w.rolls.push({ id: w.nextId++, k: gear ? 'pieza' : k as Gem, n: 1, gear, x: 0, z: 0, t: 60, who, v: who.map(() => -1) }); },
+      world: () => host().world,
       /** Pone el reloj en un día y espera a que el mercader acampe. */
       stall: (day: number) => { const w = host().world; w.time = (day - 1) * 600 + 60; for (let i = 0; i < 90; i++) advance(neutral); return land.stall; },
       calm: () => { Object.assign(host().world, { enemies: [], wild: 1e9 }); },

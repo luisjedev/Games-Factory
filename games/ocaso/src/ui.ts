@@ -6,8 +6,9 @@ import { BATCH, FOOD, GEMS, GEM_LIST, ITEMS, MAX_LEVEL, POWER, PIECE_LIST, ROD, 
 import { SEEN, seenAt, spot, type Land, type Vec } from './land.ts';
 import { ruinOf } from './ruinas.ts';
 import { CAVES, caveAt, type Den } from './cuevas.ts';
-import { REFILL, WAVES, isBoss, ruined, stock, maxHp, maxSt, priceFor, specialCost, statsFor, RESPAWN, type Act, type Player } from './sim.ts';
+import { GREED, MAX_LOAD, NEED, PASS, REFILL, ROLL_TIME, WAVES, isBoss, ruined, stock, maxHp, maxSt, priceFor, specialCost, statsFor, RESPAWN, type Act, type Player, type Roll } from './sim.ts';
 import { BRANCHES, TALENTS, TOP_LEVEL, TREES, TREE_LIST, before, inBranch, levelOf, pointsLeft, treeOf, whyNot, type Branch, type Tree } from './talentos.ts';
+import { RARITIES, gearRarity, rarityOf } from './rareza.ts';
 import { DUSK, NIGHT, dayOf, hour } from './noche.ts';
 import { focusable } from './focus.ts';
 import type * as THREE from 'three';
@@ -39,11 +40,13 @@ export function createUi(icon: (name: string, custom?: THREE.BufferGeometry) => 
   addEventListener('resize', fit);
   const icons = new Map<string, string>();
   for (const k of [...Object.keys(ITEMS), ...GEM_LIST]) icons.set(k, icon(`item_${k}`));
-  for (const k of ['hacha', 'pico', 'cana']) icons.set(k, icon(k));
+  for (const k of ['hacha', 'pico', 'cana', 'saco']) icons.set(k, icon(k));
   for (const k of Object.keys(GEAR)) icons.set(k, icon(k, gearShape(k, GEAR[k].slot)));
   for (const k of PIECE_LIST) icons.set(k, pieceIcon(k));
   const img = (name: string) => { const i = new Image(); i.src = icons.get(name)!; i.alt = ''; return i; };
 
+  /** Tiñe algo con el color de su rareza: el borde, y el nombre en el cartel. */
+  const rim = <T extends HTMLElement>(e: T, rare: number) => { e.style.setProperty('--q', RARITIES[rare].color); e.dataset.q = RARITIES[rare].name; return e; };
   // --- Barras ---
   const weapons = ARMS.map((_, i) => {
     const e = el('span');
@@ -70,6 +73,7 @@ export function createUi(icon: (name: string, custom?: THREE.BufferGeometry) => 
       const have = bag[k as Item] ?? 0, cell = el('span', need && have < n ? 'item short' : 'item');
       cell.append(img(k), el('b', '', need ? `${have}/${n}` : String(n)));
       cell.title = ITEMS[k as Item];
+      rim(cell, rarityOf({ k }));
       row.append(cell);
     }
     return row;
@@ -152,7 +156,7 @@ export function createUi(icon: (name: string, custom?: THREE.BufferGeometry) => 
     for (const [k, b] of land.builds) if (b.piece === 'cama') { const p = spot(k); mark(p.x, p.z, k === view.me?.bed ? '#ff8a5c' : '#c9b89a', 5, 'casa'); }
     if (land.stall) mark(land.stall.x, land.stall.z, '#b98be0', 6, 'casa');
     land.mouths.forEach((o, i) => { if (land!.seen.has(seenAt(o.x, o.z))) mark(o.x, o.z, land!.caves[i].at ? '#8d8577' : '#7fb2c9', 5.5, 'cueva'); });
-    for (const d of view.drops) if (d.k === 'saco') mark(d.x, d.z, d.name === view.me?.name ? '#ff5a44' : '#d0ae78', 5, 'punto');
+    for (const d of view.drops) if (d.k === 'saco') mark(d.x, d.z, d.tag && d.tag === view.me?.tag ? '#ff5a44' : '#d0ae78', 5, 'punto');
     if (view.raid) { // por dónde viene el asedio: una flecha roja en el borde, o en su sitio si cabe
       const [a, b] = put(view.raid.x + Math.sin(view.raid.a) * 27, view.raid.z + Math.cos(view.raid.a) * 27), far = Math.hypot(a - half, b - half), k = Math.min(1, (half - 16) / far);
       g.save();
@@ -263,8 +267,9 @@ export function createUi(icon: (name: string, custom?: THREE.BufferGeometry) => 
   const hush = () => { tip.hidden = true; };
   function explain(b: HTMLElement, name: string, note: string, extra = '', bad = false, change: [string, boolean][] = []) {
     const tell = () => {
-      const foot = el('em', bad ? 'bad' : '', extra);
-      tip.replaceChildren(el('b', '', name), el('span', '', note), ...(extra ? [foot] : []), ...(change.length ? [el('em', 'vs', 'Al ponértela:')] : []), ...change.map(([t, good]) => el('em', good ? '' : 'bad', t)));
+      const foot = el('em', bad ? 'bad' : '', extra), rare = b.dataset.q;
+      tip.style.setProperty('--q', b.style.getPropertyValue('--q'));
+      tip.replaceChildren(el('b', '', name), ...(rare ? [el('i', '', rare)] : []), el('span', '', note), ...(extra ? [foot] : []), ...(change.length ? [el('em', 'vs', 'Al ponértela:')] : []), ...change.map(([t, good]) => el('em', good ? '' : 'bad', t)));
       tip.hidden = false;
       tip.classList.toggle('side', pad);
       const r = b.getBoundingClientRect(), t = tip.getBoundingClientRect(), x = Math.max(8, Math.min(innerWidth - t.width - 8, r.left + r.width / 2 - t.width / 2)), over = r.top - t.height - 10;
@@ -299,7 +304,7 @@ export function createUi(icon: (name: string, custom?: THREE.BufferGeometry) => 
   const heading = (label: string, ...extra: HTMLElement[]) => { const h = el('h3', '', label); h.append(...extra); return h; };
   function grid(bag: Bag, note: (k: Item) => string, click: (k: Item) => void, room: number) {
     const g = el('div', 'grid'), keys = (Object.keys(ITEMS) as Item[]).filter((k) => bag[k]);
-    g.append(...keys.map((k) => slot(k, `${ITEMS[k]} ×${bag[k]}`, note(k), String(bag[k]), () => click(k))));
+    g.append(...keys.map((k) => rim(slot(k, `${ITEMS[k]} ×${bag[k]}`, note(k), String(bag[k]), () => click(k)), rarityOf({ k }))));
     for (let i = keys.length; i < room; i++) g.append(el('div', 'slot free'));
     return g;
   }
@@ -317,7 +322,7 @@ export function createUi(icon: (name: string, custom?: THREE.BufferGeometry) => 
     if (key === 'mapa') { const den = land.dens[caveAt(me)]; if (den) drawMap(big, ...frame(den), view, true); else drawMap(big, 0, 0, 2.18, view, true); }
     const bag = b?.piece === 'cofre' ? me.bag : stock(land, me.bag, key);
     const broken = b?.piece === 'taller' ? ruined(land, key, me) : { keys: [], cost: {} };
-    const sign = JSON.stringify([key, me.bag, bag, broken, me.eq, me.pack, me.hand, me.tools, me.gems, me.xp, me.oficio, me.tal, grove, arm, pick, scrapping, bench, stall, b?.bag, b?.job, b?.job && readyOf(b.job, recipeOf(b.piece as Station, b.job.k).secs!, view.time), me.food.map((f) => [f.k, Math.ceil(f.t / 60)])]);
+    const sign = JSON.stringify([key, me.bag, me.load, bag, broken, me.eq, me.pack, me.hand, me.tools, me.gems, me.xp, me.oficio, me.tal, grove, arm, pick, scrapping, bench, stall, b?.bag, b?.job, b?.job && readyOf(b.job, recipeOf(b.piece as Station, b.job.k).secs!, view.time), me.food.map((f) => [f.k, Math.ceil(f.t / 60)])]);
     if (sign === panelSign) return cooking?.(view.time);
     const first = panelSign === '';
     cooking = null;
@@ -352,6 +357,11 @@ export function createUi(icon: (name: string, custom?: THREE.BufferGeometry) => 
         ...TOOLS.map((t, i) => worn(t.id, t.name, `${t.use}. Se usa sola y se mejora en el taller`, me.tools[i], 'Se hace a mano, aquí mismo')),
       );
       list.append(heading('Herramientas'), gear, heading('Llevas'), grid(me.bag, bagNote, (k) => { if (FOOD[k]) act(['comer', k]); }, 14));
+      if (me.load.length) {
+        const carried = el('div', 'grid');
+        carried.append(...me.load.map((s, i) => slot('saco', `Saco de ${s.name}`, `Solo ${s.name} puede abrirlo. Pulsa para dejarlo en el suelo, a tu lado`, '', () => act(['soltar', i]))));
+        list.prepend(heading(`Sacos de compañeros: ${me.load.length} de ${MAX_LOAD}`), carried);
+      }
       body.append(list);
     } else if (key === 'equipo') {
       const doll = el('div', 'doll'), column = (names: Slot[]) => { const c = el('div'); c.append(...names.map(place)); return c; };
@@ -359,7 +369,7 @@ export function createUi(icon: (name: string, custom?: THREE.BufferGeometry) => 
         const g = me.eq[s], on = () => { if (pick === s && g) act(['guardar', s]); else pick = s; };
         const e = g ? slot(g.k, `${SLOT_NAMES[s]}: ${gearName(g)}`, `${gearNote(g)}. ${pick === s ? 'Pulsa otra vez para quitarla' : 'Pulsa para cambiarla'}`, el('i', '', ROMAN[g.n]), on) : empty(s, on);
         e.classList.toggle('on', pick === s);
-        return e;
+        return g ? rim(e, gearRarity(g)) : e;
       };
       const face = el('figure'), arms = el('div', 'arms');
       arms.append(...ARMS.map(place));
@@ -370,7 +380,7 @@ export function createUi(icon: (name: string, custom?: THREE.BufferGeometry) => 
       bag.append(...fits.map(({ g, i }) => {
         const to = pick ?? homeOf(me, g.k), s = slot(g.k, gearName(g), scrapping ? `Pulsa para deshacerla y recuperar ${me.tal.includes('tasador') ? 'tres cuartos' : 'la mitad'} de los materiales` : `${gearNote(g)}. Pulsa para llevarla en: ${SLOT_NAMES[to].toLowerCase()}`, el('i', '', ROMAN[g.n]), () => act(scrapping ? ['deshacer', i] : ['equipar', i, to]), scrapping || GEAR[g.k].slot === 'arma' ? [] : compare(statsFor(me), statsFor({ ...me, eq: { ...me.eq, [to]: g } })));
         s.classList.toggle('scrap', scrapping);
-        return s;
+        return rim(s, gearRarity(g));
       }));
       for (let i = fits.length; i < 7; i++) bag.append(el('div', 'slot free'));
       const mode = button(`soft${scrapping ? ' on' : ''}`, scrapping ? 'Terminar' : 'Deshacer piezas', () => { scrapping = !scrapping; });
@@ -383,20 +393,20 @@ export function createUi(icon: (name: string, custom?: THREE.BufferGeometry) => 
       ARMS.forEach((s, i) => {
         const g = me.eq[s], line = el('div', `arm${i === arm ? ' on' : ''}`);
         if (!g) { line.append(empty(s), el('span', '', SLOT_NAMES[s])); list.append(line); return; }
-        line.append(slot(g.k, gearName(g), 'Pulsa para engarzar aquí las gemas que elijas abajo', '', () => { arm = i; }), el('span', '', gearName(g)));
+        line.append(rim(slot(g.k, gearName(g), 'Pulsa para engarzar aquí las gemas que elijas abajo', '', () => { arm = i; }), gearRarity(g)), el('span', '', gearName(g)));
         for (let n = 0; n < MAX_LEVEL; n++) {
           const gem = g.g![n];
           if (n >= g.n) line.append(explain(button('slot hole shut', '', () => {}), 'Hueco cerrado', `Se abre con el arma a nivel ${ROMAN[n + 1]}`));
-          else if (gem) line.append(slot(gem, GEMS[gem].name, `${GEMS[gem].note}. Pulsa para quitarla`, '', () => act(['gema', i, n, ''])));
+          else if (gem) line.append(rim(slot(gem, GEMS[gem].name, `${GEMS[gem].note}. Pulsa para quitarla`, '', () => act(['gema', i, n, ''])), rarityOf({ k: gem })));
           else line.append(explain(button('slot hole', '', () => { arm = i; }), 'Hueco libre', 'Elige una gema de abajo'));
         }
         list.append(line);
       });
       const target = me.eq[ARMS[arm]]!, loose = el('div', 'grid'), have = GEM_LIST.filter((g) => me.gems[g]);
-      loose.append(...have.map((g) => slot(g, GEMS[g].name, GEMS[g].note, String(me.gems[g]), () => {
+      loose.append(...have.map((g) => rim(slot(g, GEMS[g].name, GEMS[g].note, String(me.gems[g]), () => {
         const free = Array.from({ length: target.n }, (_, n) => n).find((n) => !target.g![n]);
         act(['gema', arm, free ?? target.n - 1, g]);
-      })));
+      }), rarityOf({ k: g }))));
       for (let i = have.length; i < GEM_LIST.length; i++) loose.append(el('div', 'slot free'));
       list.append(heading(`Gemas sueltas: van a ${GEAR[target.k].name.toLowerCase()}`), loose);
       if (!have.length) list.append(el('p', '', 'Las gemas salen de las arcas de las ruinas, de los asedios y, a veces, de los enemigos.'));
@@ -437,7 +447,7 @@ export function createUi(icon: (name: string, custom?: THREE.BufferGeometry) => 
       list.append(el('p', '', 'Cambia cosas tuyas por las suyas. Se va al anochecer, y otro día traerá otras'), ...offersOf(land.seed, stall.day).map(({ get, want }, i) => {
         const left = stall.left[i], stock = left > 0 ? (left === 1 ? 'Le queda 1' : `Le quedan ${left}`) : 'Agotado';
         const [icon, label, note] = 'item' in get ? [get.item, `${get.n} × ${ITEMS[get.item]}`, stock] : 'gem' in get ? [get.gem, GEMS[get.gem].name, `${stock} · ${GEMS[get.gem].note}`] : [get.gear.k, gearName(get.gear), `${stock} · ${gearNote(get.gear)}`];
-        const line = row(icon, label, note, want, me.bag, () => act(['trocar', i]));
+        const line = rim(row(icon, label, note, want, me.bag, () => act(['trocar', i])), rarityOf('item' in get ? { k: get.item } : 'gem' in get ? { k: get.gem } : { k: 'pieza', gear: get.gear }));
         line.classList.toggle('poor', left < 1 || Object.entries(want).some(([k, n]) => (me.bag[k as Item] ?? 0) < n));
         return line;
       }));
@@ -450,7 +460,7 @@ export function createUi(icon: (name: string, custom?: THREE.BufferGeometry) => 
       list.append(heading('En el cofre', button('soft', 'Sacar todo', all(chest, () => true, 'sacar'))), grid(chest, () => 'Pulsa para llevártelo', (k) => act(['sacar', key, k]), 15));
       body.append(mine, list);
     } else if (b!.piece === 'taller') {
-      const all = Object.keys(GEAR).filter((k) => !GEAR[k].rare), make1 = (k: string) => row(k, GEAR[k].name, gearNote(make(k)), priceFor(me, GEAR[k].cost), bag, () => act(['hacer', key, k]));
+      const all = Object.keys(GEAR).filter((k) => !GEAR[k].rare), make1 = (k: string) => rim(row(k, GEAR[k].name, gearNote(make(k)), priceFor(me, GEAR[k].cost), bag, () => act(['hacer', key, k])), gearRarity(make(k)));
       if (broken.keys.length) list.append(row('muro', 'Reparar la base', `${broken.keys.length === 1 ? 'Una pieza dañada' : `${broken.keys.length} piezas dañadas`}. Si no alcanza para todo, empieza por lo más cercano`, broken.cost, bag, () => act(['restaurar', key])));
       if (bench === 0) list.append(...all.filter((k) => GEAR[k].slot === 'arma').map(make1));
       else if (bench === 1) for (const f of Object.keys(FAMILIES) as Family[]) list.append(heading(`Armadura ${FAMILIES[f].name}`), ...all.filter((k) => GEAR[k].family === f).map(make1));
@@ -458,7 +468,7 @@ export function createUi(icon: (name: string, custom?: THREE.BufferGeometry) => 
       else {
         const better = (g: Gear, where: Slot | number) => {
           const full = upgradeCost(g), cost = full && priceFor(me, full), next = { ...g, n: g.n + 1 };
-          return row(g.k, cost ? gearName(next) : gearName(g), !cost ? 'Al máximo' : GEAR[g.k].slot === 'arma' ? `Daño +${Math.round((POWER[next.n] / POWER[g.n] - 1) * 100)} % y un hueco más para gemas` : tellStats(statsOf(next)), cost, bag, () => act(['mejorar', key, where]));
+          return rim(row(g.k, cost ? gearName(next) : gearName(g), !cost ? 'Al máximo' : GEAR[g.k].slot === 'arma' ? `Daño +${Math.round((POWER[next.n] / POWER[g.n] - 1) * 100)} % y un hueco más para gemas` : tellStats(statsOf(next)), cost, bag, () => act(['mejorar', key, where])), gearRarity(cost ? next : g));
         };
         list.append(heading('Lo que llevas puesto'), ...SLOTS.filter((s) => me.eq[s]).map((s) => better(me.eq[s]!, s)), heading('Herramientas'), ...craft('taller', key));
         if (me.pack.length) list.append(heading('Piezas sueltas'), ...me.pack.map((g, i) => better(g, i)));
@@ -541,8 +551,65 @@ export function createUi(icon: (name: string, custom?: THREE.BufferGeometry) => 
     text($('#raid span'), raid.wave ? `${raid.left === 1 ? 'Queda 1 enemigo' : `Quedan ${raid.left} enemigos`}${raid.wave < WAVES ? ` · siguiente en ${left} s` : ''}` : `Llegan en ${left} s ${heading8(raid.a)}`);
   }
 
+  // --- Reparto a dados ---
+  const cards = new Map<number, { e: HTMLElement; sign: string }>(), chosen = new Set<number>(), WORDS = ['Pasa', 'Codicia', 'Necesidad'];
+  const VOTES = [[NEED, 'Necesidad', '3', '←'], [GREED, 'Codicia', '4', '→'], [PASS, 'Pasar', '5', 'R3']] as const;
+  let ask: number | null = null; // el que responden las teclas
+  function cast(id: number, v: number) { if (!chosen.has(id) && act(['tirar', id, v])) chosen.add(id); }
+  function rolls(view: View, device: Device) {
+    const me = view.me?.id ?? -1, open = (r: Roll) => r.win === undefined && r.v[r.who.indexOf(me)] === -1 && !chosen.has(r.id);
+    const mine = view.rolls.filter((r) => r.who.includes(me)), waiting = mine.filter(open), done = mine.filter((r) => !open(r));
+    // Primero lo que falta por elegir; de lo elegido, antes lo ya resuelto.
+    const shown = [...waiting.slice(0, 3), ...done.sort((a, b) => Number(b.win !== undefined) - Number(a.win !== undefined))].slice(0, 4);
+    for (const id of chosen) if (!mine.some((r) => r.id === id)) chosen.delete(id);
+    ask = waiting[0]?.id ?? null;
+    const keys = $('#build').hidden || device === 'mando', name = (id: number) => (id === me ? 'Tú' : view.players.find((p) => p.id === id)?.name ?? 'Se fue');
+    for (const [id, c] of cards) if (!shown.some((r) => r.id === id)) { c.e.remove(); cards.delete(id); }
+    shown.forEach((r, i) => {
+      const c = cards.get(r.id) ?? { e: el('div', 'roll'), sign: '' }, first = r.id === ask, more = first ? waiting.length - Math.min(3, waiting.length) : 0;
+      const sign = JSON.stringify([r.v, r.win, first && keys, open(r), device, more]);
+      if (!cards.has(r.id)) cards.set(r.id, c);
+      if ($('#rolls').children[i] !== c.e) $('#rolls').insertBefore(c.e, $('#rolls').children[i] ?? null);
+      if (sign !== c.sign) {
+        c.sign = sign;
+        rim(c.e, rarityOf(r));
+        c.e.classList.toggle('first', first);
+        const k = r.gear?.k ?? r.k, words = el('div'), what = r.gear ? gearNote(r.gear) : GEMS[r.k as Gem]?.note ?? '';
+        words.append(el('b', '', r.gear ? gearName(r.gear) : `${nameOf(r.k as Item | Gem)}${r.n > 1 ? ` ×${r.n}` : ''}`));
+        if (r.win !== undefined) {
+          const best = Math.max(...r.v);
+          words.append(el('strong', '', r.win < 0 ? 'Nadie lo quiere: queda en el suelo' : `${r.win === me ? 'Te lo llevas' : `Se lo lleva ${name(r.win)}`} · ${WORDS[best]}`));
+          if (r.dice) words.append(el('small', '', [...r.dice].sort((a, b) => b[1] - a[1]).map(([id, n]) => `${name(id)} ${n}`).join(' · ')));
+        } else {
+          words.append(el('small', '', what));
+          if (open(r)) {
+            const row = el('div', 'votes');
+            row.append(...VOTES.map(([v, label, key, pad]) => {
+              const b = el('button', v === NEED ? '' : 'soft', label) as HTMLButtonElement;
+              b.tabIndex = -1; // el foco es del juego: el espacio debe seguir rodando
+              if (first && keys) b.prepend(el('kbd', '', device === 'mando' ? pad : key));
+              b.addEventListener('pointerdown', (e) => { e.preventDefault(); if (e.button === 0) cast(r.id, v); });
+              return b;
+            }));
+            words.append(row);
+          }
+          const said = r.who.flatMap((id, n) => (r.v[n] >= 0 ? [`${name(id)}: ${WORDS[r.v[n]].toLowerCase()}`] : []));
+          if (said.length || !open(r)) words.append(el('small', '', said.join(' · ') || 'Esperando a los demás'));
+          if (more) words.append(el('small', '', `Y ${more} más por repartir`));
+          words.append(el('div', 'time'));
+          words.lastElementChild!.append(el('i'));
+        }
+        c.e.replaceChildren(img(k), words);
+      }
+      const time = c.e.querySelector('.time');
+      if (time) fill(time, r.t / ROLL_TIME);
+    });
+  }
+
   let mapIn = 0;
   return {
+    /** Elige en el reparto que toca, si hay alguno. */
+    vote(v: number) { if (ask !== null) cast(ask, v); },
     got, say, title, show, turn, building,
     get open() { return open; },
     setLand(next: Land) {
@@ -592,6 +659,7 @@ export function createUi(icon: (name: string, custom?: THREE.BufferGeometry) => 
           (e.firstElementChild as HTMLImageElement).hidden = !g;
           if (g) (e.firstElementChild as HTMLImageElement).src = icons.get(g.k)!;
           e.title = g ? gearName(g) : 'Sin arma secundaria';
+          if (g) rim(e, gearRarity(g)); else e.style.removeProperty('--q');
           text(e.lastElementChild!, ROMAN[g?.n ?? 0]);
           e.querySelector('em')!.replaceChildren(...(g?.g ?? []).filter((o) => o !== null).map((o) => { const d = el('i'); d.style.background = GEMS[o].color; return d; }));
         });
@@ -616,6 +684,7 @@ export function createUi(icon: (name: string, custom?: THREE.BufferGeometry) => 
         if ((mapIn -= dt) <= 0) { mapIn = 0.1; clouds(); drawMap(mini, me.x, me.z, 2.4, view, false); }
       }
       clock(view);
+      rolls(view, device);
       const boss = view.enemies.find((e) => isBoss(e.k) && e.mad);
       $('#boss').hidden = !boss;
       if (boss) { text($('#boss b'), CAVES.find((o) => o.boss === boss.k)?.bossName ?? 'El Minotauro'); fill($('#boss .bar'), boss.hp / boss.top); $('#boss').classList.toggle('rage', boss.rage); }
