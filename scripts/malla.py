@@ -242,3 +242,16 @@ def cuerpo(m, arriba, abajo, ancho, pinta, largo=(0.5, -0.36), anillos=60, seg=2
     t, ang = np.concatenate([t, t[-1:]]), np.concatenate([ang, ang[-1:]])
     m.rejilla(P, pinta(t, np.cos(ang), P), brillo, 0.0, cerrar=True)
     return sup
+
+
+def aligera(razones, resto=1.0):
+    """Quita triángulos a lo ya creado, con su color horneado: {pieza: fracción que queda}. Llamar al final del script.
+    Lo que se repite en pantalla (muros, estacas, suelos) no debería pasar de 4.000."""
+    for o in bpy.context.scene.objects:
+        k = razones.get(o.name, resto)
+        if o.type != "MESH" or k >= 1:
+            continue
+        mod = o.modifiers.new("aligera", "DECIMATE")
+        mod.ratio = k
+        final = o.evaluated_get(bpy.context.evaluated_depsgraph_get()).data
+        print(f"  {o.name}: quedan {sum(len(q.vertices) - 2 for q in final.polygons)}")

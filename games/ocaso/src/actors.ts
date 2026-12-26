@@ -28,10 +28,11 @@ export async function loadModels(progress: (done: number) => void) {
     progress(++ready / all);
   })]);
 }
-/** El material con textura del héroe o de su arsenal. */
-export const textured = (model: 'heroe' | 'arsenal', tint: string) => {
+/** El material con textura del héroe, de su arsenal o de lo que lleva fuego. */
+export const textured = (model: 'heroe' | 'arsenal' | 'fuegos', tint: string) => {
   let skin!: THREE.MeshStandardMaterial;
   scenes.get(model)!.traverse((o) => { if (o instanceof THREE.Mesh) skin = o.material as THREE.MeshStandardMaterial; });
+  if (model === 'fuegos') return lifeMaterial(tint, 0.1, 'madera', skin);
   return lifeMaterial(tint, model === 'heroe' ? 0.18 : 0.3, model === 'heroe' ? 'traje' : 'acero', skin);
 };
 export const geometry = (name: string) => {
@@ -39,6 +40,10 @@ export const geometry = (name: string) => {
   if (!g) throw new Error(`Falta el modelo ${name}`);
   return g;
 };
+
+let forged: ReturnType<typeof lifeMaterial> | undefined;
+/** Antorchas, hogueras, hornos y braseros comparten textura; lo demás va por color de vértice: `plain`. */
+export const materialOf = (name: string, plain: THREE.Material) => (geometry(name).attributes.color ? plain : (forged ??= Object.assign(textured('fuegos', '#ded8d4'), { side: THREE.FrontSide, shadowSide: THREE.DoubleSide })));
 
 const stringMat = new THREE.LineBasicMaterial({ color: '#e9dfc8' });
 // Silueta de jugadores y enemigos a través de las ruinas: se pinta después del escenario y antes que el cuerpo.

@@ -5,7 +5,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).parent))
 import numpy as np
 from _figura import Figura
-from malla import TAU, mezcla, rgb, ruido, suave
+from malla import TAU, aligera, mezcla, rgb, ruido, suave
 
 MARMOL, MARMOL2, SOMBRA = rgb("#e9dcc3"), rgb("#bfa98a"), rgb("#7d6a58")
 MUSGO, MUSGO2 = rgb("#8a8a56"), rgb("#5f6a3c")
@@ -99,21 +99,6 @@ for i in range(3):  # piedras sueltas
     r = np.array([(0.2, 0.15, 0.12), (0.13, 0.16, 0.09), (0.3, 0.24, 0.2)][i])
     m.esfera((0, 0, r[2] * 0.5), r, lambda D: piedra(D * r, 1.0, i * 2.0), n=16, m=22, deforma=lambda D: 1 + 0.3 * ruido(D, 0.9, 2, i * 5.0))
     m.objeto(f"piedra{i + 1}", ao=0.5, alcance=0.3, lejos=0)
-
-m = Figura()  # brasero de tres patas
-for k in range(3):
-    a = k * TAU / 3
-    d = np.array([np.cos(a), np.sin(a), 0])
-    m.tubo([d * 0.42 + [0, 0, 0.02], d * 0.3 + [0, 0, 0.35], d * 0.2 + [0, 0, 0.75], d * 0.34 + [0, 0, 1.2]], [0.035, 0.03, 0.03, 0.035], HIERRO, seg=10, brillo=0.7)
-    m.bloque(d * 0.45 + [0, 0, 0.035], (0.07, 0.07, 0.04), HIERRO, brillo=0.7, n=8, m=12)
-m.aro((0, 0, 0.7), 0.2, 0.2, 0.02, ORO, brillo=1.0)
-m.torno([(1.42, 0.36, 0.36), (1.45, 0.47, 0.47), (1.41, 0.5, 0.5), (1.3, 0.43, 0.43), (1.17, 0.26, 0.26), (1.12, 0.06, 0.06)], lambda t, a, P: mezcla(lleno(HIERRO, P), lleno(ORO, P), suave(1.38, 1.42, P[..., 2])), seg=36, anillos=22, brillo=0.8)
-rng = np.random.default_rng(1)
-for k in range(16):  # brasas
-    a, r = rng.uniform(0, TAU), 0.33 * np.sqrt(rng.random())
-    m.esfera((r * np.cos(a), r * np.sin(a), 1.43), (0.075, 0.06, 0.05), mezcla(rgb("#3a1a10")[None], rgb("#ff7a22")[None] * 3, [rng.random()])[0], n=6, m=8)
-m.objeto("brasero", ao=0.6, alcance=0.3, lejos=0)
-
 
 def anfora(m, k=1.0, rota=False):
     perfil = [(0.78, 0.09, 0.09), (0.76, 0.115, 0.115), (0.72, 0.08, 0.08), (0.62, 0.075, 0.075), (0.54, 0.17, 0.17), (0.42, 0.225, 0.225), (0.25, 0.18, 0.18), (0.08, 0.09, 0.09), (0.0, 0.1, 0.1)]
@@ -312,3 +297,5 @@ for k in range(3):  # peñascos de las paredes de una cueva
     pena(m, (0, 0, 0.75), ((0.95, 0.8, 1.35), (0.85, 1.0, 1.0), (1.0, 0.85, 1.15))[k], 600.0 + k * 7, n=26, seg=36, musgo=0.0)
     pena(m, ((0.7, -0.5, 0.3), (-0.6, 0.6, 0.35), (0.55, 0.65, 0.25))[k], (0.45, 0.5, 0.5), 640.0 + k * 7, n=16, seg=24, musgo=0.0)
     m.objeto(f"pena{k + 1}", ao=0.7, alcance=0.5, lejos=0)
+
+aligera({"cristal": 1, "piedra1": 1, "piedra2": 1, "piedra3": 1, "anfora": 0.6, "anfora_rota": 0.6, "pena1": 0.7, "pena2": 0.7, "pena3": 0.7, "boca": 0.35}, 0.4)

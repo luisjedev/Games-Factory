@@ -96,7 +96,7 @@ export function createFx(stage: Stage, labels: HTMLElement) {
     labels.append(el);
     return { el, x: 0, y: 0, z: 0, t: 9 };
   });
-  let nextLabel = 0, ember = 0;
+  let nextLabel = 0;
   const falling: { a: Actor; t: number; dx: number; dz: number }[] = [];
 
   function project(el: HTMLElement, x: number, y: number, z: number, scale = 1) {
@@ -246,17 +246,6 @@ export function createFx(stage: Stage, labels: HTMLElement) {
         f.m.removeFromParent();
         f.m.material.dispose();
         trails.splice(i, 1);
-      }
-      // Pavesas de los braseros.
-      if ((ember += dt) > 0.09) {
-        ember = 0;
-        const fires = stage.fires, f = fires[Math.floor(Math.random() * fires.length)];
-        if (f) {
-          burst(f.x + (Math.random() - 0.5) * 0.4, f.y, f.z, 1, '#ff8a30', 0.7, 0.6, 3);
-          const b = bits[(next + SPARKS - 1) % SPARKS];
-          b.g = -1.2;
-          b.life = b.max = 1.3 + Math.random();
-        }
       }
       bits.forEach((b, i) => {
         if (b.life <= 0) return;

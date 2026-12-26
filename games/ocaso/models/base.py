@@ -6,7 +6,7 @@ sys.path.insert(0, str(Path(__file__).parent))
 import numpy as np
 from _figura import Figura
 from _madera import CUERDA, HIERRO, ORO, ROBLE, ROBLE2, VIEJA, VIEJA2, YESO, YESO2, canto, lleno, tronco, viga
-from malla import TAU, mezcla, rgb, ruido, suave
+from malla import TAU, aligera, mezcla, rgb, ruido, suave
 
 rng = np.random.default_rng(4)
 
@@ -106,21 +106,6 @@ for z, y in ((0.45, 0.13), (0.95, 0.12)):
             m.aro((-0.84 + k * 0.336, 0.05, z - 0.02 + j * 0.035), 0.14, 0.16, 0.017, CUERDA * (0.8 + 0.2 * (j % 2)), seg=12)
 m.objeto("estacas", ao=0.7, alcance=0.25, lejos=0)
 
-m = Figura()  # antorcha de pie
-for k in range(6):
-    a = k * TAU / 6
-    canto(m, (0.13 * np.cos(a), 0.13 * np.sin(a), 0.04), (0.09, 0.075, 0.075), sem=60.0 + k, n=10, seg=14)
-tronco(m, (0, 0, -0.05), (0.02, 0, 1.42), 0.045, sem=66.0)
-for k in range(5):
-    a = k * TAU / 5
-    d = np.array([np.cos(a), np.sin(a), 0])
-    m.tubo([d * 0.04 + [0.02, 0, 1.3], d * 0.12 + [0.02, 0, 1.4], d * 0.14 + [0.02, 0, 1.56], d * 0.19 + [0.02, 0, 1.63]], 0.012, HIERRO, seg=8, brillo=0.7)
-m.aro((0.02, 0, 1.47), 0.13, 0.13, 0.014, HIERRO, brillo=0.7)
-for k in range(9):
-    a = k * 2.4
-    m.esfera((0.02 + 0.06 * np.cos(a), 0.06 * np.sin(a), 1.44 + 0.015 * (k % 3)), (0.06, 0.05, 0.06), mezcla(rgb("#2a1510")[None], rgb("#ff7a22")[None] * 3, [(k % 3) / 2])[0], n=8, m=10)
-m.objeto("antorcha", ao=0.5, alcance=0.2, lejos=0)
-
 m = Figura()  # taller: banco con herramientas y yunque
 for x in (-0.33, 0.27):
     for y in (-0.62, 0.62):
@@ -147,26 +132,6 @@ for k in range(9):  # virutas
 tronco(m, (-0.1, -0.5, 0.36), (-0.05, 0.5, 0.36), 0.09, sem=83.0)
 tronco(m, (0.1, -0.48, 0.35), (0.12, 0.46, 0.35), 0.08, sem=84.0)
 m.objeto("taller", ao=0.75, alcance=0.4, lejos=0)
-
-m = Figura()  # hoguera con olla
-for k in range(10):
-    a = k * TAU / 10
-    canto(m, (0.47 * np.cos(a), 0.47 * np.sin(a), 0.07), (0.15, 0.12, 0.13), sem=90.0 + k, n=12, seg=18, musgo=0.1, oscuro=rgb("#4a423a"))
-for k in range(5):
-    a = k * TAU / 5 + 0.3
-    tronco(m, (0.36 * np.cos(a), 0.36 * np.sin(a), 0.05), (0.05 * np.cos(a), 0.05 * np.sin(a), 0.28), 0.05, sem=100.0 + k, corteza=rgb("#3a2a20"), corteza2=rgb("#15100d"), testa=rgb("#ff7a22") * 1.6)
-for k in range(14):
-    a, r = rng.uniform(0, TAU), 0.3 * np.sqrt(rng.random())
-    m.esfera((r * np.cos(a), r * np.sin(a), 0.03), (0.06, 0.05, 0.04), mezcla(rgb("#241410")[None], rgb("#ff6a18")[None] * 2.6, [rng.random()])[0], n=6, m=8)
-for k in range(3):
-    a = k * TAU / 3 + 0.5
-    m.tubo([(0.56 * np.cos(a), 0.56 * np.sin(a), 0.0), (0.02 * np.cos(a), 0.02 * np.sin(a), 1.32)], 0.026, HIERRO, seg=10, brillo=0.6)
-m.tubo([(0, 0, 1.3), (0, 0, 0.98)], 0.012, HIERRO * 1.4, seg=8, brillo=0.8)
-m.torno([(0.88, 0.20, 0.20), (0.9, 0.235, 0.235), (0.86, 0.215, 0.215), (0.74, 0.25, 0.25), (0.62, 0.2, 0.2), (0.56, 0.05, 0.05)], lambda t, a, P: mezcla(lleno(HIERRO * 0.7, P), lleno(HIERRO * 1.5, P), suave(0.6, 0.92, P[..., 2])), seg=30, anillos=20, brillo=0.55)
-m.esfera((0, 0, 0.885), (0.2, 0.2, 0.02), rgb("#9a5a2c"), n=8, m=24, brillo=0.3)
-m.tubo([(0.22 * np.cos(q), 0, 0.88 + 0.13 * np.sin(q)) for q in np.linspace(0, np.pi, 12)], 0.011, HIERRO * 1.4, seg=8, brillo=0.8)
-m.objeto("hoguera", ao=0.7, alcance=0.35, lejos=0)
-
 
 def arcon(nombre, k, claro, oscuro, metal, brillo, joyas=False, abierto=False, parte=None):
     """Arcón de tapa curva; se abre hacia +X. `parte`: solo "base" o solo "tapa", esta con la bisagra en el origen."""
@@ -423,36 +388,6 @@ for x, y in ((-0.22, -0.2), (0.24, 0.22), (0.24, -0.24)):  # vasos
 m.objeto("mesa", ao=0.6, alcance=0.2, lejos=0)
 
 BARRO, BARRO2 = rgb("#b06a44"), rgb("#5e3523")
-m = Figura()  # horno de fundición: torre de barro sobre piedra, con la boca hacia +X
-for k in range(13):
-    a = k * TAU / 13
-    if abs(np.angle(np.exp(1j * a))) > 0.45:
-        canto(m, (0.62 * np.cos(a), 0.62 * np.sin(a), 0.09), (0.2, 0.17, 0.17), sem=300.0 + k, n=14, seg=20, musgo=0.1)
-
-
-def barro(t, a, P):
-    c = mezcla(lleno(BARRO2, P), lleno(BARRO, P), suave(-0.35, 0.35, ruido(P, 5, 3)))
-    c = mezcla(c, lleno(rgb("#231713"), P), 0.85 * suave(1.25, 1.75, P[..., 2] + 0.12 * ruido(P, 6, 2)))
-    return mezcla(c, lleno(rgb("#231713"), P), 0.8 * suave(0.62, 0.3, np.hypot(P[..., 1] / 1.0, P[..., 2] - 0.45)) * (P[..., 0] > 0.2))
-
-
-m.torno([(1.2, 0.05, 0.05), (1.3, 0.15, 0.15), (1.7, 0.19, 0.19), (1.76, 0.235, 0.235), (1.7, 0.28, 0.28), (1.5, 0.29, 0.29), (1.15, 0.38, 0.38), (0.75, 0.53, 0.53), (0.4, 0.6, 0.6), (0.0, 0.63, 0.63)], barro, seg=54, anillos=50, brillo=0.12)
-for z, r in ((1.42, 0.325), (0.98, 0.465)):  # aros de hierro
-    m.tubo([(r * np.cos(q), r * np.sin(q), z) for q in np.linspace(0, TAU, 40)], 0.022, HIERRO, seg=8, brillo=0.7)
-m.esfera((0.5, 0, 0.32), (0.17, 0.2, 0.27), rgb("#140b08"), n=16, m=22, brillo=0.05)
-for k in range(12):  # brasas
-    m.esfera((rng.uniform(0.56, 0.74), rng.uniform(-0.15, 0.15), 0.06 + rng.uniform(0, 0.05)), (0.05, 0.045, 0.04), mezcla(rgb("#241410")[None], rgb("#ff6a18")[None] * 2.4, [rng.random()])[0], n=8, m=10)
-for k in range(7):  # arco de la boca
-    q = np.pi * (k + 0.5) / 7
-    L = np.array([[1.0, 0, 0], [0, -np.sin(q), np.cos(q)], [0, np.cos(q), np.sin(q)]])
-    m.bloque((0.6, 0.29 * np.cos(q), 0.32 + 0.29 * np.sin(q)), (0.13, 0.06, 0.075), PIEDRA * rng.uniform(0.62, 0.85), forma=0.25, ejes=L, n=12, m=20)
-for s in (-1, 1):
-    m.bloque((0.6, 0.3 * s, 0.17), (0.14, 0.08, 0.16), PIEDRA * rng.uniform(0.62, 0.82), forma=0.22, n=12, m=22)
-for k, (y, z) in enumerate(((0.55, 0.05), (0.7, 0.05), (0.62, 0.14))):  # lingotes al lado
-    m.bloque((0.45, y, z), (0.15, 0.06, 0.042), mezcla(rgb("#8d929c")[None], rgb("#c9ced6")[None], [k / 2])[0], forma=0.22, brillo=0.95, n=12, m=22)
-m.objeto("horno", ao=0.75, alcance=0.35, lejos=0)
-
-
 m = Figura()  # puesto del mercader: mostrador delante (+X), toldo detrás y mercancía
 TELA, TELA2, MORADO = rgb("#efe2c2"), rgb("#b23a26"), rgb("#6b3f86")
 for s in (-1, 1):
@@ -497,3 +432,5 @@ for x, y, e, c in ((-0.75, 0.85, 1.0, "#c9ad78"), (-0.45, 1.05, 0.8, "#b3935c"),
     m.tubo([(x + 0.055 * np.cos(q), y + 0.055 * np.sin(q), 0.54 * e) for q in np.linspace(0, TAU, 17)], 0.012, CUERDA, seg=6)
 m.objeto("puesto", ao=0.7, alcance=0.3, lejos=0)
 
+# Se modela con detalle de sobra para el color y la oclusión; lo que se dibuja va aligerado. La antorcha, la hoguera y el horno, en fuegos.py.
+aligera({"estacas": 0.2, "muro": 0.34, "sillar": 0.28, "suelo": 0.4, "puesto": 0.4, "mesa": 0.3, "taller": 0.4, "poste": 0.7, "pilar": 0.45, "cosecha": 0.4}, 0.42)

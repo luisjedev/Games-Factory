@@ -1,22 +1,25 @@
 // Terreno de la isla: suelo, mar, calzada, ruinas, recursos y hierba. Se monta por parcelas alrededor de la cámara.
 import * as THREE from 'three';
-import { geometry } from './actors.ts';
-import { NOISE, bump, floors, leafMaterial, lifeMaterial, wind } from './material.ts';
+import { geometry, materialOf } from './actors.ts';
+import { firelit, type Fire } from './fuego.ts';
+import { bump, floors, leafMaterial, lifeMaterial, wind } from './material.ts';
 import { noise, rand, spot, type Land } from './land.ts';
+import { NOISE2 } from './ruido.ts';
 import type { Stage } from './scene.ts';
 
 type Place = { x: number; z: number; s: number; r: number; node?: number };
 const PLOT = 16, SIGHT = 32, FORGET = 46; // lado de una parcela, y a qué distancia se monta y se retira
 const MASK = 1024, SPAN = 280; // máscara del suelo: píxeles y metros que cubre
 
-export const GROUND = /* glsl */`${NOISE}
-  float gn(vec2 p){ return noise(vec3(p + 200.0, 3.7)); }
+export const GROUND = /* glsl */`${NOISE2}
+  float gn(vec2 p){ return n2(p + 200.0); }
   // Cada octava va girada: alineadas, el ruido de valor enseña su cuadrícula.
   float grain(vec2 p){ return gn(p * 2.3) * 0.5 + gn(mat2(0.80, 0.60, -0.60, 0.80) * p * 5.7) * 0.32 + gn(mat2(0.28, 0.96, -0.96, 0.28) * p * 13.0) * 0.18; }`;
 
 function groundMaterial(mask: THREE.Texture) {
   const m = new THREE.MeshStandardMaterial({ roughness: 0.96 });
   m.onBeforeCompile = (s) => {
+    firelit(s);
     s.uniforms.uMask = { value: mask };
     s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nvarying vec2 vG;')
       .replace('#include <begin_vertex>', '#include <begin_vertex>\nvG = position.xz;');
@@ -28,7 +31,7 @@ function groundMaterial(mask: THREE.Texture) {
         vec3 grass = mix(vec3(0.052, 0.068, 0.020), vec3(0.115, 0.128, 0.040), gn(vG * 0.5) * 0.6 + gr * 0.5);
         vec3 dirt = mix(vec3(0.135, 0.088, 0.052), vec3(0.265, 0.185, 0.112), gr * 0.75 + gn(vG * 0.7) * 0.35);
         float grit = smoothstep(0.80, 0.86, gn(vG * 11.0));
-        dirt = mix(dirt, vec3(0.36, 0.30, 0.22), grit * 0.55);
+        dirt = mix(dirt, vec3(0.33, 0.27, 0.19), grit * 0.35);
         dirt = mix(dirt, vec3(0.10, 0.068, 0.042), mk.g * 0.55); // tierra oscura entre las losas
         // Playa: arena clara, oscura donde la moja el agua.
         float shore = (mk.b - 0.5) * 64.0 + (gr - 0.5) * 2.5;
@@ -126,6 +129,7 @@ export function createTerrain(stage: Stage) {
   mask.magFilter = mask.minFilter = THREE.LinearFilter;
   const ground = new THREE.Mesh(new THREE.PlaneGeometry(300, 300, 150, 150).rotateX(-Math.PI / 2), groundMaterial(mask));
   ground.receiveShadow = true;
+  ground.renderOrder = 0.5; // después de lo que lo tapa y antes de las siluetas (1)
   const sea = new THREE.Mesh(new THREE.PlaneGeometry(420, 420).rotateX(-Math.PI / 2), seaMaterial(mask));
   sea.position.y = -0.12;
   sea.renderOrder = -1;
@@ -227,7 +231,7 @@ export function createTerrain(stage: Stage) {
     // --- Ruinas y recursos ---
     const things = new Map<string, Place[]>(), stumps: Place[] = [];
     const put = (name: string, o: Place) => { if (things.has(name)) things.get(name)!.push(o); else things.set(name, [o]); };
-    const fires: { x: number; y: number; z: number; size: number }[] = [];
+    const fires: Fire[] = [];
     land!.sites.forEach(({ arca }, i) => { // el arca de cada ruina: la llena y, saqueada, la abierta
       const o = land!.props.find((q) => q.name === 'arca' && q.x === arca.x && q.z === arca.z);
       if (!o || !inside(o)) return;
@@ -239,8 +243,8 @@ export function createTerrain(stage: Stage) {
     });
     for (const o of land!.props) if (o.name !== 'arca' && inside(o)) {
       put(o.name, { x: o.x, z: o.z, s: 1, r: o.a });
-      if (o.name === 'boca') for (const s of [-1, 1]) fires.push({ x: o.x + (1 + s * 1.28) * Math.SQRT1_2, y: 1.78, z: o.z + (1 - s * 1.28) * Math.SQRT1_2, size: 0.5 });
-      if (o.name === 'brasero') fires.push({ x: o.x, y: 2.2, z: o.z, size: 1 });
+      if (o.name === 'boca') for (const s of [-1, 1]) fires.push({ x: o.x + (1 + s * 1.28) * Math.SQRT1_2, y: 1.4, z: o.z + (1 - s * 1.28) * Math.SQRT1_2, size: 0.5, kind: 'antorcha' });
+      if (o.name === 'brasero') fires.push({ x: o.x, y: 1.3, z: o.z, size: 0.85 });
     }
     stage.setFires(p.key, fires);
     land!.nodes.forEach((o, i) => {
@@ -251,7 +255,7 @@ export function createTerrain(stage: Stage) {
     });
     for (const [name, list] of things) {
       const green = /^(cipres|olivo|mata|higuera)/.test(name);
-      instanced(p, name, list, green ? leaves : name === 'rama' ? wood : stone, true, green ? 0.25 : 0.12);
+      instanced(p, name, list, green ? leaves : materialOf(name, name === 'rama' ? wood : stone), true, green ? 0.25 : 0.12);
     }
     if (stumps.length) {
       const m = instanced(p, 'tocon', stumps.map((o) => ({ ...o, node: undefined })), stone)!;

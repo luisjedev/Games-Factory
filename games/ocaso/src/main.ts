@@ -1045,6 +1045,26 @@ if (testing) {
       p.z = 17;
       snapCamera = true;
     },
+    /** Una finca de muchas horas: casa grande, cerca doble, fuegos por todas partes y los hornos fundiendo. Para medir el rendimiento. */
+    finca: () => {
+      const w = begin().world, p = w.players[0], go = (k: (typeof PIECE_LIST)[number], key: string, turn = 0) => w.land.apply(['b', key, k, turn]);
+      w.wild = 1e9;
+      Object.assign(p, { x: 13, z: 21, bag: { madera: 90, mineral: 30, carne: 20 } });
+      w.land.nodes.forEach((o, i) => { if (Math.hypot(o.x - 13, o.z - 12) < 21) w.land.gone.set(i, Infinity); });
+      for (let i = 3; i < 10; i++) for (let j = 3; j < 8; j++) { go('suelo', `s|${i}|${j}`); go('tejado', `t|${i}|${j}`); }
+      for (let i = 3; i < 10; i++) { go('sillar', `h|${i}|3`); go(i === 6 ? 'puerta' : 'muro', `h|${i}|8`); }
+      for (let j = 3; j < 8; j++) { go('muro', `v|3|${j}`); go('muro', `v|10|${j}`); }
+      for (const [i, j] of [[3, 3], [6, 3], [9, 3], [3, 7], [9, 7], [5, 8], [7, 8], [1, 8], [11, 8], [1, 4], [11, 4], [3, 11], [6, 11], [9, 11]]) go('antorcha', `m|${i}|${j}`);
+      go('hoguera', 'm|5|5'); go('hoguera', 'm|4|10'); go('horno', 'm|8|4', 3); go('horno', 'm|9|5', 3); go('horno', 'm|9|10', 3);
+      for (const [k, n] of [['m|8|4', 5], ['m|9|5', 5], ['m|9|10', 5]] as const) w.land.apply(['j', k, { k: 'hierro', n, at: w.time + 1e5 }]);
+      for (let i = 4; i < 8; i++) go('cofre', `m|${i}|3`);
+      go('cama', 'm|3|5', 1); go('cama', 'm|3|4', 1); go('taller', 'm|7|6', 3); go('mesa', 'm|5|6'); go('estandarte', 'm|8|8');
+      for (let i = 1; i < 12; i++) { go('estacas', `h|${i}|12`); go('estacas', `h|${i}|1`); }
+      for (let j = 1; j < 12; j++) { go('estacas', `v|1|${j}`); go('estacas', `v|12|${j}`); }
+      for (const [i, j] of [[2, 11], [11, 11], [2, 2], [11, 2]]) go('escorpion', `m|${i}|${j}`);
+      for (let i = 5; i < 9; i++) go('huerto', `m|${i}|10`);
+      snapCamera = true;
+    },
   };
   Object.assign(window, {
     __THREE_GAME_TEST_HOOKS__: {
@@ -1074,6 +1094,8 @@ if (testing) {
       head: () => actors.get(view.me!.id)!.rig.get('head').pos.y,
       /** Retrato y medidas del jugador, suelto en un estudio: `herramientas/estudio.mjs`. */
       studio: async (views: [number, number][], size?: number, wide?: number) => { const me = view.me!; return (await import('./estudio.ts')).studio(actors.get(me.id)!, me.a, views, size, wide); },
+      /** El escenario, para medir quitando cosas: `herramientas/rendimiento.mjs`. */
+      stage: () => stage,
       lair: () => { const { x, z } = land.sites[land.lair]; return { x, z }; },
       zoom: (distance = 28) => { far = distance; snapCamera = true; },
       /** Quita los enemigos y no deja que vengan más, para probar sin sobresaltos. */

@@ -1,6 +1,6 @@
 // El interior de una cueva: roca sacada de la misma medida con la que se choca, y lo que hay dentro.
 import * as THREE from 'three';
-import { geometry } from './actors.ts';
+import { geometry, materialOf } from './actors.ts';
 import { CAVES, caveAt, type Den } from './cuevas.ts';
 import { noise, type Land, type Vec } from './land.ts';
 import { lifeMaterial } from './material.ts';
@@ -104,7 +104,7 @@ export function createCaves(stage: Stage, mat: THREE.Material) {
     small.forEach((l, i) => put(`pena${i + 1}`, l, boulder));
     boulder.color.set(SHADE[den.i]);
     put('estalagmita', den.rocks.map((o) => ({ ...o, s: o.r / 0.75 })), stone);
-    put('brasero', den.fires, mat);
+    put('brasero', den.fires, materialOf('brasero', mat));
     put(CAVES[den.i].decor, den.decor.map((o) => ({ ...o, a: o.a + Math.PI / 2 })), mat);
     // Cristales al pie de las paredes: dan color sin ser luces.
     const n = noise(land.seed ^ 77), gems: (Vec & { a: number; s: number })[] = [];
@@ -113,7 +113,7 @@ export function createCaves(stage: Stage, mat: THREE.Material) {
     group.add(exit(den.rooms[0]), night, way = exit(last));
     night.position.set(den.rooms[0].x, -0.6, den.rooms[0].z);
     stage.scene.add(group);
-    stage.setFires('gruta', den.fires.map((o) => ({ x: o.x, y: 2.2, z: o.z, size: 1 })));
+    stage.setFires('gruta', den.fires.map((o) => ({ x: o.x, y: 1.3, z: o.z, size: 0.85 })));
   }
   return {
     /** Dice si se está bajo tierra. */

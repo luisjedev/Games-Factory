@@ -1,7 +1,8 @@
 // Lo construido por los jugadores: instancias de cada pieza, puertas que se abren, tejados y la pieza por poner.
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import { geometry } from './actors.ts';
+import { geometry, materialOf } from './actors.ts';
+import { block, unblock, type Fire } from './fuego.ts';
 import { pieceInfo, recipeOf, type Piece } from './items.ts';
 import { CELL, spot, type Land, type Vec } from './land.ts';
 import { lifeMaterial } from './material.ts';
@@ -11,6 +12,9 @@ import type { Terrain } from './terrain.ts';
 
 const WALL = 2.5, RISE = 1.15, N = 32, EAVES = 0.13; // alto del muro, subida por celda, vértices por lado y alero
 const TILE = 0.4, ROW = 0.45;
+
+/** Piezas macizas: por dentro no se ven. La sombra, por las dos caras, que el tejado es una lámina. */
+const solid = <M extends THREE.Material>(m: M) => Object.assign(m, { side: THREE.FrontSide, shadowSide: THREE.DoubleSide });
 
 /** Tejado a cuatro aguas de una planta cualquiera: la altura es la distancia al borde. Las tejas son relieve real. */
 export function roofGeometry(cells: [number, number][]) {
@@ -87,7 +91,7 @@ function regions(land: Land) {
 
 export function createBase(stage: Stage, terrain: Terrain) {
   const { scene } = stage;
-  const wood = lifeMaterial('#ffffff', 0.12, 'madera'), rock = lifeMaterial('#ffffff', 0.12, 'piedra');
+  const wood = solid(lifeMaterial('#ffffff', 0.12, 'madera')), rock = solid(lifeMaterial('#ffffff', 0.12, 'piedra'));
   const LID = { x: 0.36, y: 0.51 }; // bisagra del cofre, medida desde su centro
   const HEAD = 1.02; // altura del eje del escorpión
   /** La pieza entera, con sus partes móviles, para el icono y para enseñar dónde irá. */
@@ -103,10 +107,10 @@ export function createBase(stage: Stage, terrain: Terrain) {
   let guns: Gun[] = [], crops: { m: THREE.Mesh; key: string; k: number }[] = [];
   let group = new THREE.Group(), land: Land | null = null, rev = -1;
   scene.add(group);
-  type Door = { m: THREE.Mesh; x: number; z: number; turn: number; open: number; side: number };
+  type Door = { m: THREE.Mesh; x: number; z: number; turn: number; open: number; side: number; shut: boolean };
   let lids: { m: THREE.Mesh; key: string; open: number }[] = [];
-  let still: Parameters<Stage['setFires']>[1] = [], lit = ''; // fuegos fijos, y qué hornos arden
-  const ovens = new Map<string, Parameters<Stage['setFires']>[1][number]>();
+  let still: Fire[] = [], lit = ''; // fuegos fijos, y qué hornos arden
+  const ovens = new Map<string, Fire>();
   let doors: Door[] = [], roofs: { m: THREE.Mesh<THREE.BufferGeometry, ReturnType<typeof lifeMaterial>>; cells: Set<string>; fade: number }[] = [];
   const dummy = new THREE.Object3D();
   dummy.rotation.order = 'YXZ';
@@ -152,14 +156,16 @@ export function createBase(stage: Stage, terrain: Terrain) {
     lids = [];
     parts.clear();
     worn.clear();
-    const lists = new Map<string, { x: number; z: number; r: number; key?: string }[]>(), posts = new Set<string>(), pillars = new Set<string>(), fires: Parameters<Stage['setFires']>[1] = [];
+    const lists = new Map<string, { x: number; z: number; r: number; key?: string }[]>(), posts = new Set<string>(), pillars = new Set<string>(), fires: Fire[] = [];
     ovens.clear();
+    unblock(); // muros que tapan la luz del fuego
     const put = (name: string, x: number, z: number, r: number, key?: string) => { if (lists.has(name)) lists.get(name)!.push({ x, z, r, key }); else lists.set(name, [{ x, z, r, key }]); };
     for (const [key, b] of land!.builds) {
       const c = spot(key), turn = c.layer === 'v' ? Math.PI / 2 : 0;
       if (b.piece === 'tejado') continue;
       put(b.piece === 'cofre' ? 'cofre_base' : b.piece, c.x, c.z, c.layer === 'h' || c.layer === 'v' ? turn : (b.rot * Math.PI) / 2, key);
       if (b.piece === 'muro' || b.piece === 'puerta' || b.piece === 'sillar') {
+        if (b.piece !== 'puerta') block(c.x - c.hx, c.z - c.hz, c.x + c.hx, c.z + c.hz);
         const ends = b.piece === 'sillar' ? pillars : posts;
         ends.add(`${c.i}|${c.j}`);
         ends.add(c.layer === 'v' ? `${c.i}|${c.j + 1}` : `${c.i + 1}|${c.j}`);
@@ -185,16 +191,16 @@ export function createBase(stage: Stage, terrain: Terrain) {
         m.position.set(c.x - Math.cos(turn) * 0.61, 0, c.z + Math.sin(turn) * 0.61);
         m.castShadow = m.receiveShadow = true;
         group.add(m);
-        doors.push({ m, x: c.x, z: c.z, turn, open: old?.open ?? 0, side: old?.side ?? 1 });
+        doors.push({ m, x: c.x, z: c.z, turn, open: old?.open ?? 0, side: old?.side ?? 1, shut: false });
       }
-      if (b.piece === 'antorcha') fires.push({ x: c.x, y: 1.88, z: c.z, size: 0.5 });
-      if (b.piece === 'hoguera') fires.push({ x: c.x, y: 0.62, z: c.z, size: 0.72 });
-      if (b.piece === 'horno') ovens.set(key, { x: c.x + Math.cos((b.rot * Math.PI) / 2) * 0.72, y: 0.3, z: c.z - Math.sin((b.rot * Math.PI) / 2) * 0.72, size: 0.42 });
+      if (b.piece === 'antorcha') fires.push({ x: c.x, y: 1.44, z: c.z, size: 0.52, kind: 'antorcha' });
+      if (b.piece === 'hoguera') fires.push({ x: c.x, y: 0.1, z: c.z, size: 0.72, kind: 'hoguera' });
+      if (b.piece === 'horno') ovens.set(key, { x: c.x + Math.cos((b.rot * Math.PI) / 2) * 0.47, y: 0.12, z: c.z - Math.sin((b.rot * Math.PI) / 2) * 0.47, size: 0.4, kind: 'horno', smoke: 1.6, turn: (b.rot * Math.PI) / 2 });
     }
     for (const k of pillars) { const [i, j] = k.split('|').map(Number); put('pilar', i * CELL, j * CELL, 0); posts.delete(k); }
     for (const k of posts) { const [i, j] = k.split('|').map(Number); put('poste', i * CELL, j * CELL, 0); }
     for (const [name, list] of lists) {
-      const m = new THREE.InstancedMesh(geometry(name), name === 'sillar' || name === 'pilar' ? rock : wood, list.length);
+      const m = new THREE.InstancedMesh(geometry(name), materialOf(name, name === 'sillar' || name === 'pilar' ? rock : wood), list.length);
       list.forEach((o, i) => {
         dummy.position.set(o.x, 0, o.z);
         dummy.rotation.y = o.r;
@@ -203,12 +209,14 @@ export function createBase(stage: Stage, terrain: Terrain) {
         m.setColorAt(i, SOUND);
         if (o.key) parts.set(o.key, { m, i });
       });
+      if (name === 'suelo') m.renderOrder = 0.4; // tras los muebles y muros que lo tapan
       m.castShadow = name !== 'suelo';
       m.receiveShadow = true;
       group.add(m);
     }
     for (const cells of regions(land!)) {
-      const m = new THREE.Mesh(roofGeometry(cells), lifeMaterial('#ffffff', 0.12, 'madera'));
+      const m = new THREE.Mesh(roofGeometry(cells), solid(lifeMaterial('#ffffff', 0.12, 'madera')));
+      m.renderOrder = -1; // el primero: lo que tapa ya no se pinta
       m.castShadow = m.receiveShadow = true;
       group.add(m);
       roofs.push({ m, cells: new Set(cells.map(([i, j]) => `${i}|${j}`)), fade: 0 });
@@ -258,6 +266,8 @@ export function createBase(stage: Stage, terrain: Terrain) {
         // Se abre hacia el otro lado de quien llega.
         if (near && d.open < 0.05) d.side = Math.sign((near.x - d.x) * Math.sin(d.turn) + (near.z - d.z) * Math.cos(d.turn)) || 1;
         d.open += ((near ? 1 : 0) - d.open) * (1 - Math.exp(-dt * (near ? 13 : 6)));
+        const shut = d.open < 0.4, a = Math.abs(Math.cos(d.turn)), b = Math.abs(Math.sin(d.turn));
+        if (shut !== d.shut) { d.shut = shut; block(d.x - a - 0.1, d.z - b - 0.1, d.x + a + 0.1, d.z + b + 0.1, shut); } // abierta, deja salir la luz
         d.m.rotation.y = d.turn + d.open * d.side * 1.75;
       }
       // Bajo techo, ese tejado se deshace para ver el interior.

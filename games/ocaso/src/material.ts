@@ -1,12 +1,8 @@
 // Material común a todo lo modelado en Blender: color por vértice y, en el UV, metal (u) y teñido o viento (v).
 import * as THREE from 'three';
+import { firelit } from './fuego.ts';
+import { NOISE } from './ruido.ts';
 
-/** Ruido de valor sin senos: con ellos, en coordenadas grandes, sale una trama de puntos. */
-export const NOISE = /* glsl */`
-  float nh(vec3 p){ p = fract(p * 0.1031); p += dot(p, p.zyx + 31.32); return fract((p.x + p.y) * p.z); }
-  float noise(vec3 p){ vec3 i = floor(p), f = fract(p); f = f*f*(3.0-2.0*f);
-    return mix(mix(mix(nh(i), nh(i+vec3(1,0,0)), f.x), mix(nh(i+vec3(0,1,0)), nh(i+vec3(1,1,0)), f.x), f.y),
-               mix(mix(nh(i+vec3(0,0,1)), nh(i+vec3(1,0,1)), f.x), mix(nh(i+vec3(0,1,1)), nh(i+vec3(1,1,1)), f.x), f.y), f.z); }`;
 /** Relieve a partir de una función de altura. Se evalúa en tres puntos: restar dFdx del valor daría bloques de 2x2. */
 export const bump = (fn: string, at: string, amount: string) => `{
     float h0 = ${fn}(${at}), hx = ${fn}(${at} + dFdx(${at})) - h0, hy = ${fn}(${at} + dFdy(${at})) - h0;
@@ -39,6 +35,7 @@ export function lifeMaterial(tint = '#ffffff', rim = 0.42, kind: 'vida' | 'piedr
   const u: LifeUniforms = { uTint: { value: new THREE.Color(tint) }, uFlash: { value: 0 }, uFade: { value: 0 }, uCold: { value: 0 }, uMetal: { value: new THREE.Color('#ffffff') } };
   const m = new THREE.MeshStandardMaterial(skin ? { map: skin.map, normalMap: skin.normalMap, roughnessMap: skin.roughnessMap, metalnessMap: skin.metalnessMap, metalness: 0.6, side: THREE.DoubleSide } : { vertexColors: true, side: THREE.DoubleSide });
   m.onBeforeCompile = (s) => {
+    firelit(s);
     Object.assign(s.uniforms, u, veil, { uRim: { value: RIM }, uRimPower: { value: rim } });
     s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nvarying vec2 vData;')
       .replace('#include <begin_vertex>', `#include <begin_vertex>
@@ -126,6 +123,7 @@ export const wind = { uFloors: { value: floors }, uTime: { value: 0 }, uPush: { 
 export function leafMaterial(bend = 0): THREE.MeshStandardMaterial {
   const m = new THREE.MeshStandardMaterial({ vertexColors: true, side: THREE.DoubleSide, roughness: 0.9 });
   m.onBeforeCompile = (s) => {
+    firelit(s);
     Object.assign(s.uniforms, wind, veil, { uBend: { value: bend } });
     s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nuniform float uTime, uBend; uniform vec3 uPush[4]; uniform sampler2D uFloors; varying float vHigh, vNear;')
       .replace('#include <project_vertex>', `

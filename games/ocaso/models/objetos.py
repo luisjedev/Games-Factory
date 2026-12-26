@@ -6,7 +6,7 @@ sys.path.insert(0, str(Path(__file__).parent))
 import numpy as np
 from _figura import Figura
 from _madera import CUERDA, HIERRO, ROBLE, canto, lleno, tronco
-from malla import TAU, mezcla, rgb, ruido, suave
+from malla import aligera, TAU, mezcla, rgb, ruido, suave
 
 rng = np.random.default_rng(9)
 
@@ -206,3 +206,5 @@ m = Figura()  # boya de corcho para la caña
 m.esfera((0, 0, 0), (0.1, 0.1, 0.12), lambda D: mezcla(lleno(rgb("#f1e6cc"), D), lleno(rgb("#c23a22"), D), suave(-0.04, 0.04, D[..., 2])), n=16, m=22, brillo=0.4)
 m.tubo([(0, 0, 0.1), (0, 0, 0.24)], [0.014, 0.01], rgb("#7a4426"), seg=8)
 m.objeto("boya", ao=0.3, alcance=0.1, lejos=0)
+
+aligera({"veta": 0.4, "roca1": 0.5, "roca2": 0.5, "item_mineral": 0.35, "canto": 0.4, "tocon": 0.7})

@@ -1,46 +1,9 @@
 // Luz, fuegos, cámara isométrica y acabado de imagen. El terreno está en `terrain.ts`.
 import * as THREE from 'three';
-import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
-import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
-import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
-import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
-import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
-import { geometry, textured } from './actors.ts';
+import { createFinish } from './acabado.ts';
+import { geometry, materialOf, textured } from './actors.ts';
+import { createFires } from './fuego.ts';
 import { lifeMaterial, veil, wind } from './material.ts';
-import { GROUND } from './terrain.ts';
-
-const flameMaterial = () => new THREE.ShaderMaterial({
-  transparent: true, depthWrite: false, side: THREE.DoubleSide, uniforms: { uTime: wind.uTime, uSeed: { value: 0 } },
-  vertexShader: 'varying vec2 vU; void main(){ vU = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
-  fragmentShader: `varying vec2 vU; uniform float uTime, uSeed; ${GROUND}
-    void main(){
-      vec2 p = vec2((vU.x - 0.5) * 2.0, vU.y);
-      float t = uTime * 1.7 + uSeed;
-      p.x += (gn(vec2(p.y * 2.6 - t * 1.5, t * 0.6)) - 0.5) * 0.85 * p.y;
-      float n = gn(vec2(p.x * 2.4 + uSeed, p.y * 2.2 - t * 1.9)) * 0.6 + gn(vec2(p.x * 5.0, p.y * 4.4 - t * 3.1)) * 0.4;
-      float body = (1.0 - abs(p.x) / (0.80 * pow(1.0 - p.y, 0.55) + 0.02)) * smoothstep(0.0, 0.1, p.y);
-      float f = clamp(body * 1.4 - p.y * 0.5 - (1.0 - n) * 1.25 + 0.42, 0.0, 1.0);
-      vec3 c = mix(vec3(1.0, 0.13, 0.015), vec3(1.0, 0.5, 0.09), smoothstep(0.05, 0.45, f));
-      c = mix(c, vec3(1.0, 0.9, 0.5), smoothstep(0.55, 1.0, f));
-      gl_FragColor = vec4(c * 1.05, smoothstep(0.0, 0.3, f) * 0.85);
-    }`,
-});
-
-/** Último pase: viñeta suave, sombras frías y luces cálidas. */
-const GRADE = {
-  uniforms: { tDiffuse: { value: null } },
-  vertexShader: 'varying vec2 vU; void main(){ vU = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }',
-  fragmentShader: `varying vec2 vU; uniform sampler2D tDiffuse;
-    void main(){
-      vec3 c = texture2D(tDiffuse, vU).rgb;
-      float l = dot(c, vec3(0.299, 0.587, 0.114));
-      c = mix(vec3(l), c, 1.1);
-      c += mix(vec3(-0.006, 0.002, 0.026), vec3(0.018, 0.006, -0.014), smoothstep(0.1, 0.75, l));
-      vec2 q = vU - 0.5;
-      c *= 1.0 - smoothstep(0.32, 0.95, length(q * vec2(1.05, 1.0))) * 0.55;
-      gl_FragColor = vec4(c, 1.0);
-    }`,
-};
 
 /** `alta` es el aspecto completo. `ratio`: píxeles por punto de pantalla; `grass`: parte de la hierba que se dibuja. */
 export const QUALITY = {
@@ -50,6 +13,10 @@ export const QUALITY = {
 };
 export type Quality = keyof typeof QUALITY;
 
+const FORGED = new Set(['antorcha', 'hoguera', 'horno', 'brasero']); // comparten textura
+/** Llama de los iconos, donde el fuego de verdad no se dibuja: [x, y, alto]. */
+const LIT: Record<string, [number, number, number]> = { antorcha: [0, 1.32, 0.75], hoguera: [0.1, 0.16, 0.6], horno: [0.62, 0.1, 0.5] };
+const tongue = new THREE.Shape().moveTo(0, 0).bezierCurveTo(-0.42, 0.02, -0.4, 0.42, -0.14, 0.62).bezierCurveTo(-0.1, 0.5, -0.06, 0.48, -0.03, 0.46).bezierCurveTo(-0.04, 0.72, 0.02, 0.88, 0.14, 1).bezierCurveTo(0.12, 0.7, 0.4, 0.55, 0.32, 0.24).bezierCurveTo(0.28, 0.08, 0.14, 0, 0, 0);
 const JOLT = 0.15; // los golpes apenas mueven la cámara: uno o dos píxeles
 const SHADOW = 24; // medio lado de la zona con sombras
 
@@ -94,26 +61,7 @@ export function createStage(canvas: HTMLCanvasElement) {
   sun.shadow.radius = 2.5;
   scene.add(sun, sun.target);
 
-  // --- Fuegos: una llama cada uno y una reserva fija de luces para los más cercanos ---
-  // El número de luces no puede cambiar: three.js recompilaría todos los materiales.
-  const flame = new THREE.PlaneGeometry(1.15, 1.75);
-  const flames = new Map<string, THREE.Mesh<THREE.PlaneGeometry, THREE.ShaderMaterial>[]>();
-  const lights = Array.from({ length: 6 }, () => { const l = new THREE.PointLight('#ff7a2c', 0, 15, 1.7); scene.add(l); return l; });
-  /** Cambia los fuegos de un grupo (una parcela del terreno, la base). */
-  function setFires(group: string, list: { x: number; y: number; z: number; size: number }[]) {
-    for (const m of flames.get(group) ?? []) { m.removeFromParent(); m.material.dispose(); }
-    flames.delete(group);
-    if (!list.length) return;
-    flames.set(group, list.map((f) => {
-      const m = new THREE.Mesh(flame, flameMaterial());
-      m.scale.setScalar(f.size);
-      m.position.set(f.x, f.y, f.z);
-      m.material.uniforms.uSeed.value = (f.x * 13.7 + f.z * 7.1) % 100;
-      m.renderOrder = 2;
-      scene.add(m);
-      return m;
-    }));
-  }
+  const fires = createFires(scene);
 
   // --- Motas de polvo y luciérnagas ---
   const DUST = 130, dustPos = new Float32Array(DUST * 3), dustSeed = new Float32Array(DUST);
@@ -131,20 +79,13 @@ export function createStage(canvas: HTMLCanvasElement) {
   scene.add(dust);
 
   // --- Acabado ---
-  const composer = new EffectComposer(renderer, new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType }));
-  const bloom = new UnrealBloomPass(new THREE.Vector2(1, 1), 0.42, 0.55, 1.0);
-  composer.addPass(new RenderPass(scene, camera));
-  composer.addPass(bloom);
-  composer.addPass(new OutputPass());
-  composer.addPass(new ShaderPass(GRADE));
+  const finish = createFinish(renderer, scene, camera);
 
   let ratio = 1;
   function resize() {
     renderer.setPixelRatio(ratio);
     renderer.setSize(innerWidth, innerHeight, false);
-    composer.setPixelRatio(ratio);
-    composer.setSize(innerWidth, innerHeight);
-    bloom.setSize((innerWidth * ratio) / 2, (innerHeight * ratio) / 2); // el resplandor es borroso: a media resolución se ve igual
+    finish.setSize(Math.floor(innerWidth * ratio), Math.floor(innerHeight * ratio));
     (dust.material as THREE.ShaderMaterial).uniforms.uScale.value = ratio * (innerHeight / 720);
     camera.aspect = innerWidth / innerHeight;
     camera.updateProjectionMatrix();
@@ -156,8 +97,7 @@ export function createStage(canvas: HTMLCanvasElement) {
     sun.shadow.mapSize.set(o.shadow, o.shadow);
     sun.shadow.map?.dispose(); // three.js no cambia de tamaño un mapa ya creado
     sun.shadow.map = null;
-    for (const t of [composer.renderTarget1, composer.renderTarget2]) { t.samples = o.samples; t.dispose(); }
-    bloom.enabled = o.bloom;
+    finish.set(o.samples, o.bloom);
     resize();
   }
 
@@ -168,11 +108,11 @@ export function createStage(canvas: HTMLCanvasElement) {
   let shake = 0, distance = 28, night = 0;
   const DAYLIGHT = new THREE.Color('#ffb56b'), MOON = new THREE.Color('#7f9df0'), HAZE = new THREE.Color('#2a3040'), GLOOM = new THREE.Color('#0d1426'), CAVERN = new THREE.Color('#9db4e6');
   const ray = new THREE.Raycaster(), plane = new THREE.Plane(new THREE.Vector3(0, 1, 0), -0.8), hit = new THREE.Vector3(), ndc = new THREE.Vector2();
-  let slow = 0, fires: THREE.Vector3[] = [];
+  let slow = 0;
   const iconMat = lifeMaterial('#c0261c', 0.3), wearMat = textured('heroe', '#c0261c'), armMat = textured('arsenal', '#c0261c');
   return {
-    renderer, scene, camera, setFires, setQuality,
-    render() { renderer.info.reset(); composer.render(); },
+    renderer, scene, camera, finish, setFires: fires.set, setQuality,
+    render() { renderer.info.reset(); finish.render(); },
     /** Si el equipo no llega a 60, baja la resolución una vez que la lentitud es sostenida. */
     watch(dt: number) {
       slow += (Math.min(dt, 0.05) - slow) * 0.01;
@@ -234,19 +174,10 @@ export function createStage(canvas: HTMLCanvasElement) {
     },
     animate(t: number) {
       wind.uTime.value = t;
-      const near = [...flames.values()].flat();
-      for (const m of near) m.quaternion.copy(camera.quaternion);
-      near.sort((a, b) => a.position.distanceToSquared(focus) - b.position.distanceToSquared(focus));
-      lights.forEach((l, i) => {
-        const f = near[i], d = f ? f.position.distanceTo(focus) : 99;
-        if (!f || d > 28) { l.intensity = 0; return; }
-        l.position.set(f.position.x, f.position.y + 0.5, f.position.z); // separada de lo que rodea a la llama, para no quemarlo
-        l.intensity = 27 * f.scale.x * Math.min(1, (28 - d) / 8) * (0.86 + Math.sin(t * 11 + f.position.x) * 0.09 + Math.sin(t * 23 + f.position.z) * 0.07);
-      });
-      fires = near.slice(0, 6).filter((f) => f.position.distanceTo(focus) < 20).map((f) => f.position);
+      fires.update(renderer, focus, t, night);
     },
-    /** Lugares de los que salen pavesas. */
-    get fires() { return fires; },
+    /** Los fuegos a la vista, del más cercano al más lejano. */
+    get fires() { return fires.near; },
     /** Retrato de un personaje, en un lienzo de `w`×`h`. Se pinta en una esquina de la pantalla, que se repinta en el mismo fotograma. */
     portrait(who: THREE.Object3D, w: number, h: number) {
       const set = new THREE.Scene(), eye = new THREE.PerspectiveCamera(22.5, w / h, 0.1, 50), key = new THREE.DirectionalLight('#ffe2bd', 4.2);
@@ -264,7 +195,7 @@ export function createStage(canvas: HTMLCanvasElement) {
       renderer.setViewport(0, 0, w, h);
       renderer.setScissor(0, 0, w, h);
       renderer.setScissorTest(true);
-      renderer.render(set, eye);
+      fires.without(() => renderer.render(set, eye));
       renderer.setScissorTest(false);
       renderer.setViewport(0, 0, innerWidth, innerHeight);
       c.getContext('2d')!.drawImage(canvas, 0, canvas.height - h * k, w * k, h * k, 0, 0, w * k, h * k);
@@ -274,8 +205,10 @@ export function createStage(canvas: HTMLCanvasElement) {
     /** Retrata un modelo sobre el rojo de las casillas (--slot), para los iconos de la interfaz. */
     icon(name: string, custom?: THREE.BufferGeometry) {
       const S = 112, g = custom ?? geometry(name), box = new THREE.Box3().setFromBufferAttribute(g.attributes.position as THREE.BufferAttribute);
+      if (LIT[name]) box.max.y = Math.max(box.max.y, LIT[name][1] + LIT[name][2]);
+      if (name === 'antorcha') box.min.y = 0.5; // sin el pie, que lo que cuenta es la llama
       const set = new THREE.Scene(), eye = new THREE.PerspectiveCamera(20, 1, 0.1, 50), ball = box.getBoundingSphere(new THREE.Sphere());
-      const mesh = new THREE.Mesh(g, g.attributes.color ? iconMat : g.attributes.skinWeight ? wearMat : armMat);
+      const mesh = new THREE.Mesh(g, g.attributes.color ? iconMat : g.attributes.skinWeight ? wearMat : FORGED.has(name) ? materialOf(name, armMat) : armMat);
       set.background = new THREE.Color('#63301f');
       set.environment = scene.environment;
       set.environmentIntensity = 0.7;
@@ -294,9 +227,19 @@ export function createStage(canvas: HTMLCanvasElement) {
       }
       if (long) eye.up.set(-0.6, 1, 0);
       eye.lookAt(ball.center);
+      if (LIT[name]) {
+        const [x, y, tall] = LIT[name];
+        for (const [k, color] of [[1, '#ff7a1c'], [0.62, '#ffd45e']] as const) {
+          const f = new THREE.Mesh(new THREE.ShapeGeometry(tongue), new THREE.MeshBasicMaterial({ color, side: THREE.DoubleSide }));
+          f.position.set(x, y, 0).addScaledVector(eye.position.clone().sub(ball.center).setY(0).normalize(), 0.05 + (1 - k) * 0.1);
+          f.scale.setScalar(tall * k);
+          f.quaternion.copy(eye.quaternion);
+          set.add(f);
+        }
+      }
       renderer.setPixelRatio(1);
       renderer.setSize(S, S, false);
-      renderer.render(set, eye);
+      fires.without(() => renderer.render(set, eye));
       const c = document.createElement('canvas');
       c.width = c.height = S;
       c.getContext('2d')!.drawImage(canvas, 0, 0);
