@@ -88,6 +88,7 @@ function regions(land: Land) {
 export function createBase(stage: Stage, terrain: Terrain) {
   const { scene } = stage;
   const wood = lifeMaterial('#ffffff', 0.12, 'madera'), rock = lifeMaterial('#ffffff', 0.12, 'piedra');
+  const LID = { x: 0.36, y: 0.51 }; // bisagra del cofre, medida desde su centro
   const HEAD = 1.02; // altura del eje del escorpión
   /** La pieza entera, con sus partes móviles, para el icono y para enseñar dónde irá. */
   const whole = new Map<Piece, THREE.BufferGeometry>();
@@ -103,6 +104,7 @@ export function createBase(stage: Stage, terrain: Terrain) {
   let group = new THREE.Group(), land: Land | null = null, rev = -1;
   scene.add(group);
   type Door = { m: THREE.Mesh; x: number; z: number; turn: number; open: number; side: number };
+  let lids: { m: THREE.Mesh; key: string; open: number }[] = [];
   let doors: Door[] = [], roofs: { m: THREE.Mesh<THREE.BufferGeometry, ReturnType<typeof lifeMaterial>>; cells: Set<string>; fade: number }[] = [];
   const dummy = new THREE.Object3D();
   dummy.rotation.order = 'YXZ';
@@ -145,6 +147,7 @@ export function createBase(stage: Stage, terrain: Terrain) {
     roofs = [];
     guns = [];
     crops = [];
+    lids = [];
     parts.clear();
     worn.clear();
     const lists = new Map<string, { x: number; z: number; r: number; key?: string }[]>(), posts = new Set<string>(), pillars = new Set<string>(), fires: Parameters<Stage['setFires']>[1] = [];
@@ -152,7 +155,7 @@ export function createBase(stage: Stage, terrain: Terrain) {
     for (const [key, b] of land!.builds) {
       const c = spot(key), turn = c.layer === 'v' ? Math.PI / 2 : 0;
       if (b.piece === 'tejado') continue;
-      put(b.piece, c.x, c.z, c.layer === 'h' || c.layer === 'v' ? turn : (b.rot * Math.PI) / 2, key);
+      put(b.piece === 'cofre' ? 'cofre_base' : b.piece, c.x, c.z, c.layer === 'h' || c.layer === 'v' ? turn : (b.rot * Math.PI) / 2, key);
       if (b.piece === 'muro' || b.piece === 'puerta' || b.piece === 'sillar') {
         const ends = b.piece === 'sillar' ? pillars : posts;
         ends.add(`${c.i}|${c.j}`);
@@ -165,6 +168,14 @@ export function createBase(stage: Stage, terrain: Terrain) {
         m.castShadow = m.receiveShadow = true;
         group.add(m);
         if (gun) guns.push({ m, key, kick: 0 }); else crops.push({ m, key, k: -1 });
+      }
+      if (b.piece === 'cofre') {
+        const m = new THREE.Mesh(geometry('cofre_tapa'), wood), r = (b.rot * Math.PI) / 2;
+        m.position.set(c.x - Math.cos(r) * LID.x, LID.y, c.z + Math.sin(r) * LID.x);
+        m.rotation.set(0, r, 0, 'YXZ');
+        m.castShadow = m.receiveShadow = true;
+        group.add(m);
+        lids.push({ m, key, open: 0 });
       }
       if (b.piece === 'puerta') {
         const m = new THREE.Mesh(geometry('hoja'), wood), old = before.get(`${c.x}|${c.z}`);
@@ -206,7 +217,7 @@ export function createBase(stage: Stage, terrain: Terrain) {
     setLand(next: Land) { land = next; rev = -1; doors = []; },
     /** Retroceso del escorpión que acaba de disparar. */
     fire(key: string) { const g = guns.find((o) => o.key === key); if (g) g.kick = 1; },
-    update(me: Vec | undefined, players: Vec[], enemies: Enemy[], time: number, dt: number) {
+    update(me: Vec | undefined, players: Vec[], enemies: Enemy[], time: number, dt: number, inside: string | null = null) {
       if (!land) return;
       if (land.rev !== rev) { rev = land.rev; rebuild(); }
       for (const [key, b] of land.builds) {
@@ -229,6 +240,10 @@ export function createBase(stage: Stage, terrain: Terrain) {
         o.m.visible = k > 0;
         o.m.scale.set(0.55 + k * 0.45, 0.15 + k * 0.85, 0.55 + k * 0.45);
         o.m.position.y = 0.26 * (1 - o.m.scale.y); // brota de la tierra, no del suelo
+      }
+      for (const o of lids) { // se abre mientras miras dentro
+        o.open += ((o.key === inside ? 1 : 0) - o.open) * (1 - Math.exp(-dt * 9));
+        o.m.rotation.z = o.open * 1.85;
       }
       for (const d of doors) {
         const near = players.find((p) => Math.hypot(p.x - d.x, p.z - d.z) < 1.9);

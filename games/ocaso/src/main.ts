@@ -846,7 +846,7 @@ function draw(dt: number) {
     lastZ = me.z;
   }
   terrain.update(me?.x ?? hero.x, me?.z ?? hero.z, dt, snapCamera);
-  base.update(me, players, enemies, view.time, dt);
+  base.update(me, players, enemies, view.time, dt, ui.open);
   veil.uVeil.value = me ? 1 : 0;
   wind.uPush.value.forEach((v, i) => { const p = players[i]; v.set(p?.x ?? 999, 0, p?.z ?? 0); });
   const down = input.mode === 'obra' ? 2.6 : 0; // al construir, el panel tapa la parte de abajo: se encuadra más al sur

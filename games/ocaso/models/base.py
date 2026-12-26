@@ -168,8 +168,8 @@ m.tubo([(0.22 * np.cos(q), 0, 0.88 + 0.13 * np.sin(q)) for q in np.linspace(0, n
 m.objeto("hoguera", ao=0.7, alcance=0.35, lejos=0)
 
 
-def arcon(nombre, k, claro, oscuro, metal, brillo, joyas=False, abierto=False):
-    """Arcón de tapa curva; se abre hacia +X."""
+def arcon(nombre, k, claro, oscuro, metal, brillo, joyas=False, abierto=False, parte=None):
+    """Arcón de tapa curva; se abre hacia +X. `parte`: solo "base" o solo "tapa", esta con la bisagra en el origen."""
     m = Figura()
     a, b, h = 0.36 * k, 0.58 * k, 0.42 * k
     suelto = m.rejilla
@@ -183,8 +183,16 @@ def arcon(nombre, k, claro, oscuro, metal, brillo, joyas=False, abierto=False):
             viga(m, (s * a, -b, z), (s * a, b, z), 0.07, h / 3 - 0.006, sem=110 + j + s, claro=claro, oscuro=oscuro)
             viga(m, (-a, s * b, z), (a, s * b, z), 0.07, h / 3 - 0.006, sem=114 + j + s, claro=claro, oscuro=oscuro)
     m.bloque((0, 0, 0.09), (a, b, 0.05), oscuro, forma=0.2)
+    nada = lambda *r, **o: None
     if abierto:
         m.rejilla = vuelca
+    elif parte == "base":
+        m.rejilla = nada
+    elif parte == "tapa":
+        m = Figura()
+        suelto = m.rejilla
+        m.rejilla = lambda P, *r, **o: suelto(P + np.array([a, 0, -0.09 - h]), *r, **o)
+    abierto = abierto or parte is not None
     n = 7
     for j in range(n):  # duelas de la tapa
         q = np.pi * (j + 0.5) / n
@@ -204,6 +212,9 @@ def arcon(nombre, k, claro, oscuro, metal, brillo, joyas=False, abierto=False):
         m.lamina(P, 0.014, metal, brillo=brillo)
         for j in (2, 5, 8, 11, 14):
             m.esfera((linea[j, 0], y, linea[j, 1]), 0.024, metal * 1.3, n=8, m=10, brillo=brillo)
+    if parte == "tapa":
+        m.objeto(nombre, ao=0.7, alcance=0.3, lejos=0)
+        return
     m.rejilla = suelto
     if abierto:
         for y in (-b * 0.62, b * 0.62):
@@ -219,6 +230,8 @@ def arcon(nombre, k, claro, oscuro, metal, brillo, joyas=False, abierto=False):
 
 
 arcon("cofre", 1.0, ROBLE, ROBLE2, HIERRO, 0.7)
+for parte in ("base", "tapa"):
+    arcon(f"cofre_{parte}", 1.0, ROBLE, ROBLE2, HIERRO, 0.7, parte=parte)
 arcon("arca", 1.18, rgb("#7a2f22"), rgb("#3a1512"), ORO, 1.0, joyas=True)
 arcon("arca_abierta", 1.18, rgb("#7a2f22"), rgb("#3a1512"), ORO, 1.0, joyas=True, abierto=True)
 
