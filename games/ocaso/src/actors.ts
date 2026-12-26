@@ -85,7 +85,7 @@ export type Actor = {
   lift: number;
   /** Lo que lleva puesto, para saber si ha cambiado. */
   worn?: Outfit;
-  phase: number; flash: number; flinch: number; hold: number; lag: number;
+  phase: number; foot: number; flash: number; flinch: number; hold: number; lag: number;
   x: number; z: number; vx: number; vz: number; speed: number; yaw: number; swung: string;
   cape: { a: number; v: number }[]; sway: number;
 };
@@ -114,7 +114,7 @@ function shell(model: string, tint: string, ghost?: THREE.Material): Actor {
   root.add(scene);
   return {
     root, rig, mat, now: IDLE[0].slice(), goal: IDLE[0].slice(), right: grip(), left: grip(), held: {}, weapon: -1, ghost, warns: [], lift: 0,
-    phase: Math.random() * 6, flash: 0, flinch: 0, hold: 0, lag: 0, x: 0, z: 0, vx: 0, vz: 0, speed: 0, yaw: NaN, swung: '',
+    phase: Math.random() * 6, foot: 0, flash: 0, flinch: 0, hold: 0, lag: 0, x: 0, z: 0, vx: 0, vz: 0, speed: 0, yaw: NaN, swung: '',
     cape: [{ a: 0, v: 0 }, { a: 0, v: 0 }, { a: 0, v: 0 }], sway: 0,
   };
 }
@@ -273,7 +273,7 @@ function cape(a: Actor, dt: number, lift = 0) {
   const lean = at(a.now, 'hipR', 0) + at(a.now, 'chest', 0);
   a.cape.forEach((c, i) => {
     const wind = Math.sin(a.phase * 1.3 - i * 1.1) * (0.03 + a.speed * 0.012);
-    const goal = Math.max(-0.05, Math.min(1.25, (f * 0.105 + a.speed * 0.02) * (0.75 + i * 0.22) + lift)) + wind;
+    const goal = Math.max(-0.05, Math.min(0.8, (f * 0.075 + a.speed * 0.015) * (0.75 + i * 0.22) + lift)) + wind;
     c.v += ((goal - c.a) * (120 - i * 30) - c.v * (13 - i * 2.5)) * step;
     c.a += c.v * step;
     // Se abre hacia fuera al menos lo que se inclina el torso, para no clavarse en la espalda.

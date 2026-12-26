@@ -83,7 +83,7 @@ export function lifeMaterial(tint = '#ffffff', rim = 0.42, kind: 'vida' | 'piedr
       .replace('#include <roughnessmap_fragment>', 'float roughnessFactor = mix(0.82, 0.3, clamp(vData.x, 0.0, 1.0));')
       .replace('#include <metalnessmap_fragment>', 'float metalnessFactor = clamp(vData.x, 0.0, 1.0) * 0.8;')
       .replace('#include <emissivemap_fragment>', `
-        float rim = pow(1.0 - clamp(dot(normal, normalize(vViewPosition)), 0.0, 1.0), 3.0);
+        float rim = pow(1.0 - clamp(dot(normal, normalize(vViewPosition)), 0.0, 1.0), 3.0) * (gl_FrontFacing ? 1.0 : 0.25); // el revés de la capa, sin contorno
         totalEmissiveRadiance += uRim * rim * uRimPower + vec3(1.0, 0.5, 0.22) * uFlash * (0.14 + rim) + vec3(0.2, 0.5, 0.8) * rim * uCold;`);
   };
   if (kind !== 'vida') m.defines = { ...m.defines, STATIC: '' };

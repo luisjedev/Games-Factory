@@ -12,7 +12,7 @@ import { EMPTY, GuestSession, HostSession, cleanName, type Session } from './net
 import { lifeMaterial, veil, wind } from './material.ts';
 import { readSave, type Save } from './save.ts';
 import { QUALITY, createStage, type Quality } from './scene.ts';
-import { mute, play, wake } from './sound.ts';
+import { ambience, play as sound, setSound, wake, type Sound } from './sound.ts';
 import { KINDS, STEP, addPlayer, canSleep, damaged, gatherTime, hurtPlayer, maxHp, moveOf, newWorld, nodeAt, reachable, spawnEnemy, type Act, type Cmd, type Ev, type Kind } from './sim.ts';
 import { createTerrain } from './terrain.ts';
 import { createUi, heading8, type Prompt } from './ui.ts';
@@ -349,11 +349,15 @@ leaveButton.addEventListener('click', () => {
     leaveButton.textContent = LOSE;
   } else leave();
 });
-muteButton.addEventListener('click', () => {
-  const off = muteButton.textContent === 'Sonido: sí';
-  mute(off);
-  muteButton.textContent = off ? 'Sonido: no' : 'Sonido: sí';
-});
+const HEAR = ['Sonido: sí', 'Sonido: sin música', 'Sonido: no'];
+let hear = 0;
+function setHear(i: number) {
+  hear = i;
+  setSound(i < 2, i < 1);
+  muteButton.textContent = HEAR[i];
+}
+setHear(Math.max(0, HEAR.indexOf(`Sonido: ${store('ocaso-sonido') ?? 'sí'}`)));
+muteButton.addEventListener('click', () => { setHear((hear + 1) % 3); store('ocaso-sonido', HEAR[hear].slice(8)); });
 copyButton.addEventListener('click', async () => {
   const url = new URL(location.href);
   url.search = '';
@@ -437,7 +441,7 @@ function menuPad() {
 }
 
 // --- Dibujo del estado ---
-const actors = new Map<number, Actor>(), foes = new Map<number, Actor & { k: Kind }>();
+const actors = new Map<number, Actor>(), foes = new Map<number, Actor & { k: Kind; act?: string }>();
 const names = new Map<number, HTMLElement>();
 const shotMat = lifeMaterial('#ffffff', 0.9);
 const arrows = ['flecha', 'jabalina', 'orbe'].map((name) => {
@@ -473,6 +477,7 @@ function clearActors() {
 const CHIPS: Record<string, string> = { cipres: '#a9764a', olivo: '#a9764a', roca: '#b7aa98', veta: '#e08a4a', mata: '#8fa04a', higuera: '#93b04e', rama: '#a9764a', canto: '#b7aa98' };
 let crit = false; // el siguiente golpe es certero
 function react(e: Ev) {
+  const play = (name: Sound) => sound(name, e.x, e.z);
   const mine = e.by === view.me?.id;
   if (e.k === 'chip' || e.k === 'fell') {
     const o = land.nodes[e.n], by = view.players.find((p) => p.id === e.by), dir = by ? Math.atan2(o.x - by.x, o.z - by.z) : 0;
@@ -576,6 +581,15 @@ function react(e: Ev) {
 
 // --- Botín en el suelo ---
 const loot = new Map<number, THREE.Mesh>(), lootMat = lifeMaterial('#ffffff', 0.7);
+/** Una pisada cada vez que un pie llega al suelo. */
+function walk(a: Actor, x: number, z: number, on: boolean, name: 'step' | 'stomp') {
+  const foot = Math.floor(a.phase / Math.PI - 0.5);
+  if (foot === a.foot) return;
+  a.foot = foot;
+  if (!on || a.speed < 1.5) return;
+  sound(name, x, z);
+  if (name === 'stomp') fx.dust(x, z, 4, 1.3);
+}
 function drawLoot(dt: number) {
   for (const [id, m] of loot) if (!view.drops.some((d) => d.id === id)) { m.removeFromParent(); loot.delete(id); }
   for (const d of view.drops) {
@@ -608,7 +622,7 @@ function setBuilding(on: boolean) {
 /** Pide una acción y dice por qué no se puede. */
 function doAct(a: Act) {
   const why = session?.act(a) ?? null;
-  if (why) { ui.say(why); play('no'); }
+  if (why) { ui.say(why); sound('no'); }
   return !why;
 }
 function aimAt() {
@@ -698,7 +712,7 @@ function press(k: Press) {
   }
   const use = handy();
   if (k !== 'usar') return;
-  if (!use) { if (gatherable()?.ok === false) { ui.say('Haz la herramienta en tu bolsa'); play('no'); } return; }
+  if (!use) { if (gatherable()?.ok === false) { ui.say('Haz la herramienta en tu bolsa'); sound('no'); } return; }
   const kind = land.builds.get(use[0])?.piece;
   if (use[2]) doAct(['reparar', use[0]]);
   else if (kind === 'taller' || kind === 'hoguera' || kind === 'cofre') ui.show(use[0]);
@@ -725,8 +739,9 @@ function draw(dt: number) {
     if (posePlayer(a, p, dt, p.act === 'rec' ? NODES[land.nodes[p.node].k].tool : undefined)) {
       fx.swing(p, a.root, p.act === 'esp' || moveOf(p).heavy ? '#ff9a3c' : '#ffd9a0');
       if ((p.w === 0 || p.w === 4) && p.act === 'atk' && p.combo === 2) fx.dust(p.x + Math.sin(p.a) * 1.6, p.z + Math.cos(p.a) * 1.6, 7, 1.2);
-      play(p.w === 2 ? 'bow' : p.w === 5 ? 'cast' : 'swing');
+      sound(p.w === 2 ? 'bow' : p.w === 5 ? 'cast' : 'swing', p.x, p.z);
     }
+    walk(a, p.x, p.z, p.act === 'idle' || p.act === 'cub', 'step');
     if (p.id !== me?.id) {
       let el = names.get(p.id);
       if (!el) {
@@ -740,7 +755,7 @@ function draw(dt: number) {
     }
   }
   if (me) {
-    if (me.act === 'roll' && lastAct !== 'roll') { play('roll'); fx.dust(me.x, me.z, 5); }
+    if (me.act === 'roll' && lastAct !== 'roll') { sound('roll'); fx.dust(me.x, me.z, 5); }
     lastAct = me.act;
   }
   // Lo que ha muerto cae donde estaba; si la partida se reinicia, simplemente se quita.
@@ -758,7 +773,10 @@ function draw(dt: number) {
       stage.scene.add(a.root);
       foes.set(e.id, a);
     }
+    if (e.act === 'wind' && a.act !== 'wind') { if (e.k === 'arpia') sound('screech', e.x, e.z); else if (e.k === 'lobo') sound('growl', e.x, e.z); }
+    a.act = e.act;
     poseEnemy(a, e, dt);
+    if (e.k !== 'arpia') walk(a, e.x, e.z, e.act === 'move' || (e.k === 'minotauro' && e.act === 'atk'), e.k === 'minotauro' ? 'stomp' : 'step');
     a.mat.u.uCold.value += ((e.cold > 0 ? 1 : 0) - a.mat.u.uCold.value) * (1 - Math.exp(-dt * 10));
     if ((e.burn > 0 || e.cold > 0) && Math.random() < dt * 14) fx.ail(e.x, e.z, e.burn > 0, e.cold > 0);
     if (!players.some((p) => Math.hypot(p.x - e.x, p.z - e.z) < 11)) a.warn!.visible = false; // el aviso es para esquivar
@@ -778,6 +796,10 @@ function draw(dt: number) {
   for (const e of view.events) if (e.id > seenEvent) { seenEvent = e.id; react(e); }
   drawLoot(dt);
   stage.dusk(dark(view.time), dt);
+  if (me && dt > 0) {
+    const fire = Math.min(99, ...stage.fires.map((f) => Math.hypot(f.x - me.x, f.z - me.z)));
+    ambience(me.x, me.z, dark(view.time), !!view.raid?.wave || enemies.some((e) => e.k === 'minotauro' && e.mad), Math.max(0, 1 - Math.max(0, land.shore(me.x, me.z)) / 26), Math.max(0, 1 - fire / 9));
+  }
   terrain.update(me?.x ?? hero.x, me?.z ?? hero.z, dt, snapCamera);
   base.update(me, players, dt);
   veil.uVeil.value = me ? 1 : 0;
