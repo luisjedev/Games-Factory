@@ -407,7 +407,9 @@ export function createUi(icon: (name: string, custom?: THREE.BufferGeometry) => 
     if (!built.has('cama')) return `Construye una cama (${key}) y úsala: volverás ahí al caer`;
     if (!me.eq.arma1 || !me.eq.arma2) return me.pack.some((g) => GEAR[g.k].slot === 'arma') ? `Equipa tu segunda arma (${KEY.equipo[d]})` : 'Haz una segunda arma en el taller. Los lobos dan cuero';
     if (!SLOTS.some((s) => me.eq[s] && GEAR[me.eq[s].k].family)) return 'Hazte alguna pieza de armadura en el taller: basta fibra o cuero';
-    if (![...l.builds.values()].some((b) => b.piece === 'estacas' || b.piece === 'muro')) return `Cerca tu base con estacas (${key}): algunas noches la atacan`;
+    if (!built.has('estacas') && !built.has('muro') && !built.has('sillar')) return `Cerca tu base con estacas (${key}): algunas noches la atacan`;
+    if (!built.has('huerto')) return `Planta un huerto (${key}): da higos y fibra cada pocos minutos`;
+    if (l.looted.size > 1 && !built.has('escorpion')) return `Monta un escorpión (${key}): dispara solo a quien ataque la base`;
     const left = l.sites.length - l.looted.size;
     if (!l.beaten && levelOf(me.xp).n >= 4) return `Derrota al Minotauro: acecha en su laberinto, ${heading8(Math.atan2(l.sites[l.lair].x, l.sites[l.lair].z))} de la isla`;
     return left ? `Explora las ruinas: ${left === 1 ? 'queda 1 arca' : `quedan ${left} arcas`} con hierro` : 'Has saqueado todas las ruinas. Mejora tu base y tus armas';
