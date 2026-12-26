@@ -25,3 +25,4 @@ Solo lo que no es obvio y volverá a hacer falta. Formato: qué pasa, por qué y
 - **Una pestaña oculta detiene `requestAnimationFrame`** y con él la partida de todos si es la del anfitrión. Los temporizadores de un Web Worker no se frenan: `ticker` en `games/ocaso/src/main.ts`.
 - **El invitado se predice con la misma función de paso que usa el anfitrión.** Lo que viaja redondeado hay que predecirlo ya redondeado, o cada foto corrige la posición.
 - **Prueba la red sin internet:** el enlace es una interfaz, con retraso y desorden simulados en Node y BroadcastChannel entre dos pestañas. La conexión real, con `RED=1 pnpm test:e2e`.
+- **No pongas `Cache-Control: immutable` en `vercel.json` para los assets:** la regla también se aplica a los 404. Si alguien entra justo durante un despliegue, su navegador recuerda el «no existe» un año y el juego no vuelve a cargar. Sin regla, Vercel revalida con ETag y basta.
