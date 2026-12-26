@@ -168,16 +168,23 @@ m.tubo([(0.22 * np.cos(q), 0, 0.88 + 0.13 * np.sin(q)) for q in np.linspace(0, n
 m.objeto("hoguera", ao=0.7, alcance=0.35, lejos=0)
 
 
-def arcon(nombre, k, claro, oscuro, metal, brillo, joyas=False):
+def arcon(nombre, k, claro, oscuro, metal, brillo, joyas=False, abierto=False):
     """Arcón de tapa curva; se abre hacia +X."""
     m = Figura()
     a, b, h = 0.36 * k, 0.58 * k, 0.42 * k
+    suelto = m.rejilla
+
+    def vuelca(P, *r, **o):  # la tapa gira sobre la bisagra de atrás
+        x, z, q = P[..., 0] + a, P[..., 2] - 0.09 - h, 1.85
+        suelto(np.stack([x * np.cos(q) - z * np.sin(q) - a, P[..., 1], x * np.sin(q) + z * np.cos(q) + 0.09 + h], -1), *r, **o)
     for j in range(3):
         z = 0.07 + (j + 0.5) * (h / 3)
         for s in (-1, 1):
             viga(m, (s * a, -b, z), (s * a, b, z), 0.07, h / 3 - 0.006, sem=110 + j + s, claro=claro, oscuro=oscuro)
             viga(m, (-a, s * b, z), (a, s * b, z), 0.07, h / 3 - 0.006, sem=114 + j + s, claro=claro, oscuro=oscuro)
     m.bloque((0, 0, 0.09), (a, b, 0.05), oscuro, forma=0.2)
+    if abierto:
+        m.rejilla = vuelca
     n = 7
     for j in range(n):  # duelas de la tapa
         q = np.pi * (j + 0.5) / n
@@ -192,11 +199,15 @@ def arcon(nombre, k, claro, oscuro, metal, brillo, joyas=False):
     for y in (-b * 0.62, b * 0.62):  # herrajes
         q = np.linspace(0, np.pi, 16)
         x, z = np.cos(q) * a * 1.1, 0.09 + h + np.sin(q) * a * 0.72
-        linea = np.concatenate([[[a * 1.13, 0.06]], np.stack([x, z], 1), [[-a * 1.13, 0.06]]])
+        linea = np.stack([x, z], 1) if abierto else np.concatenate([[[a * 1.13, 0.06]], np.stack([x, z], 1), [[-a * 1.13, 0.06]]])
         P = np.stack([np.stack([linea[:, 0], np.full(len(linea), y + w), linea[:, 1]], 1) for w in (-0.05, 0.0, 0.05)], 1)
         m.lamina(P, 0.014, metal, brillo=brillo)
         for j in (2, 5, 8, 11, 14):
             m.esfera((linea[j, 0], y, linea[j, 1]), 0.024, metal * 1.3, n=8, m=10, brillo=brillo)
+    m.rejilla = suelto
+    if abierto:
+        for y in (-b * 0.62, b * 0.62):
+            m.bloque((a * 1.12, y, 0.09 + h / 2), (0.016, 0.05, h / 2 + 0.03), metal, forma=0.2, brillo=brillo)
     m.bloque((a * 1.14, 0, 0.09 + h * 0.92), (0.03, 0.09, 0.11), metal * 1.2, forma=0.35, brillo=brillo)
     m.esfera((a * 1.2, 0, 0.09 + h * 0.9), (0.02, 0.022, 0.03), rgb("#120c0a"), n=8, m=10)
     if joyas:
@@ -209,6 +220,7 @@ def arcon(nombre, k, claro, oscuro, metal, brillo, joyas=False):
 
 arcon("cofre", 1.0, ROBLE, ROBLE2, HIERRO, 0.7)
 arcon("arca", 1.18, rgb("#7a2f22"), rgb("#3a1512"), ORO, 1.0, joyas=True)
+arcon("arca_abierta", 1.18, rgb("#7a2f22"), rgb("#3a1512"), ORO, 1.0, joyas=True, abierto=True)
 
 m = Figura()  # cama: bastidor, colchón, manta y almohada; la cabecera en -X
 for y in (-0.52, 0.52):

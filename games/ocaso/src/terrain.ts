@@ -228,7 +228,16 @@ export function createTerrain(stage: Stage) {
     const things = new Map<string, Place[]>(), stumps: Place[] = [];
     const put = (name: string, o: Place) => { if (things.has(name)) things.get(name)!.push(o); else things.set(name, [o]); };
     const fires: { x: number; y: number; z: number; size: number }[] = [];
-    for (const o of land!.props) if (inside(o)) {
+    land!.sites.forEach(({ arca }, i) => { // el arca de cada ruina: la llena y, saqueada, la abierta
+      const o = land!.props.find((q) => q.name === 'arca' && q.x === arca.x && q.z === arca.z);
+      if (!o || !inside(o)) return;
+      const at = { x: o.x, z: o.z, s: 1, r: o.a }, open = instanced(p, 'arca_abierta', [at], wood, true, 0.12)!, k = new THREE.Matrix4();
+      open.getMatrixAt(0, k);
+      p.nodes.push(-1 - i);
+      instanced(p, 'arca', [{ ...at, node: -1 - i }], wood, true, 0.12);
+      slots.get(-1 - i)!.stump = [open, 0, k];
+    });
+    for (const o of land!.props) if (o.name !== 'arca' && inside(o)) {
       put(o.name, { x: o.x, z: o.z, s: 1, r: o.a });
       if (o.name === 'brasero') fires.push({ x: o.x, y: 2.2, z: o.z, size: 1 });
     }
@@ -241,7 +250,7 @@ export function createTerrain(stage: Stage) {
     });
     for (const [name, list] of things) {
       const green = /^(cipres|olivo|mata|higuera)/.test(name);
-      instanced(p, name, list, green ? leaves : name === 'arca' || name === 'rama' ? wood : stone, true, green ? 0.25 : 0.12);
+      instanced(p, name, list, green ? leaves : name === 'rama' ? wood : stone, true, green ? 0.25 : 0.12);
     }
     if (stumps.length) {
       const m = instanced(p, 'tocon', stumps.map((o) => ({ ...o, node: undefined })), stone)!;
@@ -272,14 +281,14 @@ export function createTerrain(stage: Stage) {
     mesh.setMatrixAt(i, m);
     mesh.instanceMatrix.needsUpdate = true;
   }
-  /** Pone o quita un recurso según siga en pie. */
+  /** Pone o quita un recurso según siga en pie. Los negativos son arcas: -1 - ruina. */
   function show(i: number) {
     const o = slots.get(i);
     if (!o) return;
-    const gone = land!.gone.has(i);
+    const gone = i < 0 ? land!.looted.has(-1 - i) : land!.gone.has(i);
     set(o.mesh, o.i, gone ? ZERO : o.m);
     if (!o.stump) return;
-    const { x, z } = land!.nodes[i], under = gone && built.some((c) => Math.abs(c.x - x) < c.hx + 0.4 && Math.abs(c.z - z) < c.hz + 0.4);
+    const n = land!.nodes[i], under = gone && n && built.some((c) => Math.abs(c.x - n.x) < c.hx + 0.4 && Math.abs(c.z - n.z) < c.hz + 0.4);
     set(o.stump[0], o.stump[1], gone && !under ? o.stump[2] : ZERO); // lo que se construye encima lo arranca
   }
 

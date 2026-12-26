@@ -235,6 +235,7 @@ function setLand(next: Land) {
   terrain.setLand(next);
   base.setLand(next);
   goneSize = next.gone.size;
+  lootedSize = next.looted.size;
   goneSeen = new Set(next.gone.keys());
   snapCamera = true;
 }
@@ -881,6 +882,7 @@ function tick(now: number, render: boolean) {
   draw(frozen ? 0 : dt);
   if (session) {
     // Un cambio de la isla se nota aquí: lo talado cae con su evento y lo que vuelve a crecer reaparece.
+    if (land.looted.size !== lootedSize) { lootedSize = land.looted.size; land.sites.forEach((_, i) => terrain.show(-1 - i)); }
     if (land.gone.size !== goneSize) { goneSize = land.gone.size; for (let i = 0; i < land.nodes.length; i++) if (land.gone.has(i) !== goneSeen.has(i)) { if (land.gone.has(i)) goneSeen.add(i); else goneSeen.delete(i); terrain.show(i); } }
     building();
     const use = handy();
@@ -896,7 +898,7 @@ function tick(now: number, render: boolean) {
   stage.render();
   frame++;
 }
-let frame = 0, goneSize = 0;
+let frame = 0, goneSize = 0, lootedSize = 0;
 let goneSeen = new Set<number>();
 stage.renderer.setAnimationLoop((now) => { if (!document.hidden) tick(Math.max(now, last), true); });
 
