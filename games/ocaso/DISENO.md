@@ -11,7 +11,7 @@ Supervivencia isométrica 3D en línea, 1-4 jugadores. Referentes: Valheim (estr
 - Base con piezas en cuadrícula. Algunas noches la atacan, con aviso; escala con jefes vencidos y jugadores. Las piezas se rompen y se reparan.
 - El anfitrión guarda el mundo y los datos de todos, para reanudar otro día. Exportar e importar la partida.
 - **Solo PC: teclado y ratón, o mando. Nada táctil ni para móvil.**
-- Solo servicios gratuitos: se entra con código.
+- Solo servicios gratuitos: se entra con código. Análisis pendiente para pasar a cuentas y mundos en la nube: `COOPERATIVO.md`.
 
 ## Primera versión: un bioma (bosque mediterráneo con ruinas)
 Gladius, lanza y arco. Gemas: fuego, hielo, rayo en cadena, robo de vida, golpe doble, onda expansiva. Lobos, jabalíes que embisten y se aturden al chocar, sátiros, legionarios muertos, arpías; ciervos que huyen (carne y cuero); jefe Minotauro. Las arcas de las ruinas se rellenan cada 4 días. Suelos, muros, puertas, tejados, antorchas, taller, cocina, cofres, camas, estacas, huerto, estandarte, mesa, escorpión. Unos 12 talentos. Las armas muestran su nivel y el color de sus gemas. En grupo, quedarse junto a un caído lo levanta.
