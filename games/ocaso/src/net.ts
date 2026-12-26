@@ -1,6 +1,6 @@
 // Partida del anfitrión y del invitado sobre un enlace cualquiera, sin saber si es WebRTC. Los mensajes pueden
 // llegar desordenados: las órdenes se repiten hasta que el anfitrión las confirma y las fotos viejas se descartan.
-import { Land, type Change, type LandState } from './land.ts';
+import { Land, dist, type Change, type LandState } from './land.ts';
 import { packSave, type Save } from './save.ts';
 import {
   MAX_PLAYERS, STEP, act, addPlayer, angleDiff, newWorld, packPlayer, step, stepPlayer,
@@ -158,9 +158,13 @@ export class HostSession implements Session {
         t: 's', k: w.tick, v: w.events, h: r2(w.time), r: w.raid,
         e: w.enemies.map((e) => [e.id, e.k, r2(e.x), r2(e.z), r2(e.a), e.hp, e.act, r2(e.t), (e.burn > 0 ? 1 : 0) + (e.cold > 0 ? 2 : 0) + (e.mad ? 4 : 0) + (e.rage ? 8 : 0), e.mv, e.top]),
         s: w.shots.map((s) => [s.id, r2(s.x), r2(s.z), r2(s.a), s.own, s.heavy, s.orb ?? 0]),
-        d: w.drops.map((d) => [d.id, r2(d.x), r2(d.z), d.k, d.name ?? '']),
       };
-      for (const g of this.guests) g.link.send({ ...base, ack: g.ack, p: w.players.map((p) => (p.id === g.id ? p : { ...p, bag: {}, pack: [], gems: {} })) }); // lo de los demás no se ve: así cabe en un mensaje
+      for (const g of this.guests) {
+        const me = byId(w.players, g.id)!;
+        // Del botín, lo que tiene cerca; los sacos siempre, que salen en el mapa.
+        const d = w.drops.filter((d) => d.k === 'saco' || dist(d, me) < 45).map((d) => [d.id, r2(d.x), r2(d.z), d.k, d.name ?? '']);
+        g.link.send({ ...base, d, ack: g.ack, p: w.players.map((p) => (p.id === g.id ? p : { ...p, bag: {}, pack: [], gems: {} })) }); // lo de los demás no se ve: así cabe en un mensaje
+      }
     }
   }
 
