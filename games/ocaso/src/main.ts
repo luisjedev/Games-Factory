@@ -748,10 +748,10 @@ function gatherable(): { i: number; ok: boolean; prompt: Prompt } | null {
   if (!me || !['idle', 'rec'].includes(me.act) || input.mode === 'obra' || !session) return null;
   const mine = nodeAt(land, me, me.tools), i = mine >= 0 ? mine : nodeAt(land, me);
   if (i < 0) return null;
-  const { k, x, z } = land.nodes[i], at = above(x, z, NODES[k].soft ? 1.5 : 2.5), { tool, label } = NODES[k], ok = mine >= 0;
+  const { k, x, z } = land.nodes[i], at = above(x, z, NODES[k].soft ? 1.5 : 2.5), { tool } = NODES[k], ok = mine >= 0;
   return {
-    i, ok, prompt: ok ? { at, text: 'Recolectar', note: label, k: me.act === 'rec' ? me.t / gatherTime(k, me) : 0 }
-      : { at, text: `${label}: necesitas ${tool ? 'un pico' : 'un hacha'}`, note: '', no: true },
+    i, ok, prompt: ok ? { at, text: 'Recolectar', note: '', bare: true, k: me.act === 'rec' ? me.t / gatherTime(k, me) : undefined }
+      : { at, text: `Necesitas ${tool ? 'un pico' : 'un hacha'}`, note: '', bare: true, no: true },
   };
 }
 /** Un compañero caído cerca: basta con quedarse a su lado. */

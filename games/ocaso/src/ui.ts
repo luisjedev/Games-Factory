@@ -26,7 +26,7 @@ function el(tag: string, cls = '', content = '') {
 /** Rumbo en palabras, con el norte arriba en la pantalla. */
 export const heading8 = (a: number) => ['por el sur', 'por el sureste', 'por el este', 'por el noreste', 'por el norte', 'por el noroeste', 'por el oeste', 'por el suroeste'][((Math.round((a - Math.PI / 4) / (Math.PI / 4)) % 8) + 8) % 8];
 /** Aviso de lo que hay a mano. `k`: progreso de lo que se hace manteniendo el botón. */
-export type Prompt = { text: string; note: string; k?: number; /** Falta algo para poder hacerlo. */ no?: boolean; at: { x: number; y: number } };
+export type Prompt = { text: string; note: string; k?: number; /** Falta algo para poder hacerlo. */ no?: boolean; /** Sin papiro: solo la tecla y el texto. */ bare?: boolean; at: { x: number; y: number } };
 export type Device = 'teclado' | 'mando';
 const KEY = {
   usar: { teclado: 'E', mando: 'A' }, obra: { teclado: 'B', mando: 'Cruceta ↑' }, comer: { teclado: 'F', mando: 'Cruceta ↓' }, bolsa: { teclado: 'Tab', mando: 'Vista' }, equipo: { teclado: 'C', mando: 'Vista y RB' }, talentos: { teclado: 'T', mando: 'Vista y RB' },
@@ -609,6 +609,7 @@ export function createUi(icon: (name: string, custom?: THREE.BufferGeometry) => 
         $('#prompt').classList.toggle('hold', use?.k !== undefined);
         if (use) $('#prompt').style.transform = `translate(calc(${use.at.x.toFixed(1)}px / var(--ui)), calc(${use.at.y.toFixed(1)}px / var(--ui))) translate(-50%, -100%)`;
         $('#prompt').classList.toggle('no', Boolean(use?.no));
+        $('#prompt').classList.toggle('bare', Boolean(use?.bare));
         $('#prompt kbd').hidden = Boolean(use?.no);
         const i = land.sites.findIndex((s) => Math.hypot(s.x - me.x, s.z - me.z) < s.r + 1);
         if (i !== inSite) { inSite = i; if (i >= 0) title(land.sites[i].name, land.looted.has(i) ? 'Ya saqueado' : i === land.lair ? 'Aquí vive el Minotauro' : ruinOf(land.sites[i].kind!).name); }
