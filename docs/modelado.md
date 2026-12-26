@@ -29,6 +29,20 @@ Para ver piezas de cerca, de frente y por detrás: `pnpm model <script> rueda,pu
 
 Si Blender está en otra ruta: `BLENDER=/ruta/a/blender pnpm model ...`
 
+## Tripo: seres vivos
+
+Tripo pone malla y textura; el esqueleto y las animaciones son nuestros (sus animaciones de cuadrúpedo son solo «andar», y los golpes van al compás de las reglas). Unos 50 créditos por criatura.
+
+1. **Generar** con `tripo_text_to_model`: `hd`, `v3.5-20261108`, `face_limit` 18000-24000, `texture_quality: standard`, `pbr` y `delight`. Una clave de idempotencia por criatura y versión. En el texto: anatomía y número exacto de patas, «Stylized hand-painted fantasy game creature, painterly texture, clean silhouette», postura neutra (T en los de dos patas; patas rectas y separadas en los de cuatro) y sin armas, peana ni suelo. Nada personal ni del proyecto.
+2. **Mirar las cuatro vistas antes de atar.** Si la anatomía falla, repetir: «monstruoso», «hombreras» o «capa de pelo» convierten a un animal en gorila o le añaden patas; van en `negative_prompt` junto a `arms, hands, extra limbs, bipedal`.
+3. **Exportar** a GLB con `texture_size: 1024`. Llega con Meshopt, que Blender no lee: `pnpm dlx @gltf-transform/cli` para quitarlo, y se guarda en `models/tripo/<nombre>.glb`.
+4. **Atar** en `models/<nombre>.py` con `criatura()` y `cuadrupedo()` o `bipedo()` de `scripts/criatura.py`. Las articulaciones se leen de vistas ortográficas con cuadrícula. Cabeza, casco y cuernos, en `rigidos`. Si vino girada, `giro` y `retoca`.
+5. **En el juego:** `node artifacts/bichos.mjs <nombre>` (Ocaso) saca la secuencia de acercarse, avisar, golpear y descansar. Las posturas se miden desde los hombros y tobillos de cada cuerpo (`rig.ts`), así que valen para otras proporciones.
+
+- Las armas siguen siendo piezas de Blender y necesitan su propio material de color por vértice: con el del cuerpo leen su textura y salen de un color liso.
+- Lo más oscuro o saturado de Tripo se corrige con un tinte en el juego, sin volver a generar.
+- Una criatura completa dentro del juego antes de pedir las demás.
+
 ## Si un script falla
 
 Comprobado en Blender 5.2.1. Son datos de la API, no normas de diseño.

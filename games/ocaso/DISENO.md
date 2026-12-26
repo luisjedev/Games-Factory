@@ -69,3 +69,8 @@ Pedido textual: «Npc vendedor con un puesto de venta, que aparece aleatoriament
 2. [x] Mercader: algunos días (por semilla y día), puesto lejos de la base, visible en el mapa al acercarse; trueques limitados que cambian cada visita.
 3. [x] Cuevas: entradas fijas en la isla, interior aparte generado por semilla y nivel, salas con enemigos y jefe final; botín según el nivel.
    Diseño de cuevas (`src/cuevas.ts`, sin three.js): el interior es otra «isla» en el mismo mundo, muy lejos (x = 1000 + 600·i), y `Land.shore` devuelve ahí la distancia a la pared; así choques, predicción del invitado y red valen tal cual. Tres bocas en la isla (niveles 1, 2 y 3), colocadas al FINAL de `generate` con su propio azar. Salas en cadena: cada una suelta a sus enemigos al acercarse; la última, un jefe por cueva (Jabalí de Erimanto, Centurión, Celeno, que reaprovechan esqueletos). Al vencer sube un nivel y cierra unos días. Estado: `Land.caves[i] = {n: veces vencida, at: segundo en que reabre}`, cambio `['q', i, n, at]`. Quien guarda dentro reaparece en la boca. Dentro no se construye, ni se pesca, ni salen manadas. Dibujo: `src/gruta.ts`, suelo y paredes sacados de la misma distancia; las paredes del lado de la cámara son bajas.
+
+## Seres vivos con Tripo (26-12)
+Pedido: personajes, jefes y criaturas con Tripo, en el estilo del juego y sin millones de polígonos. Proceso en `docs/modelado.md`.
+- [x] Lobo, jabalí, ciervo, sátiro, legionario, arpía, Minotauro y los tres jefes de cueva, cada uno con su modelo.
+- [ ] Héroe y mercader: siguen siendo los de Blender. Sus ~40 piezas de equipo están ajustadas a ese cuerpo y se funden con él en una malla de color por vértice; cambiarlo obliga a rehacerlas o a ajustarlas al cuerpo nuevo.

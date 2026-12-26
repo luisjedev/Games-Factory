@@ -35,14 +35,18 @@ export type LifeUniforms = { uTint: { value: THREE.Color }; uFlash: { value: num
 const RIM = new THREE.Color('#ffb27a');
 
 /** Personajes y armas; `piedra` añade grano y poros por píxel. La piedra y la madera se abren para dejar ver al jugador. */
-export function lifeMaterial(tint = '#ffffff', rim = 0.42, kind: 'vida' | 'piedra' | 'madera' = 'vida'): THREE.MeshStandardMaterial & { u: LifeUniforms } {
+export function lifeMaterial(tint = '#ffffff', rim = 0.42, kind: 'vida' | 'piedra' | 'madera' | 'bicho' = 'vida', skin?: THREE.MeshStandardMaterial): THREE.MeshStandardMaterial & { u: LifeUniforms } {
   const u: LifeUniforms = { uTint: { value: new THREE.Color(tint) }, uFlash: { value: 0 }, uFade: { value: 0 }, uCold: { value: 0 }, uMetal: { value: new THREE.Color('#ffffff') } };
-  const m = new THREE.MeshStandardMaterial({ vertexColors: true, side: THREE.DoubleSide });
+  const m = new THREE.MeshStandardMaterial(skin ? { map: skin.map, normalMap: skin.normalMap, roughnessMap: skin.roughnessMap, metalnessMap: skin.metalnessMap, metalness: 0.6, side: THREE.DoubleSide } : { vertexColors: true, side: THREE.DoubleSide });
   m.onBeforeCompile = (s) => {
     Object.assign(s.uniforms, u, veil, { uRim: { value: RIM }, uRimPower: { value: rim } });
     s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nvarying vec2 vData;')
       .replace('#include <begin_vertex>', `#include <begin_vertex>
-        vData = vec2(uv.x, 1.0 - uv.y); // glTF guarda la V al revés que Blender
+        #ifdef SKIN
+          vData = vec2(0.0, 1.0); // con textura, el UV es de la textura: se tiñe entero
+        #else
+          vData = vec2(uv.x, 1.0 - uv.y); // glTF guarda la V al revés que Blender
+        #endif
         #ifdef STATIC
           vec4 sp = vec4(transformed, 1.0);
           #ifdef USE_INSTANCING
@@ -83,14 +87,19 @@ export function lifeMaterial(tint = '#ffffff', rim = 0.42, kind: 'vida' | 'piedr
         #endif
         // Al morir se deshace en motas.
         if (uFade > 0.0 && fract(sin(dot(floor(gl_FragCoord.xy / 2.0), vec2(12.9898, 78.233))) * 43758.5453) < uFade) discard;`)
-      .replace('#include <roughnessmap_fragment>', 'float roughnessFactor = mix(0.82, 0.3, clamp(vData.x, 0.0, 1.0));')
-      .replace('#include <metalnessmap_fragment>', 'float metalnessFactor = clamp(vData.x, 0.0, 1.0) * 0.8;')
+      .replace('#include <roughnessmap_fragment>', skin ? '#include <roughnessmap_fragment>' : 'float roughnessFactor = mix(0.82, 0.3, clamp(vData.x, 0.0, 1.0));')
+      .replace('#include <metalnessmap_fragment>', skin ? '#include <metalnessmap_fragment>' : 'float metalnessFactor = clamp(vData.x, 0.0, 1.0) * 0.8;')
       .replace('#include <emissivemap_fragment>', `
         float rim = pow(1.0 - clamp(dot(normal, normalize(vViewPosition)), 0.0, 1.0), 3.0) * (gl_FrontFacing ? 1.0 : 0.25) * (1.0 - busy * 0.8); // el revés de la capa, sin contorno
-        totalEmissiveRadiance *= max(clamp(vData.x, 0.0, 1.0), 0.12) * (1.0 - 0.9 * clamp(vData.y, 0.0, 1.0)) * (0.35 + rim); // el brillo de una gema: en el metal y en el contorno
+        #ifdef SKIN
+          totalEmissiveRadiance *= 0.12 * (0.35 + rim);
+        #else
+          totalEmissiveRadiance *= max(clamp(vData.x, 0.0, 1.0), 0.12) * (1.0 - 0.9 * clamp(vData.y, 0.0, 1.0)) * (0.35 + rim); // el brillo de una gema: en el metal y en el contorno
+        #endif
         totalEmissiveRadiance += uRim * rim * uRimPower + vec3(1.0, 0.5, 0.22) * uFlash * (0.14 + rim) + vec3(0.2, 0.5, 0.8) * rim * uCold;`);
   };
-  if (kind !== 'vida') m.defines = { ...m.defines, STATIC: '' };
+  if (skin) m.defines = { ...m.defines, SKIN: '' };
+  if (kind === 'piedra' || kind === 'madera') m.defines = { ...m.defines, STATIC: '' };
   if (kind === 'piedra') m.defines = { ...m.defines, STONE: '' };
   m.customProgramCacheKey = () => kind;
   return Object.assign(m, { u });

@@ -15,7 +15,8 @@ def recorta(ruta):
     datos = bytearray(Path(ruta).read_bytes())
     n = struct.unpack_from("<I", datos, 12)[0]
     gltf = json.loads(datos[20:20 + n])
-    for i, paso in {(i, PASO[k]) for m in gltf["meshes"] for p in m["primitives"] for k, i in p["attributes"].items() if k in PASO}:
+    paso_uv = 2**-14 if gltf.get("images") else PASO["TEXCOORD_0"]  # con textura, el UV es una posición en ella
+    for i, paso in {(i, paso_uv if k == "TEXCOORD_0" else PASO[k]) for m in gltf["meshes"] for p in m["primitives"] for k, i in p["attributes"].items() if k in PASO}:
         a = gltf["accessors"][i]
         v = gltf["bufferViews"][a["bufferView"]]
         if a["componentType"] != 5126 or "byteStride" in v:

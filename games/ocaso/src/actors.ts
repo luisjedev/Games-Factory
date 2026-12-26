@@ -32,7 +32,6 @@ export const geometry = (name: string) => {
   return g;
 };
 
-const eyeGlow = new THREE.MeshBasicMaterial({ color: new THREE.Color('#ff5a22').multiplyScalar(2.2) });
 const stringMat = new THREE.LineBasicMaterial({ color: '#e9dfc8' });
 // Silueta de jugadores y enemigos a través de las ruinas: se pinta después del escenario y antes que el cuerpo.
 const ghosts = [...COLORS.map((c) => new THREE.Color(c).multiplyScalar(0.4)), '#4f1c18'].map((color) => new THREE.MeshBasicMaterial({ color, depthFunc: THREE.GreaterDepth, depthWrite: false }));
@@ -96,8 +95,10 @@ export type Actor = {
 };
 
 function shell(model: string, tint: string, ghost?: THREE.Material): Actor {
-  const root = new THREE.Group(), mat = lifeMaterial(tint);
-  const scene = clone(scenes.get(model)!);
+  const root = new THREE.Group(), scene = clone(scenes.get(model)!);
+  let skin: THREE.MeshStandardMaterial | undefined; // las criaturas de Tripo traen textura
+  scene.traverse((o) => { if (o instanceof THREE.SkinnedMesh && (o.material as THREE.MeshStandardMaterial).map) skin = o.material as THREE.MeshStandardMaterial; });
+  const mat = lifeMaterial(tint, skin ? 0.3 : undefined, skin ? 'bicho' : 'vida', skin);
   const skins: THREE.SkinnedMesh[] = [], extra: THREE.SkinnedMesh[] = [];
   scene.traverse((o) => { if (o instanceof THREE.SkinnedMesh) (model === 'heroe' && o.name !== 'heroe' ? extra : skins).push(o); });
   for (const o of extra) o.removeFromParent();
@@ -199,14 +200,17 @@ export function createPlayer(id: number, color?: string): Actor {
   return a;
 }
 
+/** Retoque de color de las texturas: el plumaje de la arpía se perdía contra el suelo y el ciervo salía naranja. */
+const TINTS: Partial<Record<Kind, [number, number, number]>> = { arpia: [1.9, 1.9, 1.9], ciervo: [0.72, 1.05, 1.25] };
 export function createEnemy(k: Kind, elite = false): Actor {
-  const body = kin(k), a = shell(body, { erimanto: '#d8a48c', centurion: '#e6b7a0', celeno: '#b9a6ff' }[k as string] ?? '#ffffff', ghosts[COLORS.length]);
-  if (body === 'legionario') { a.held.right = item('espada', a); a.held.left = item('escudo', a); }
+  const a = shell(k, '#ffffff', ghosts[COLORS.length]);
+  if (TINTS[k]) a.mat.u.uTint.value.setRGB(...TINTS[k]!);
+  a.steel = lifeMaterial(); // las armas son de Blender: color por vértice, no la textura del cuerpo
+  Object.assign(a.steel.u, { ...a.mat.u, uTint: a.steel.u.uTint });
+  if (kin(k) === 'legionario') { a.held.right = item('espada', a); a.held.left = item('escudo', a); }
   if (k === 'satiro') a.held.right = item('jabalina', a);
-  a.root.traverse((o) => { if (o instanceof THREE.SkinnedMesh && o.name.endsWith('_ojos')) { o.material = eyeGlow; o.castShadow = false; } });
   if (k === 'minotauro') { a.held.right = item('labrys', a); a.rig.reach = -0.26; }
   const size = { legionario: 1.12, minotauro: 1.85, arpia: 1.08, ciervo: 1, jabali: 1.12, lobo: 1, satiro: 1, erimanto: 2, centurion: 1.75, celeno: 1.75 }[k] * (elite ? 1.24 : 1);
-  if (body !== k) (a.mat as ReturnType<typeof lifeMaterial>).emissive.set({ erimanto: '#5a1408', centurion: '#5a2a08', celeno: '#2c1466' }[k as string]!).multiplyScalar(0.7);
   if (elite) (a.mat as ReturnType<typeof lifeMaterial>).emissive.set('#ffb52e').multiplyScalar(0.85);
   a.root.scale.setScalar(size);
   a.warns = telegraphs[k].map((shape, i) => {
@@ -546,11 +550,13 @@ function poseWolf(a: Actor, foe: Enemy, wind: number, atk: number, dt: number) {
   r.turn('jaw', lean(n.head * (deer ? 0.55 : 1) - n.jaw, n.twist));
   r.turn('tail1', lean(-n.tail * 0.6 + 0.3, Math.sin(a.phase * 1.1) * 0.25));
   r.turn('tail2', lean(-n.tail * 0.8 + 0.35, Math.sin(a.phase * 1.1 - 0.9) * 0.4));
-  LEGS.forEach(([name, , z], i) => {
-    w1.set(n!.feet[i * 2] + n!.x * (i > 1 ? 0.3 : 0.7), n!.feet[i * 2 + 1], z);
+  LEGS.forEach(([name, x], i) => {
+    const foot = r.get(`ft${name}`).rest; // las poses dicen cuánto se mueve cada pata desde el reposo
+    const swing = n!.feet[i * 2] - x, high = foot.y > 0.15; // con corvejón, la caña hace media zancada
+    w1.set(foot.x + swing * (high ? 0.5 : 1) + n!.x * (i > 1 ? 0.3 : 0.7), foot.y + n!.feet[i * 2 + 1] - 0.05, foot.z);
     w2.set(i > 1 ? 1 : -1, 0, 0);
     r.limb(`up${name}`, `lo${name}`, `ft${name}`, w1, w2, i > 1 ? hips.D : front);
-    r.turn(`ft${name}`, lean(Math.min(0, -(n!.feet[i * 2 + 1] - 0.05) * 2.5)));
+    r.turn(`ft${name}`, lean(Math.min(0, -(n!.feet[i * 2 + 1] - 0.05) * 2.5) + (high ? swing : 0)));
   });
 }
 

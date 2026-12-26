@@ -152,7 +152,10 @@ export function applyPose(rig: Rig, p: Pose, right: Grip, left: Grip) {
     return out;
   };
   for (const [side, s, hand, g] of [['R', 1, 'R', right], ['L', -1, 'L', left]] as const) {
+    const shoulder = rig.get(`armU${side}`).rest;
     place(target, hand).add(hip).sub(hips.rest);
+    target.y += shoulder.y - 1.17; // las poses se escribieron para el héroe: cada cuerpo, desde sus hombros
+    target.z += shoulder.z - s * 0.25;
     if (side === 'L' && at(p, 'two') > 0) {
       const w = y.copy(right.pos).addScaledVector(z.copy(X).applyQuaternion(right.quat), rig.reach);
       target.lerp(w, at(p, 'two'));
@@ -175,7 +178,9 @@ export function applyPose(rig: Rig, p: Pose, right: Grip, left: Grip) {
     g.quat.setFromRotationMatrix(basis.makeBasis(x, y, z));
   }
   for (const [side, k, tip] of [['R', 'rf', 'rp'], ['L', 'lf', 'lp']] as const) {
+    const ankle = rig.get(`foot${side}`).rest;
     place(target, k);
+    target.add(z.set(ankle.x, ankle.y - 0.09, ankle.z - (side === 'R' ? 0.115 : -0.115)));
     if (ball > 0) target.add(z.copy(hip).sub(hips.rest).multiplyScalar(ball));
     pole.set(1, 0.05, side === 'R' ? 0.16 : -0.16).applyQuaternion(ballQ);
     rig.limb(`legU${side}`, `legL${side}`, `foot${side}`, target, pole, ball > 0.5 ? hipQ : I);

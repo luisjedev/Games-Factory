@@ -76,6 +76,8 @@ Lo que falló haciendo `arrecife` (25 de diciembre de 2026), para no repetirlo. 
 
 - **Botones que no respondían mientras cargaban los modelos** (Ocaso): el código espera a los GLB antes de conectar el menú. Dejarlos `disabled` en el HTML y activarlos **antes** de darles el foco: un botón desactivado no lo recibe y el mando se queda sin nada seleccionado.
 
+- **La carga borraba lo que ya habías escrito** (Ocaso): el nombre y el código se rellenaban después de los modelos. Los campos visibles se rellenan antes de cualquier `await`. Salió al pesar más los modelos: fallaron las pruebas de red, que no tenían culpa.
+
 ## Aspecto de Ocaso
 
 | Qué se veía | Por qué | Qué hacer |

@@ -32,6 +32,10 @@ const joinForm = $<HTMLFormElement>('#join'), codeInput = $<HTMLInputElement>('#
 const query = new URLSearchParams(location.search);
 const testing = import.meta.env.DEV || query.has('test');
 
+// Antes de cargar: si se rellenan después, borran lo que ya se haya escrito.
+nameInput.value = store('ocaso-nombre') ?? '';
+codeInput.value = cleanCode(query.get('sala') ?? '');
+
 try {
   await loadModels((done) => { playButton.textContent = `Cargando… ${Math.round(done * 100)} %`; });
 } catch (e) {
@@ -71,7 +75,6 @@ function store(key: string, value?: string) {
   } catch { /* sin almacenamiento, el nombre no se recuerda */ }
   return null;
 }
-nameInput.value = store('ocaso-nombre') ?? '';
 const qualityButton = $<HTMLButtonElement>('#quality'), LEVELS = Object.keys(QUALITY) as Quality[];
 let quality: Quality = LEVELS.find((q) => q === store('ocaso-calidad')) ?? 'media';
 function setQuality(q: Quality) {
@@ -85,7 +88,6 @@ qualityButton.addEventListener('click', () => {
   setQuality(LEVELS[(LEVELS.indexOf(quality) + 1) % LEVELS.length]);
   store('ocaso-calidad', quality);
 });
-codeInput.value = cleanCode(query.get('sala') ?? '');
 /** Clave secreta de este navegador: con ella el anfitrión reconoce a quien vuelve y le devuelve lo suyo. */
 const myKey = store('ocaso-clave') ?? crypto.randomUUID();
 store('ocaso-clave', myKey);
