@@ -203,6 +203,23 @@ test('con la pestaña del anfitrión oculta se sigue guardando', async ({ page }
   await expect.poll(() => savedBag(page), { timeout: 15_000 }).toEqual({ cuero: 7 });
 });
 
+test('la calidad gráfica se cambia en el menú y se recuerda', async ({ page }) => {
+  const problems = watch(page);
+  await page.goto('/?test');
+  const button = page.getByRole('button', { name: /^Gráficos/ }), triangles = async () => { await frames(page); return (await state(page)).renderer.triangles; };
+  await expect(button).toHaveText('Gráficos: medios');
+  const medium = await triangles();
+  await button.click();
+  await expect(button).toHaveText('Gráficos: altos');
+  expect(await triangles()).toBeGreaterThan(medium);
+  await button.click();
+  await expect(button).toHaveText('Gráficos: bajos');
+  expect(await triangles()).toBeLessThan(medium);
+  await page.reload();
+  await expect(button).toHaveText('Gráficos: bajos');
+  expect(problems).toEqual([]);
+});
+
 test('se maneja entero con un mando de Xbox', async ({ page }) => {
   await page.addInitScript(() => {
     const pad = { mapping: 'standard', axes: [0, 0, 0, 0], buttons: Array.from({ length: 17 }, () => ({ pressed: false })) };

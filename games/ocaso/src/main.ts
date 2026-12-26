@@ -9,7 +9,7 @@ import { CODE_CHARS, CODE_LENGTH, cleanCode, joinRoom, openRoom, type Room } fro
 import { EMPTY, GuestSession, HostSession, cleanName, type Session } from './net.ts';
 import { lifeMaterial, veil, wind } from './material.ts';
 import { readSave, type Save } from './save.ts';
-import { createStage } from './scene.ts';
+import { QUALITY, createStage, type Quality } from './scene.ts';
 import { mute, play, wake } from './sound.ts';
 import { KINDS, STEP, addPlayer, hurtPlayer, maxHp, newWorld, reachable, spawnEnemy, type Act, type Cmd, type Ev, type Kind } from './sim.ts';
 import { createTerrain } from './terrain.ts';
@@ -56,6 +56,19 @@ function store(key: string, value?: string) {
   return null;
 }
 nameInput.value = store('ocaso-nombre') ?? '';
+const qualityButton = $<HTMLButtonElement>('#quality'), LEVELS = Object.keys(QUALITY) as Quality[];
+let quality: Quality = LEVELS.find((q) => q === store('ocaso-calidad')) ?? 'media';
+function setQuality(q: Quality) {
+  quality = q;
+  stage.setQuality(q);
+  terrain.setGrass(QUALITY[q].grass);
+  qualityButton.textContent = `Gráficos: ${q === 'alta' ? 'altos' : q === 'media' ? 'medios' : 'bajos'}`;
+}
+setQuality(quality);
+qualityButton.addEventListener('click', () => {
+  setQuality(LEVELS[(LEVELS.indexOf(quality) + 1) % LEVELS.length]);
+  store('ocaso-calidad', quality);
+});
 codeInput.value = cleanCode(query.get('sala') ?? '');
 /** Clave secreta de este navegador: con ella el anfitrión reconoce a quien vuelve y le devuelve lo suyo. */
 const myKey = store('ocaso-clave') ?? crypto.randomUUID();
@@ -115,7 +128,7 @@ function showMenu(title: string, message: string) {
   $('#message').textContent = message;
   menu.hidden = false;
   worldsBox.hidden = true;
-  for (const id of ['#play', '#mute', '#help']) $(id).hidden = false;
+  for (const id of ['#play', '#mute', '#quality', '#help']) $(id).hidden = false;
   $('#who').hidden = joinForm.hidden = worldsButton.hidden = playing;
   $('#invite').hidden = !room;
   $('#invite b').textContent = room?.code ?? '';
@@ -151,7 +164,7 @@ function download(w: Save) {
 exportButton.addEventListener('click', () => { if (session instanceof HostSession) download(session.save()); });
 function showWorlds(message = 'Elige con cuál seguir. Se guardan solo en este navegador: descarga una copia si te importan.') {
   showMenu('Mundos', message);
-  for (const e of ['#play', '#open', '#who', '#join', '#manage', '#mute', '#help']) $(e).hidden = true;
+  for (const e of ['#play', '#open', '#who', '#join', '#manage', '#mute', '#quality', '#help']) $(e).hidden = true;
   worldsBox.hidden = false;
   const button = (label: string, cls: string, click: (b: HTMLButtonElement) => void) => {
     const b = document.createElement('button');
@@ -444,7 +457,7 @@ function react(e: Ev) {
     const x = o.x - Math.sin(dir) * 0.45, z = o.z - Math.cos(dir) * 0.45, hitter = actors.get(e.by);
     fx.burst(x, soft ? 0.5 : 0.95, z, soft ? 12 : 9, CHIPS[e.who], 5, soft ? 1.2 : 1.5, 1, dir + Math.PI);
     if (hard) fx.burst(x, 0.9, z, 5, '#ffd9a0', 7, 0.7, 3, dir + Math.PI);
-    if (hitter && !soft) hitter.hold = Math.max(hitter.hold, 0.055);
+    if (hitter && !soft) hitter.hold = Math.max(hitter.hold, 0.025);
     if (mine && !soft) stage.kick(dir, 0.12);
     if (e.k === 'chip') terrain.shake(e.n);
     else {
@@ -481,7 +494,7 @@ function react(e: Ev) {
     fx.impact(e.x, e.z, dir, strong, e.k === 'block' ? '#9dbcff' : '#ffb050');
     // Cuerpo a cuerpo, el arma se queda clavada un instante en lo que golpea.
     const hitter = actors.get(e.by);
-    if (hitter && by && by.w !== 2) hitter.hold = Math.max(hitter.hold, strong ? 0.085 : 0.05);
+    if (hitter && by && by.w !== 2) hitter.hold = Math.max(hitter.hold, strong ? 0.045 : 0.025);
     if (by && by.id === view.me?.id) { stage.kick(dir, strong ? 0.32 : 0.13); if (strong) stage.shake(0.07); }
     play(strong && e.k === 'hit' ? 'heavy' : e.k);
   } else if (e.k === 'die') {

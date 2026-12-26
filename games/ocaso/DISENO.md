@@ -32,5 +32,5 @@ Gladius, lanza y arco. Gemas: fuego, hielo, rayo en cadena, robo de vida, golpe 
 - `land.ts`: isla (semilla + lista de cambios), claves de celda y choques. `items.ts`: objetos, piezas y recetas. `save.ts`: valida lo que se importa.
 - `net.ts`: sesiones de anfitrión e invitado sobre un `Link` abstracto. Los mensajes pueden llegar desordenados: todo lleva número y se puede repetir.
 - `link.ts`: PeerJS, o BroadcastChannel con `?test&red=local` para las pruebas.
-- `terrain.ts`: parcelas de 16 m que se montan alrededor del jugador, mar y mapa. `base.ts`: lo construido; el tejado sale de la planta. `ui.ts`: interfaz. `scene.ts`: luz, fuegos (6 luces fijas para los más cercanos) y cámara.
+- `terrain.ts`: parcelas de 16 m que se montan alrededor del jugador, mar y mapa. `base.ts`: lo construido; el tejado sale de la planta. `ui.ts`: interfaz. `scene.ts`: luz, fuegos (6 luces fijas para los más cercanos), cámara y calidad gráfica (`QUALITY`: baja, media por defecto y alta).
 - `veil` en `material.ts` abre un hueco en lo que tapa al jugador.

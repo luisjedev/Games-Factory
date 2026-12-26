@@ -131,6 +131,8 @@ export function createTerrain(stage: Stage) {
   const dummy = new THREE.Object3D(), tint = new THREE.Color(), turn = new THREE.Quaternion(), axis = new THREE.Vector3();
 
   let land: Land | null = null, n = noise(1);
+  let lushness = 1; // parte de la hierba que se dibuja, según la calidad
+  const thin = (m: THREE.InstancedMesh) => { if (m.material === grass) m.count = Math.ceil(m.instanceMatrix.count * lushness); };
   const plots = new Map<string, Plot>(), slots = new Map<number, Slot>();
   const shaking = new Map<number, number>();
   const falling: { m: THREE.Mesh; t: number; axis: THREE.Vector3; base: THREE.Quaternion }[] = [];
@@ -188,6 +190,7 @@ export function createTerrain(stage: Stage) {
     m.castShadow = shadow;
     m.receiveShadow = true;
     m.computeBoundingSphere(); // con todas puestas: las agotadas se esconden después
+    thin(m); // está sembrada al azar: quitar las últimas la aclara por igual
     p.group.add(m);
     return m;
   }
@@ -276,6 +279,10 @@ export function createTerrain(stage: Stage) {
 
   return {
     setLand, show,
+    setGrass(k: number) {
+      lushness = k;
+      for (const p of plots.values()) p.group.traverse((o) => { if (o instanceof THREE.InstancedMesh) thin(o); });
+    },
     /** Un golpe lo sacude. */
     shake(i: number) { shaking.set(i, 0.3); },
     /** Un árbol cae hacia `dir`; lo demás desaparece entre el polvo. */

@@ -107,8 +107,8 @@ export function leafMaterial(bend = 0): THREE.MeshStandardMaterial {
           mvPosition = instanceMatrix * mvPosition;
         #endif
         float sway = 1.0 - uv.y; // glTF guarda la V al revés que Blender
-        float gust = sin(uTime * 1.1 + mvPosition.x * 0.22 + mvPosition.z * 0.17) * 0.5 + 0.5;
-        mvPosition.xz += sway * (0.03 + 0.09 * gust) * vec2(sin(uTime * 2.6 + mvPosition.x * 1.7 + mvPosition.y), cos(uTime * 2.1 + mvPosition.z * 1.9) * 0.6 + 0.5);
+        float gust = sin(uTime * 0.6 + mvPosition.x * 0.22 + mvPosition.z * 0.17) * 0.5 + 0.5;
+        mvPosition.xz += sway * (0.01 + 0.03 * gust) * vec2(sin(uTime * 1.5 + mvPosition.x * 0.6 + mvPosition.y * 0.4), cos(uTime * 1.2 + mvPosition.z * 0.7) * 0.6 + 0.5);
         vHigh = mvPosition.y;
         #ifdef USE_INSTANCING
           if (uBend > 0.0 && texelFetch(uFloors, ivec2(floor(instanceMatrix[3].xz / 2.0)) + 64, 0).r > 0.5) mvPosition.y -= 5.0;

@@ -22,7 +22,7 @@ const flameMaterial = () => new THREE.ShaderMaterial({
       float f = clamp(body * 1.4 - p.y * 0.5 - (1.0 - n) * 1.25 + 0.42, 0.0, 1.0);
       vec3 c = mix(vec3(1.0, 0.13, 0.015), vec3(1.0, 0.5, 0.09), smoothstep(0.05, 0.45, f));
       c = mix(c, vec3(1.0, 0.9, 0.5), smoothstep(0.55, 1.0, f));
-      gl_FragColor = vec4(c * 1.25, smoothstep(0.0, 0.3, f) * 0.85);
+      gl_FragColor = vec4(c * 1.05, smoothstep(0.0, 0.3, f) * 0.85);
     }`,
 });
 
@@ -42,6 +42,15 @@ const GRADE = {
     }`,
 };
 
+/** `alta` es el aspecto completo. `ratio`: píxeles por punto de pantalla; `grass`: parte de la hierba que se dibuja. */
+export const QUALITY = {
+  baja: { ratio: 0.8, shadow: 1024, samples: 0, bloom: false, grass: 0.35 },
+  media: { ratio: 1.2, shadow: 2048, samples: 2, bloom: true, grass: 0.7 },
+  alta: { ratio: 1.5, shadow: 3072, samples: 2, bloom: true, grass: 1 },
+};
+export type Quality = keyof typeof QUALITY;
+
+const JOLT = 0.15; // los golpes apenas mueven la cámara: uno o dos píxeles
 const SHADOW = 24; // medio lado de la zona con sombras
 
 export type Stage = ReturnType<typeof createStage>;
@@ -80,7 +89,6 @@ export function createStage(canvas: HTMLCanvasElement) {
   sun.position.set(-24, 25, 8);
   sun.castShadow = true;
   Object.assign(sun.shadow.camera, { left: -SHADOW, right: SHADOW, top: SHADOW, bottom: -SHADOW, near: 1, far: 78 });
-  sun.shadow.mapSize.set(3072, 3072);
   sun.shadow.normalBias = 0.035;
   sun.shadow.radius = 2.5;
   scene.add(sun, sun.target);
@@ -122,14 +130,14 @@ export function createStage(canvas: HTMLCanvasElement) {
   scene.add(dust);
 
   // --- Acabado ---
-  const composer = new EffectComposer(renderer, new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType, samples: 2 }));
+  const composer = new EffectComposer(renderer, new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType }));
   const bloom = new UnrealBloomPass(new THREE.Vector2(1, 1), 0.42, 0.55, 1.0);
   composer.addPass(new RenderPass(scene, camera));
   composer.addPass(bloom);
   composer.addPass(new OutputPass());
   composer.addPass(new ShaderPass(GRADE));
 
-  let ratio = Math.min(devicePixelRatio, 1.5);
+  let ratio = 1;
   function resize() {
     renderer.setPixelRatio(ratio);
     renderer.setSize(innerWidth, innerHeight, false);
@@ -141,9 +149,18 @@ export function createStage(canvas: HTMLCanvasElement) {
     camera.updateProjectionMatrix();
   }
   addEventListener('resize', resize);
-  resize();
+  function setQuality(q: Quality) {
+    const o = QUALITY[q];
+    ratio = Math.min(devicePixelRatio, o.ratio);
+    sun.shadow.mapSize.set(o.shadow, o.shadow);
+    sun.shadow.map?.dispose(); // three.js no cambia de tamaño un mapa ya creado
+    sun.shadow.map = null;
+    for (const t of [composer.renderTarget1, composer.renderTarget2]) { t.samples = o.samples; t.dispose(); }
+    bloom.enabled = o.bloom;
+    resize();
+  }
 
-  const focus = new THREE.Vector3(), goal = new THREE.Vector3(), kick = new THREE.Vector3();
+  const focus = new THREE.Vector3(), drift = new THREE.Vector3(), step = new THREE.Vector3(), goal = new THREE.Vector3(), kick = new THREE.Vector3();
   const OFFSET = new THREE.Vector3(1, 1.28, 1).normalize();
   const SUN = new THREE.Vector3(-24, 25, 8), toSun = new THREE.Quaternion();
   const sunTurn = new THREE.Quaternion().setFromRotationMatrix(new THREE.Matrix4().lookAt(SUN, new THREE.Vector3(), new THREE.Vector3(0, 1, 0)));
@@ -152,16 +169,16 @@ export function createStage(canvas: HTMLCanvasElement) {
   let slow = 0, fires: THREE.Vector3[] = [];
   const iconMat = lifeMaterial('#c0261c', 0.3);
   return {
-    renderer, scene, camera, setFires,
+    renderer, scene, camera, setFires, setQuality,
     render() { renderer.info.reset(); composer.render(); },
     /** Si el equipo no llega a 60, baja la resolución una vez que la lentitud es sostenida. */
     watch(dt: number) {
       slow += (Math.min(dt, 0.05) - slow) * 0.01;
       if (slow > 0.0215 && ratio > 0.6) { ratio = Math.max(0.6, ratio - 0.25); slow = 0.012; resize(); }
     },
-    shake(n: number) { shake = Math.min(0.4, Math.max(shake, n)); },
+    shake(n: number) { shake = Math.min(0.4, Math.max(shake, n * JOLT)); },
     /** Empujón de la cámara en la dirección del golpe. */
-    kick(a: number, n: number) { kick.set(Math.sin(a) * n, 0, Math.cos(a) * n); },
+    kick(a: number, n: number) { kick.set(Math.sin(a) * n, 0, Math.cos(a) * n).multiplyScalar(JOLT); },
     /** Punto del suelo bajo un píxel; por defecto, a la altura del pecho. */
     pick(x: number, y: number, height = 0.8) {
       plane.constant = -height;
@@ -170,7 +187,15 @@ export function createStage(canvas: HTMLCanvasElement) {
     },
     follow(x: number, z: number, dt: number, snap = false, far = 28) {
       goal.set(x, 0.8, z);
-      focus.lerp(goal, snap ? 1 : 1 - Math.exp(-dt * 8));
+      // Muelle sin rebote: la velocidad de la cámara nunca cambia de golpe, aunque el personaje arranque o frene.
+      if (snap) { focus.copy(goal); drift.set(0, 0, 0); }
+      else {
+        const W = 9, e = Math.exp(-dt * W);
+        hit.copy(focus).sub(goal);
+        step.copy(drift).addScaledVector(hit, W).multiplyScalar(dt);
+        drift.addScaledVector(step, -W).multiplyScalar(e);
+        focus.copy(goal).addScaledVector(hit.add(step), e);
+      }
       distance += (far - distance) * (snap ? 1 : 1 - Math.exp(-dt * 3));
       // La luz va con la cámara a saltos de un texel, para que los bordes de las sombras no tiemblen.
       const texel = (SHADOW * 2) / sun.shadow.mapSize.width;
@@ -198,8 +223,8 @@ export function createStage(canvas: HTMLCanvasElement) {
       lights.forEach((l, i) => {
         const f = near[i], d = f ? f.position.distanceTo(focus) : 99;
         if (!f || d > 28) { l.intensity = 0; return; }
-        l.position.set(f.position.x, f.position.y + 0.3, f.position.z);
-        l.intensity = 42 * f.scale.x * Math.min(1, (28 - d) / 8) * (0.86 + Math.sin(t * 11 + f.position.x) * 0.09 + Math.sin(t * 23 + f.position.z) * 0.07);
+        l.position.set(f.position.x, f.position.y + 0.5, f.position.z); // separada de lo que rodea a la llama, para no quemarlo
+        l.intensity = 27 * f.scale.x * Math.min(1, (28 - d) / 8) * (0.86 + Math.sin(t * 11 + f.position.x) * 0.09 + Math.sin(t * 23 + f.position.z) * 0.07);
       });
       fires = near.slice(0, 6).filter((f) => f.position.distanceTo(focus) < 20).map((f) => f.position);
     },

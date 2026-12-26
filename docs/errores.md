@@ -105,6 +105,7 @@ Medido en un M5 a 1512x860, sin límite de FPS, al empezar la partida.
 
 ## Forma de trabajar
 
+- **Atacar daba tirones y parecía el temblor de la cámara** (Ocaso): el avance del golpe se cortaba en seco (18 m/s a 0) y la cámara, con un `lerp`, lo copiaba. Los avances arrancan y frenan con curva, y la cámara sigue con un muelle crítico. Se mide con `pixel` de un punto fijo del suelo, fotograma a fotograma.
 - **Las pruebas fallaban cada vez en un sitio, siempre al moverse o apuntar:** había un mando real encendido y Chrome también se lo da a Playwright. Las pruebas y el bot anulan `navigator.getGamepads`.
 - **Una pestaña olvidada borraba horas de juego** (Ocaso): al cerrarse guardaba sin mirar si había algo más nuevo, y el menú decía «Partida guardada» aunque fallase. Todo guardado compara antes la fecha de lo que hay y devuelve si pudo escribir.
 - **La A del mando pulsaba un botón y cerraba el panel a la vez** (Ocaso): el menú y el juego leían el mismo botón en el mismo fotograma. Con un panel abierto, el juego no debe ver los botones del panel.

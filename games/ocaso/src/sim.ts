@@ -21,7 +21,7 @@ const COMBO_GAP = 0.45;
 export const RESPAWN = 6;
 
 export type Move = {
-  /** `free`: desde aquí se puede encadenar otro golpe o salir andando; `lunge`: metros de avance hasta el golpe. */
+  /** `free`: desde aquí se puede encadenar otro golpe o salir andando; `lunge`: metros de avance. */
   dur: number; hits: number[]; free: number; dmg: number; range: number; arc: number;
   lunge: number; push: number; heavy?: boolean; arrows?: number; walk: number;
 };
@@ -31,18 +31,18 @@ export const WEAPONS: Weapon[] = [
   {
     name: 'Gladius', cost: 35,
     combo: [
-      { dur: 0.44, hits: [0.12], free: 0.25, dmg: 13, range: 2.3, arc: 2.2, lunge: 1.1, push: 3.5, walk: 0.3 },
-      { dur: 0.44, hits: [0.11], free: 0.25, dmg: 13, range: 2.3, arc: 2.2, lunge: 1.1, push: 3.5, walk: 0.3 },
-      { dur: 0.68, hits: [0.23], free: 0.46, dmg: 28, range: 2.6, arc: 2, lunge: 1.7, push: 11, heavy: true, walk: 0.1 },
+      { dur: 0.44, hits: [0.12], free: 0.25, dmg: 13, range: 2.3, arc: 2.2, lunge: 0.7, push: 3.5, walk: 0.3 },
+      { dur: 0.44, hits: [0.11], free: 0.25, dmg: 13, range: 2.3, arc: 2.2, lunge: 0.7, push: 3.5, walk: 0.3 },
+      { dur: 0.68, hits: [0.23], free: 0.46, dmg: 28, range: 2.6, arc: 2, lunge: 1.1, push: 11, heavy: true, walk: 0.1 },
     ],
     special: { dur: 0.66, hits: [0.16, 0.38], free: 0.52, dmg: 22, range: 2.9, arc: TAU, lunge: 0, push: 9, heavy: true, walk: 0.6 },
   },
   {
     name: 'Lanza', cost: 35,
     combo: [
-      { dur: 0.5, hits: [0.15], free: 0.31, dmg: 17, range: 3.5, arc: 0.7, lunge: 0.9, push: 5, walk: 0.25 },
-      { dur: 0.5, hits: [0.14], free: 0.31, dmg: 17, range: 3.5, arc: 0.7, lunge: 0.9, push: 5, walk: 0.25 },
-      { dur: 0.76, hits: [0.26], free: 0.54, dmg: 32, range: 3.4, arc: 3.4, lunge: 0.8, push: 12, heavy: true, walk: 0.1 },
+      { dur: 0.5, hits: [0.15], free: 0.31, dmg: 17, range: 3.5, arc: 0.7, lunge: 0.6, push: 5, walk: 0.25 },
+      { dur: 0.5, hits: [0.14], free: 0.31, dmg: 17, range: 3.5, arc: 0.7, lunge: 0.6, push: 5, walk: 0.25 },
+      { dur: 0.76, hits: [0.26], free: 0.54, dmg: 32, range: 3.4, arc: 3.4, lunge: 0.5, push: 12, heavy: true, walk: 0.1 },
     ],
     special: { dur: 0.62, hits: [0.14, 0.23, 0.32, 0.41], free: 0.5, dmg: 15, range: 2.6, arc: 1.7, lunge: 6, push: 7, heavy: true, walk: 0 },
   },
@@ -188,8 +188,9 @@ export function stepPlayer(p: Player, cmd: Cmd, land: Land): Move[] {
   }
 
   // La velocidad propia persigue a la pedida: da peso sin perder respuesta.
-  p.mx += (mx * SPEED - p.mx) * GRIP;
-  p.mz += (mz * SPEED - p.mz) * GRIP;
+  const pace = SPEED * (p.act === 'atk' || p.act === 'esp' ? moveOf(p).walk : 1);
+  p.mx += (mx * pace - p.mx) * GRIP;
+  p.mz += (mz * pace - p.mz) * GRIP;
   let vx = p.mx, vz = p.mz;
   if (p.act === 'roll') {
     vx = p.dx * ROLL.speed;
@@ -206,11 +207,11 @@ export function stepPlayer(p: Player, cmd: Cmd, land: Land): Move[] {
     const before = p.t;
     p.t += STEP;
     for (const h of m.hits) if (before < h && p.t >= h) out.push(m);
-    // Avanza sobre todo justo antes de golpear.
-    const end = m.hits[m.hits.length - 1], k = p.t / end;
-    const lunge = k <= 1 ? ((m.lunge * (p.act === 'esp' ? 1 : p.go)) / end) * 2 * k : 0;
-    vx = vx * m.walk + Math.sin(p.a) * lunge;
-    vz = vz * m.walk + Math.cos(p.a) * lunge;
+    // El avance arranca y frena con suavidad: si se corta en seco, se nota un tirón en cada golpe.
+    const span = Math.min(m.hits[m.hits.length - 1] * 1.6, m.free), k = p.t / span;
+    const lunge = k < 1 ? ((m.lunge * (p.act === 'esp' ? 1 : p.go)) / span) * 6 * k * (1 - k) : 0;
+    vx += Math.sin(p.a) * lunge;
+    vz += Math.cos(p.a) * lunge;
     if (p.t >= m.dur || (p.t >= m.free && len > 0.3)) {
       p.gap = p.act === 'atk' ? COMBO_GAP : 0;
       p.act = 'idle';

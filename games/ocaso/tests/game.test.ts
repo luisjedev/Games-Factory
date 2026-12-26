@@ -51,6 +51,21 @@ test('en diagonal no se corre más y no se sale de la isla', () => {
   assert.ok(shore > 0.8 && shore < 3, String(shore));
 });
 
+test('al golpear se avanza sin tirones: la velocidad nunca cambia de golpe', () => {
+  for (const x of [0, 1]) {
+    const w = arena(), p = w.players[0];
+    run(w, 0.5, { x });
+    let speed = x ? 6.4 : 0;
+    for (let i = 0; i < 120; i++) {
+      const from = { x: p.x, z: p.z };
+      run(w, STEP, { x, a: Math.PI / 2, b: ATTACK });
+      const now = dist(p, from) / STEP;
+      assert.ok(Math.abs(now - speed) < 3, `paso ${i}: de ${speed} a ${now} m/s`); // con el corte en seco eran 18
+      speed = now;
+    }
+  }
+});
+
 test('el gladius da a quien tiene delante y no a quien está detrás', () => {
   const w = arena();
   const front = spawnEnemy(w, 'legionario', { x: 0, z: 1.8 }), back = spawnEnemy(w, 'legionario', { x: 0, z: -1.8 });
