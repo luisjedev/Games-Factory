@@ -142,7 +142,7 @@ export type Ev = {
   x: number; z: number; n: number; who: string; by: number;
 };
 /** Asedio en marcha: centro de la base, de dónde vienen, oleada (0: aún no ha empezado) y segundos hasta la siguiente. */
-export type Raid = Vec & { a: number; wave: number; t: number; left: number };
+export type Raid = Vec & { a: number; wave: number; t: number; left: number; /** Piezas que había al empezar. */ size: number };
 export const WAVES = 3;
 /** Botín en el suelo. Con `bag`, es el saco de quien cayó. */
 export type Drop = Vec & { id: number; k: Item | Gem | 'saco' | 'pieza'; n: number; t: number; v: number; bag?: Bag; name?: string; gear?: Gear };
@@ -886,7 +886,7 @@ function siege(w: World) {
     if (!base) return;
     let a = rand(w) * TAU;
     for (let i = 0; i < 12 && !freeSpot(w, { x: base.x + Math.sin(a) * 27, z: base.z + Math.cos(a) * 27 }, 0, 3); i++) a += TAU / 12;
-    w.raid = { ...base, a, wave: 0, t: h < NIGHT ? 0 : 15, left: 0 }; // al reanudar en plena noche, un respiro
+    w.raid = { ...base, a, wave: 0, t: h < NIGHT ? 0 : 15, left: 0, size: w.land.builds.size }; // al reanudar en plena noche, un respiro
     w.nights = day;
     emit(w, 'warn', base, a);
     return;
@@ -894,9 +894,10 @@ function siege(w: World) {
   if (h >= DUSK && h < NIGHT) return;
   const foes = w.enemies.filter((e) => e.raid);
   r.left = foes.length;
-  if (h >= DAWN || h < DUSK) { // con la luz se deshacen
+  const sacked = w.land.builds.size <= r.size / 2; // con media base rota se dan por satisfechos: nunca se pierde entera
+  if (sacked || h >= DAWN || h < DUSK) { // con la luz se deshacen
     for (const e of foes) { emit(w, 'die', e, e.a, e.k); e.hp = 0; }
-    emit(w, 'dawn', r);
+    emit(w, 'dawn', r, sacked ? 1 : 0);
     w.raid = null;
   } else if (r.wave < WAVES && ((r.t -= 0.5) <= 0 || (r.wave > 0 && !foes.length))) {
     const from = { x: r.x + Math.sin(r.a) * 27, z: r.z + Math.cos(r.a) * 27 }, kinds = waveOf(day + 3 * w.land.beaten, ++r.wave, w.players.length);

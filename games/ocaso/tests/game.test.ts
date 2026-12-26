@@ -899,12 +899,23 @@ test('el asedio avisa, llega, rompe la base y suelta lo del cofre; al amanecer s
   assert.ok(w.raid && w.events.some((e) => e.k === 'warn'));
   assert.equal(w.enemies.length, 0, 'aún es de día');
   Object.assign(p, { x: 60, z: 60 }); // nadie defiende
+  w.raid!.size = -1; // que no se retiren antes
   for (let i = 0; i < 60 && w.raid; i++) run(w, 3);
   assert.equal(w.raid, null);
   assert.ok(w.time % DAY >= DAWN || w.time % DAY < DUSK);
   assert.equal(w.enemies.filter((e) => e.raid).length, 0);
   assert.equal(w.land.builds.size, 0, 'no han roto nada');
   assert.ok(w.drops.some((d) => d.k === 'saco' && d.bag?.hierro === 50), 'el cofre ha perdido lo que guardaba');
+});
+
+test('sin nadie que defienda se retiran con media base rota', () => {
+  const { w, p } = besieged(), all = w.land.builds.size;
+  Object.assign(p, { x: 60, z: 60 });
+  run(w, 1);
+  while (w.raid) run(w, 0.5);
+  assert.ok(w.time % DAY < DAWN && w.events.some((e) => e.k === 'dawn' && e.n === 1));
+  assert.ok(w.land.builds.size > 0 && w.land.builds.size <= all / 2);
+  assert.equal(w.enemies.filter((e) => e.raid && e.hp > 0).length, 0);
 });
 
 test('resistir las tres oleadas da premio, y una base pequeña no se ataca', () => {

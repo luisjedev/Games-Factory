@@ -560,6 +560,7 @@ function react(e: Ev) {
   if (e.k === 'warn') { ui.title('Se acerca un asedio', `Vendrán ${heading8(e.n)}. Prepara tu base`); play('horn'); return; }
   if (e.k === 'wave') { ui.say(e.n === 1 ? '¡Ya están aquí!' : `Oleada ${e.n}`, 3); play('horn'); return; }
   if (e.k === 'held') { ui.title('Asedio rechazado', 'Han dejado botín en la base'); play('clear'); return; }
+  if (e.k === 'dawn' && e.n) { ui.title('Base saqueada', 'Se retiran tras romper media base: repara lo que queda'); play('horn'); return; }
   if (e.k === 'dawn') { ui.title('Amanece', 'Los que quedaban han huido'); play('clear'); return; }
   if (e.k === 'sleep') { ui.title(`Día ${dayOf(view.time)}`, `${mine ? 'Has' : `${e.who} ha`} dormido hasta el alba`); play('clear'); return; }
   if (e.k === 'craft' || e.k === 'eat') {
