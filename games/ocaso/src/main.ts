@@ -565,6 +565,7 @@ function react(e: Ev) {
     if (view.me && Math.hypot(view.me.x - e.x, view.me.z - e.z) < 16) play('alert');
     return;
   }
+  if (e.k === 'refill') { ui.title('Los muertos han vuelto', 'Las arcas de las ruinas están llenas otra vez'); play('clear'); return; }
   if (e.k === 'loot') { fx.burst(e.x, 0.8, e.z, 24, '#ffcf5a', 6, 1.1, 2.5); ui.title(e.who, 'Arca abierta'); play('clear'); return; }
   if (e.k === 'clear') { if (view.me && Math.hypot(view.me.x - e.x, view.me.z - e.z) < 30) { if (!land.looted.has(e.n)) ui.title('Ruina despejada', 'Ya puedes abrir su arca'); play('clear'); } return; }
   if (e.k === 'bed') { if (mine) { ui.say('Volverás aquí cuando caigas'); play('clear'); } return; }

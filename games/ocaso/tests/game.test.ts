@@ -380,6 +380,21 @@ test('las ruinas tienen guardianes; vencidos, se abre el arca', () => {
   assert.notEqual(reachable(w.land, p), 'arca|0');
 });
 
+test('cada cuatro días se llenan las arcas saqueadas, salvo donde hay alguien', () => {
+  const w = newWorld(8), p = addPlayer(w, 0, 'A'), [here, far] = [w.land.sites[0], w.land.sites.at(-1)!];
+  w.wild = 1e9;
+  Object.assign(p, { x: here.arca.x + 1.3, z: here.arca.z, inv: 1e9 });
+  assert.ok(dist(here, far) > 60);
+  const full = () => [0, w.land.sites.length - 1].map((i) => !w.land.looted.has(i));
+  w.land.apply(['l', 0]); w.land.apply(['l', w.land.sites.length - 1]);
+  w.nights = 99; // sin asedios
+  w.time = 2 * DAY - 1; run(w, 2);
+  assert.deepEqual(full(), [false, false], 'al tercer día, aún no');
+  w.time = 4 * DAY - 1; run(w, 2);
+  assert.deepEqual(full(), [false, true]);
+  assert.equal(new Land(8, w.land.save()).looted.size, 1, 'se guarda');
+});
+
 test('reanudar la partida junto al arca no quita a los guardianes', () => {
   const host = new HostSession({ id: 'mundo-1', name: 'M', seed: 8 }, 'Ana'), site = host.land.sites[0];
   Object.assign(host.world.players[0], { x: site.arca.x + 1.3, z: site.arca.z });

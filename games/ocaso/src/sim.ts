@@ -127,7 +127,7 @@ export type Enemy = Vec & {
 export type Shot = Vec & { id: number; a: number; v: number; own: number; dmg: number; push: number; heavy: boolean; life: number; /** Radio en que estalla un orbe. */ orb?: number; set?: (Gem | null)[] };
 export type Ev = {
   id: number; tick: number;
-  k: 'hit' | 'block' | 'die' | 'hurt' | 'down' | 'spawn' | 'alert' | 'chip' | 'fell' | 'got' | 'build' | 'unbuild' | 'craft' | 'eat' | 'loot' | 'bed' | 'clear'
+  k: 'hit' | 'block' | 'die' | 'hurt' | 'down' | 'spawn' | 'alert' | 'chip' | 'fell' | 'got' | 'build' | 'unbuild' | 'craft' | 'eat' | 'loot' | 'refill' | 'bed' | 'clear'
     | 'warn' | 'wave' | 'held' | 'dawn' | 'sleep' | 'crack' | 'break' | 'repair' | 'bolt' | 'harvest' | 'burn' | 'zap' | 'wave2' | 'socket' | 'guard' | 'parry' | 'open' | 'blast' | 'quake' | 'equip' | 'level' | 'breath' | 'crit' | 'roar' | 'stagger' | 'won';
   x: number; z: number; n: number; who: string; by: number;
 };
@@ -864,6 +864,9 @@ function freeSpot(w: World, c: Vec, from: number, to: number): Vec | null {
   return null;
 }
 
+/** Días que tardan las arcas saqueadas en volver a llenarse. */
+export const REFILL = 4;
+
 /** Puebla lo que rodea a los jugadores y olvida lo que queda lejos. Dos veces por segundo. */
 function populate(w: World) {
   const { land } = w, alive = w.players.filter((p) => p.act !== 'down');
@@ -886,6 +889,11 @@ function populate(w: World) {
       else for (const k of guardsOf(site.ring, w.players.length)) spawnEnemy(w, k, freeSpot(w, site, 1.5, site.r - 1) ?? site, i);
     }
   });
+  if (dayOf(w.time) > dayOf(w.time - 0.51) && dayOf(w.time) % REFILL === 1) { // cada pocos días hay motivo para volver a las ruinas
+    const again = [...land.looted].filter((i) => !close(land.sites[i], FORGET));
+    for (const i of again) change(w, ['v', i]);
+    if (again.length) emit(w, 'refill', land.sites[again[0]]);
+  }
   for (const p of alive) for (const dx of [-8, 0, 8]) for (const dz of [-8, 0, 8]) { // lo que ha visto el grupo
     const cell = seenAt(p.x + dx, p.z + dz);
     if (!land.seen.has(cell)) change(w, ['e', cell]);

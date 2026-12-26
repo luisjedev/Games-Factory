@@ -3,7 +3,7 @@ import { COLORS, gearShape } from './actors.ts';
 import { ARMS, FAMILIES, GEAR, PACK, ROMAN, SLOTS, SLOT_NAMES, fitsSlot, gearName, gearNote, homeOf, isGear, make, statsOf, tellStats, upgradeCost, type Family, type Gear, type Slot } from './equipo.ts';
 import { FOOD, GEMS, GEM_LIST, ITEMS, MAX_LEVEL, POWER, PIECE_LIST, TOOLS, foodNote, nameOf, pieceInfo, recipes, type Bag, type Gem, type Item, type Piece, type Station } from './items.ts';
 import { SEEN, seenAt, spot, type Land } from './land.ts';
-import { WAVES, ruined, stock, maxHp, maxSt, specialCost, statsFor, RESPAWN, type Act, type Player } from './sim.ts';
+import { REFILL, WAVES, ruined, stock, maxHp, maxSt, specialCost, statsFor, RESPAWN, type Act, type Player } from './sim.ts';
 import { BRANCHES, TALENTS, TOP_LEVEL, inBranch, levelOf, pointsLeft, whyNot, type Branch } from './talentos.ts';
 import { DUSK, NIGHT, dayOf, hour } from './noche.ts';
 import { focusable } from './focus.ts';
@@ -421,7 +421,7 @@ export function createUi(icon: (name: string, custom?: THREE.BufferGeometry) => 
     if (l.looted.size > 1 && !built.has('escorpion')) return `Monta un escorpión (${key}): dispara solo a quien ataque la base`;
     const left = l.sites.length - l.looted.size;
     if (!l.beaten && levelOf(me.xp).n >= 4) return `Derrota al Minotauro: acecha en su laberinto, ${heading8(Math.atan2(l.sites[l.lair].x, l.sites[l.lair].z))} de la isla`;
-    return left ? `Explora las ruinas: ${left === 1 ? 'queda 1 arca' : `quedan ${left} arcas`} con hierro` : 'Has saqueado todas las ruinas. Mejora tu base y tus armas';
+    return left ? `Explora las ruinas: ${left === 1 ? 'queda 1 arca' : `quedan ${left} arcas`} con hierro` : `Has saqueado todas las ruinas: sus arcas se llenan cada ${REFILL} días. Mejora tu base y tus armas`;
   }
 
   /** Hora del día y marcha del asedio. */

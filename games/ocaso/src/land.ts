@@ -66,6 +66,7 @@ export type Change =
   | ['l', number] | ['e', number] // arca vaciada, casilla explorada
   | ['g', string, number] // cuándo da fruto un huerto
   | ['h', string, number] // aguante que le queda a una pieza
+  | ['v', number] // arca llena otra vez
   | ['m']; // el Minotauro ha caído
 export type LandState = { g: [number, number][]; b: [string, Piece, number, Bag?, number?, number?][]; l: number[]; e: number[]; /** Veces que ha caído el Minotauro. */ m?: number };
 
@@ -351,6 +352,7 @@ export class Land {
       case 'h': { const b = this.builds.get(c[1]); if (b) b.hp = c[2] < (pieceInfo(b.piece).hp ?? 0) ? c[2] : undefined; break; }
       case 'g': { const b = this.builds.get(c[1]); if (b) b.at = c[2]; break; }
       case 'l': this.looted.add(c[1]); break;
+      case 'v': this.looted.delete(c[1]); break;
       case 'e': this.seen.add(c[1]); break;
       case 'm': this.beaten++; break;
     }
