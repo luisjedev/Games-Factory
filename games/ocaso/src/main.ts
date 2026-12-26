@@ -576,7 +576,7 @@ function react(e: Ev) {
     let near: (Actor & { k: Kind }) | undefined, best = 1.5;
     for (const f of foes.values()) { const d = Math.hypot(f.x - e.x, f.z - e.z); if (d < best) { best = d; near = f; } }
     const sure = crit, strong = crit || e.n >= 20, by = view.players.find((p) => p.id === e.by), dir = by ? Math.atan2(e.x - by.x, e.z - by.z) : 0;
-    if (near) near.flash = near.k === 'minotauro' ? 0.4 : 1; // a algo tan grande, un destello entero lo deja blanco
+    if (near) near.flash = near.k === 'minotauro' ? 0.4 : 0.7; // a algo tan grande, un destello entero lo deja blanco
     fx.number(e.x, e.z, sure ? `${e.n}!` : String(e.n), e.k === 'block' ? 'block' : sure ? 'big crit' : strong ? 'big' : '');
     crit = false;
     fx.impact(e.x, e.z, dir, strong, e.k === 'block' ? '#9dbcff' : '#ffb050');

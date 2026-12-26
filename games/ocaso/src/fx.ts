@@ -171,9 +171,9 @@ export function createFx(stage: Stage, labels: HTMLElement) {
       for (let i = 0; i <= n; i++) {
         const k = i / n;
         if (i % 3 === 0) off = (Math.random() - 0.5) * 0.7 * Math.sin(k * Math.PI);
-        sprite(x + (x2 - x) * k + off * 0.7, 1.1 + off, z + (z2 - z) * k - off * 0.7, { tint: '#ffe98a', glow: 2.4, from: 0.34, to: 0.12, dur: 0.2, alpha: 0.9 });
+        sprite(x + (x2 - x) * k + off * 0.7, 1.1 + off, z + (z2 - z) * k - off * 0.7, { tint: '#ffe98a', glow: 1.3, from: 0.24, to: 0.08, dur: 0.18, alpha: 0.65 });
       }
-      burst(x2, 1.1, z2, 8, '#fff0a0', 6, 0.8, 4);
+      burst(x2, 1.1, z2, 6, '#fff0a0', 5, 0.7, 2.5);
     },
     /** Onda que se abre por el suelo. */
     shock(x: number, z: number, range: number, tint: string) {
@@ -223,7 +223,7 @@ export function createFx(stage: Stage, labels: HTMLElement) {
     number(x: number, z: number, text: string, kind: string) {
       const l = pool[nextLabel];
       nextLabel = (nextLabel + 1) % pool.length;
-      Object.assign(l, { x: x + (Math.random() - 0.5) * 0.7, y: 2, z, t: 0 });
+      Object.assign(l, { x: x + (Math.random() - 0.5) * 0.7, y: 2.85, z, t: 0 });
       l.el.textContent = text;
       l.el.className = kind;
       l.el.hidden = false;
