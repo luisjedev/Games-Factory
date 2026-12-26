@@ -721,6 +721,11 @@ test('niveles y talentos: orden, puntos, efectos y reparto de nuevo', () => {
   assert.deepEqual(cleanTalents({ xp: 60, oficio: 0 }, ['egida', 'brazo', 'piel', 'manos', 'x']), ['brazo'], 'lo guardado se comprueba');
 });
 
+test('el garum hace correr más', () => {
+  const far = (food: any[]) => { const w = arena(), p = w.players[0]; p.food = food; run(w, 1, { x: 1 }); return p.x; };
+  assert.ok(far([{ k: 'garum', t: 100 }]) > far([]) * 1.05);
+});
+
 test('comparar piezas dice lo que se gana y lo que se pierde', () => {
   const p = arena().players[0], now = statsFor(p), dressed = statsFor({ ...p, eq: { ...p.eq, pecho: make('pecho_hierro') } });
   assert.deepEqual(compare(now, now), []);

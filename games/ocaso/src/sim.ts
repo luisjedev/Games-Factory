@@ -217,7 +217,7 @@ export const maxFood = (p: Pick<Player, 'tal'>) => MAX_FOOD + (p.tal.includes('d
 /** Lo que le cuesta el equipo del taller. */
 export const priceFor = (p: Pick<Player, 'tal'>, cost: Bag) => (p.tal.includes('herrero') ? times(cost, 0.8) : cost);
 /** Lo que suman las comidas a una cualidad. */
-const fed = (p: Pick<Player, 'food'>, k: 'dmg' | 'regen') => p.food.reduce((n, f) => n + (FOOD[f.k]![k] ?? 0), 0);
+const fed = (p: Pick<Player, 'food'>, k: 'dmg' | 'regen' | 'speed') => p.food.reduce((n, f) => n + (FOOD[f.k]![k] ?? 0), 0);
 export const weaponOf = (p: Pick<Player, 'eq' | 'hand'>) => p.eq[ARMS[p.hand]]!;
 
 export function addPlayer(w: World, id: number, name: string, saved?: SavedPlayer): Player {
@@ -324,7 +324,7 @@ export function stepPlayer(p: Player, cmd: Cmd, land: Land): Blow[] {
   } else p.node = -1;
 
   // La velocidad propia persigue a la pedida: da peso sin perder respuesta.
-  const run = SPEED * (1 + statsFor(p).speed), pace = run * (p.act === 'atk' || p.act === 'esp' ? moveOf(p).walk : p.act === 'cub' ? 0.45 : 1);
+  const run = SPEED * (1 + statsFor(p).speed + fed(p, 'speed')), pace = run * (p.act === 'atk' || p.act === 'esp' ? moveOf(p).walk : p.act === 'cub' ? 0.45 : 1);
   p.mx += (mx * pace - p.mx) * GRIP;
   p.mz += (mz * pace - p.mz) * GRIP;
   let vx = p.mx, vz = p.mz;

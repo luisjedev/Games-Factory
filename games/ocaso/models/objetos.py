@@ -186,6 +186,13 @@ canto(m, (0.24, -0.12, 0.07), (0.13, 0.12, 0.1), sem=42.0, musgo=0, claro=claro,
 canto(m, (0.02, 0.24, 0.06), (0.12, 0.1, 0.09), sem=43.0, musgo=0, claro=claro, oscuro=oscuro, facetas=0.8)
 m.objeto("canto", ao=0.6, alcance=0.25, lejos=0)
 
+m = Figura()  # garum: jarrita ancha con tapón de tela y dos franjas
+vidriado = lambda t, a, P: mezcla(mezcla(lleno(rgb("#3f5f58"), P), lleno(rgb("#6f9a88"), P), suave(-0.3, 0.3, ruido(P * [1, 1, 4], 6, 5))), lleno(rgb("#e8d6a4"), P), suave(0.014, 0.006, np.abs(np.abs(P[..., 2] - 0.19) - 0.05)))
+m.torno([(0.36, 0.075, 0.075), (0.385, 0.095, 0.095), (0.36, 0.1, 0.1), (0.33, 0.085, 0.085), (0.25, 0.17, 0.17), (0.14, 0.18, 0.18), (0.04, 0.12, 0.12), (0.0, 0.12, 0.12)], vidriado, seg=36, anillos=34, brillo=0.6)
+m.esfera((0, 0, 0.4), (0.105, 0.105, 0.05), lambda D: mezcla(lleno(rgb("#c9b083"), D), lleno(rgb("#efe0ba"), D), suave(-0.4, 0.6, np.sin(np.arctan2(D[..., 1], D[..., 0]) * 11))), n=12, m=30)
+m.tubo([(0.1 * np.cos(q), 0.1 * np.sin(q), 0.372) for q in np.linspace(0, TAU, 25)], 0.013, rgb("#a63a24"), seg=8)
+m.objeto("item_garum", ao=0.4, alcance=0.12, lejos=0)
+
 m = Figura()  # boya de corcho para la caña
 m.esfera((0, 0, 0), (0.1, 0.1, 0.12), lambda D: mezcla(lleno(rgb("#f1e6cc"), D), lleno(rgb("#c23a22"), D), suave(-0.04, 0.04, D[..., 2])), n=16, m=22, brillo=0.4)
 m.tubo([(0, 0, 0.1), (0, 0, 0.24)], [0.014, 0.01], rgb("#7a4426"), seg=8)
