@@ -1,4 +1,8 @@
-import { expect, test, type Page } from '@playwright/test';
+import { expect, test, type BrowserContext, type Page } from '@playwright/test';
+
+// Un mando de verdad conectado al equipo también le llega a Chrome y movería al jugador.
+const noPad = (c: BrowserContext) => c.addInitScript(() => { navigator.getGamepads = () => []; });
+test.beforeEach(({ context }) => noPad(context));
 
 const state = (page: Page) => page.evaluate(() => (window as any).__THREE_GAME_DIAGNOSTICS__);
 const hook = async (page: Page, name: string, ...args: unknown[]) => {
@@ -150,6 +154,55 @@ test('se tala, se construye, se fabrica y al volver sigue todo ahí', async ({ p
   expect(errors).toEqual([]);
 });
 
+const savedBag = (page: Page) => page.evaluate(() => {
+  const key = Object.keys(localStorage).find((k) => k.startsWith('ocaso-mundo-'));
+  return key ? JSON.parse(localStorage.getItem(key)!).players.anfitrion.bag : null;
+});
+
+test('una pestaña olvidada no pisa lo jugado en otra', async ({ context }) => {
+  const old = await context.newPage();
+  await old.goto('/?test');
+  await old.getByRole('button', { name: 'Jugar', exact: true }).click();
+  await hook(old, 'calm');
+  await old.keyboard.press('Escape');
+  const page = await context.newPage();
+  await page.goto('/?test');
+  await page.getByRole('button', { name: /^Continuar/ }).click();
+  await hook(page, 'give', { hierro: 50 });
+  await page.keyboard.press('Escape');
+  await page.getByRole('button', { name: 'Guardar y salir' }).click();
+  expect(await savedBag(page)).toEqual({ hierro: 50 });
+  await old.getByRole('button', { name: 'Guardar y salir' }).click();
+  await expect(old.locator('#message')).toContainText('otra pestaña');
+  await old.goto('about:blank'); // al cerrarse también guarda
+  expect(await savedBag(page)).toEqual({ hierro: 50 });
+});
+
+test('si no se puede guardar, lo dice y no sale a la primera', async ({ page }) => {
+  await page.goto('/?test');
+  await page.getByRole('button', { name: 'Jugar', exact: true }).click();
+  await page.evaluate(() => { Storage.prototype.setItem = () => { throw new Error('lleno'); }; });
+  await page.keyboard.press('Escape');
+  await expect(page.locator('#message')).toContainText('No se ha podido guardar');
+  await page.getByRole('button', { name: 'Guardar y salir' }).click();
+  await expect(page.getByRole('button', { name: 'Descargar copia del mundo' })).toBeVisible();
+  await page.getByRole('button', { name: 'Salir sin guardar' }).click();
+  await expect(page.getByRole('button', { name: 'Jugar', exact: true })).toBeVisible();
+});
+
+test('con la pestaña del anfitrión oculta se sigue guardando', async ({ page }) => {
+  await page.goto('/?test&red=local');
+  await page.getByRole('button', { name: 'Jugar en línea con amigos' }).click();
+  await expect(page.getByRole('heading')).toHaveText('Sala abierta');
+  await hook(page, 'give', { cuero: 7 });
+  await page.evaluate(() => {
+    Object.defineProperty(document, 'hidden', { value: true, configurable: true });
+    const real = performance.now.bind(performance), from = real();
+    performance.now = () => from + (real() - from) * 8; // para no esperar 20 segundos
+  });
+  await expect.poll(() => savedBag(page), { timeout: 15_000 }).toEqual({ cuero: 7 });
+});
+
 test('se maneja entero con un mando de Xbox', async ({ page }) => {
   await page.addInitScript(() => {
     const pad = { mapping: 'standard', axes: [0, 0, 0, 0], buttons: Array.from({ length: 17 }, () => ({ pressed: false })) };
@@ -269,7 +322,7 @@ async function playTogether(host: Page, guest: Page) {
   await hook(host, 'give', { madera: 20 }, from.id);
   await expect.poll(async () => (await state(guest)).player.bag.madera).toBe(20);
   await guest.keyboard.press('KeyB');
-  await guest.mouse.move(700, 420);
+  await guest.mouse.move(...(await hook(guest, 'pixel', 1, 1)) as [number, number]); // centro de la plaza: siempre libre
   await frames(guest);
   await guest.mouse.down(); await frames(guest); await guest.mouse.up();
   await expect.poll(async () => (await state(host)).builds.length).toBe(1);
@@ -318,7 +371,11 @@ test('dos jugadores comparten partida y el invitado se entera si el anfitrión s
 test('dos navegadores separados se conectan de verdad por WebRTC', async ({ browser }) => {
   test.skip(!process.env.RED, 'necesita internet');
   test.setTimeout(90_000);
-  const [host, guest] = await Promise.all([0, 1].map(async () => (await browser.newContext()).newPage()));
+  const [host, guest] = await Promise.all([0, 1].map(async () => {
+    const context = await browser.newContext();
+    await noPad(context);
+    return context.newPage();
+  }));
   await together(host, guest, '?test');
   await playTogether(host, guest);
   await hostLeaves(host, guest);

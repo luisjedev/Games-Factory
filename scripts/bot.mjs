@@ -27,6 +27,7 @@ const browser = await chromium.launch({ channel: 'chrome' }); // la GPU real
 let failed = false;
 try {
   const page = await browser.newPage({ viewport: { width: 960, height: 540 } });
+  await page.addInitScript(() => { navigator.getGamepads = () => []; }); // un mando conectado al equipo jugaría también
   const problems = new Map(); // cada mensaje una vez, con su cuenta
   const note = (text) => problems.set(text, (problems.get(text) ?? 0) + 1);
   page.on('pageerror', (e) => note(e.message));

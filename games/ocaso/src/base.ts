@@ -169,7 +169,6 @@ export function createBase(stage: Stage, terrain: Terrain) {
         r.m.visible = r.fade < 1;
       }
     },
-    inside: (p: Vec) => Boolean(land?.builds.has(`t|${Math.floor(p.x / CELL)}|${Math.floor(p.z / CELL)}`)),
     /** Enseña dónde quedaría una pieza, en verde o en rojo. Sin `key`, la quita. */
     preview(piece: Piece, key: string | null, rot: number, ok: boolean) {
       ghost.visible = plate.visible = key !== null;

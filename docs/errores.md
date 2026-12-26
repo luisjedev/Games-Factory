@@ -105,6 +105,8 @@ Medido en un M5 a 1512x860, sin límite de FPS, al empezar la partida.
 
 ## Forma de trabajar
 
+- **Las pruebas fallaban cada vez en un sitio, siempre al moverse o apuntar:** había un mando real encendido y Chrome también se lo da a Playwright. Las pruebas y el bot anulan `navigator.getGamepads`.
+- **Una pestaña olvidada borraba horas de juego** (Ocaso): al cerrarse guardaba sin mirar si había algo más nuevo, y el menú decía «Partida guardada» aunque fallase. Todo guardado compara antes la fecha de lo que hay y devuelve si pudo escribir.
 - **La A del mando pulsaba un botón y cerraba el panel a la vez** (Ocaso): el menú y el juego leían el mismo botón en el mismo fotograma. Con un panel abierto, el juego no debe ver los botones del panel.
 - **Abrir el navegador con errores de `tsc`.** El fallo ya estaba avisado, y se repitió en cada fotograma hasta llenar 143 kB de consola. Encadenar con `&&` y mostrar cada mensaje una sola vez.
 - **`@types/three` 0.188 no acepta `defines` en el constructor** de `MeshStandardMaterial`. Asignarlo después: `material.defines!.X = ''`.

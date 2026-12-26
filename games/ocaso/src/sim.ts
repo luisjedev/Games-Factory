@@ -466,8 +466,9 @@ function populate(w: World) {
         emit(w, 'clear', site, i);
       }
     } else if ((w.clear.get(i) ?? 0) < w.time && close(site, 34)) {
+      // No aparecen delante de quien ya la despejó. Si nadie lo ha hecho (se reanuda la partida dentro), sí: guardan el arca.
+      if (w.clear.has(i) && close(site, site.r + 6)) return;
       w.clear.delete(i);
-      if (close(site, site.r + 6)) return; // no aparecen delante de nadie
       w.guards.add(i);
       for (const k of guardsOf(site.ring, w.players.length)) spawnEnemy(w, k, freeSpot(w, site, 1.5, site.r - 1) ?? site, i);
     }
@@ -495,7 +496,10 @@ function populate(w: World) {
 function revive(w: World, p: Player) {
   const bed = w.land.builds.get(p.bed)?.piece === 'cama' ? spot(p.bed) : null;
   if (!bed) p.bed = '';
-  Object.assign(p, { x: bed ? bed.x : 0, z: bed ? bed.z + 1.3 : 0, act: 'idle', t: 0, hp: MAX_HP, st: MAX_ST, inv: 3, mx: 0, mz: 0, vx: 0, vz: 0, q: 0, qt: 0 });
+  // Al lado de la cama que esté libre: un muro pegado a ella echaría al jugador fuera de casa.
+  const sides = bed ? [[0, 1.3], [1.3, 0], [0, -1.3], [-1.3, 0]].map(([x, z]) => ({ x: bed.x + x, z: bed.z + z })) : [{ x: 0, z: 0 }];
+  const at = sides.find((o) => w.land.free(o, PLAYER_R)) ?? sides[0];
+  Object.assign(p, { x: at.x, z: at.z, act: 'idle', t: 0, hp: MAX_HP, st: MAX_ST, inv: 3, mx: 0, mz: 0, vx: 0, vz: 0, q: 0, qt: 0 });
 }
 
 /** Lo que hace un jugador fuera del combate. */
@@ -578,7 +582,7 @@ export function act(w: Pick<World, 'land'> & Partial<World>, p: Player, a: Act, 
     if (x.startsWith('arca|')) {
       const i = Number(x.slice(5)), site = land.sites[i];
       if (!site || land.looted.has(i) || dist(site.arca, p) > 3.4) return 'Acércate más';
-      if (w.enemies?.some((e) => e.site === i)) return 'Acaba antes con sus guardianes';
+      if (w.clear && !w.clear.has(i)) return 'Acaba antes con sus guardianes';
       if (dry) return null;
       change(real, ['l', i]);
       for (const [k, n] of [['hierro', 4 + site.ring * 3], ['cuero', 2 + site.ring], ['asado', 1]] as [Item, number][]) for (let left = n; left > 0; left -= 3) drop(real, site.arca, k, Math.min(3, left));

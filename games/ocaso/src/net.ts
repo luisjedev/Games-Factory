@@ -88,10 +88,11 @@ export class HostSession implements Session {
       if (msg?.t === 'hola') {
         if (msg.v !== VERSION) return link.send({ t: 'no', why: 'version' });
         if (!guest) {
+          const key = typeof msg.key === 'string' && /^[a-z0-9-]{8,40}$/.test(msg.key) && msg.key !== HOST_KEY ? msg.key : crypto.randomUUID();
+          const old = this.guests.find((g) => g.key === key);
+          if (old) this.drop(old); // vuelve antes de que se note el corte: su conexión vieja sobra
           const id = [1, 2, 3].find((i) => !byId(this.world.players, i));
           if (id === undefined || this.world.players.length >= MAX_PLAYERS) return link.send({ t: 'no', why: 'lleno' });
-          let key = typeof msg.key === 'string' && /^[a-z0-9-]{8,40}$/.test(msg.key) ? msg.key : crypto.randomUUID();
-          if (this.guests.some((g) => g.key === key)) key = crypto.randomUUID(); // la misma persona en dos pestañas
           guest = { link, id, key, queue: [], ack: 0, seen: 0, quiet: 0, acts: 0 };
           addPlayer(this.world, id, cleanName(msg.name), Object.hasOwn(this.known, key) ? this.known[key] : undefined);
           this.flush(); // lo pendiente ya va dentro de la isla que se manda ahora

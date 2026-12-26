@@ -77,9 +77,18 @@ function writeWorld(w: Save) {
 }
 let chosen: string | null = worldList()[0]?.id ?? null; // el que abre el botón principal; null: uno nuevo
 let sinceSave = 0;
+let savedAt = 0; // fecha de la última copia que esta pestaña leyó o escribió
+/** Guarda el mundo. Devuelve qué ha fallado, o '' si está a salvo. */
 function saveNow() {
   sinceSave = 0;
-  if (session instanceof HostSession && !writeWorld(session.save())) ui.say('No se ha podido guardar: descarga una copia desde el menú', 6);
+  if (!(session instanceof HostSession)) return '';
+  const save = session.save(), stored = readWorld(save.id);
+  let why = '';
+  if (stored && stored.date !== savedAt) why = 'Este mundo ha seguido en otra pestaña: aquí ya no se guarda.';
+  else if (writeWorld(save)) savedAt = save.date;
+  else why = 'No se ha podido guardar: el navegador no deja.';
+  if (why) ui.say(why, 6);
+  return why;
 }
 const since = (seconds: number) => (seconds < 3600 ? `${Math.max(1, Math.round(seconds / 60))} min` : `${Math.floor(seconds / 3600)} h ${Math.round((seconds % 3600) / 60)} min`);
 
@@ -120,7 +129,10 @@ function showMenu(title: string, message: string) {
   playButton.focus();
 }
 const home = (message = 'Roma ha caído. Entre sus ruinas aún se puede empezar de nuevo.') => showMenu('Ocaso', message);
-const pauseMenu = () => { saveNow(); showMenu('Ocaso', room || !session?.host ? 'La partida sigue mientras lees esto.' : 'En pausa. Partida guardada.'); };
+const pauseMenu = () => {
+  const why = saveNow();
+  showMenu('Ocaso', why ? `${why} Descarga una copia antes de salir.` : room || !session?.host ? 'La partida sigue mientras lees esto.' : 'En pausa. Partida guardada.');
+};
 function hideMenu() {
   menu.hidden = true;
   (document.activeElement as HTMLElement | null)?.blur();
@@ -242,6 +254,7 @@ function startHost(fresh = false) {
   let title = `Mundo de ${name}`;
   for (let i = 2; used.includes(title); i++) title = `Mundo de ${name} ${i}`;
   const host = new HostSession(save ?? { id: crypto.randomUUID(), name: title, seed: newSeed() }, name);
+  savedAt = save?.date ?? 0;
   enter(host);
   return host;
 }
@@ -306,7 +319,13 @@ joinForm.addEventListener('submit', async (e) => {
   }
 });
 codeInput.addEventListener('input', () => { codeInput.value = cleanCode(codeInput.value); });
-leaveButton.addEventListener('click', () => leave());
+leaveButton.addEventListener('click', () => {
+  const LOSE = 'Salir sin guardar';
+  if (leaveButton.textContent !== LOSE && saveNow()) {
+    pauseMenu(); // explica el fallo; salir pide otra pulsación
+    leaveButton.textContent = LOSE;
+  } else leave();
+});
 muteButton.addEventListener('click', () => {
   const off = muteButton.textContent === 'Sonido: sí';
   mute(off);
@@ -689,6 +708,7 @@ function tick(now: number, render: boolean) {
     pending += dt;
     for (; pending >= STEP; pending -= STEP) advance();
   }
+  if (session && !frozen && (sinceSave += dt) > 20) saveNow(); // también con la pestaña oculta
   if (!render) return;
   if (session) view = session.view(frozen ? 1 : pending / STEP);
   draw(frozen ? 0 : dt);
@@ -699,7 +719,6 @@ function tick(now: number, render: boolean) {
     const use = handy();
     input.usable = use !== null && !ui.open; // con un panel abierto, la A es de sus botones
     ui.update(view, frozen ? 0 : dt, use?.[1] ?? null, input.device);
-    if (!frozen && (sinceSave += dt) > 20) saveNow();
   }
   if (!menu.hidden) showHelp();
   fx.update(frozen ? 0 : dt);

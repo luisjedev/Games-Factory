@@ -20,6 +20,11 @@ export function rand(s: { rng: number }) {
 }
 export const dist = (a: Vec, b: Vec) => Math.hypot(a.x - b.x, a.z - b.z);
 export const smooth = (a: number, b: number, x: number) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
+/** Metros de un punto al camino recto entre `a` y `b`. */
+function toPath(x: number, z: number, a: Vec, b: Vec) {
+  const dx = b.x - a.x, dz = b.z - a.z, t = Math.max(0, Math.min(1, ((x - a.x) * dx + (z - a.z) * dz) / (dx * dx + dz * dz)));
+  return Math.hypot(a.x + dx * t - x, a.z + dz * t - z);
+}
 
 /** Ruido de valor suave y repetible, entre 0 y 1. */
 export function noise(seed: number) {
@@ -47,7 +52,7 @@ export const NODES: Record<NodeKind, { hp: number; r: number; soft?: boolean; ba
 };
 export type Node = Vec & { k: NodeKind; s: number; a: number };
 export type Prop = Vec & { name: string; a: number; r: number };
-export type Site = Vec & { name: string; r: number; ring: number; arca: Vec; fires: Vec[] };
+export type Site = Vec & { name: string; r: number; ring: number; arca: Vec };
 export type Solid = Vec & { r: number; hx?: number; hz?: number; node?: number; build?: string; soft?: boolean; door?: boolean; low?: boolean };
 export type Build = { piece: Piece; rot: number; bag?: Bag };
 
@@ -119,8 +124,7 @@ export class Land {
     let k = 1 - smooth(5, 6.8, Math.hypot(x, z) + w);
     for (const s of this.sites) k = Math.max(k, 1 - smooth(s.r - 1.6, s.r, dist(s, { x, z }) + w));
     for (const [a, b] of this.paths) {
-      const dx = b.x - a.x, dz = b.z - a.z, t = Math.max(0, Math.min(1, ((x - a.x) * dx + (z - a.z) * dz) / (dx * dx + dz * dz)));
-      const d = Math.hypot(a.x + dx * t - x, a.z + dz * t - z);
+      const d = toPath(x, z, a, b);
       if (d > 5) continue;
       k = Math.max(k, (1 - smooth(1.3, 2.5, d + w * 0.8)) * smooth(0.3, 0.52, this.n(x * 0.11, z * 0.11 + 70)) );
     }
@@ -129,10 +133,7 @@ export class Land {
   /** Tierra pisada o arena frente a hierba. */
   bare(x: number, z: number, road = this.road(x, z), shore = this.shore(x, z)) {
     let trail = 0;
-    for (const [a, b] of this.paths) {
-      const dx = b.x - a.x, dz = b.z - a.z, t = Math.max(0, Math.min(1, ((x - a.x) * dx + (z - a.z) * dz) / (dx * dx + dz * dz)));
-      trail = Math.max(trail, 1 - smooth(1.2, 3, Math.hypot(a.x + dx * t - x, a.z + dz * t - z)));
-    }
+    for (const [a, b] of this.paths) trail = Math.max(trail, 1 - smooth(1.2, 3, toPath(x, z, a, b)));
     return Math.min(1, Math.max(road * 0.85, trail * 0.9, smooth(0.5, 0.74, this.n(x * 0.09, z * 0.09)) * 0.9, 1 - smooth(5, 10, shore)));
   }
 
@@ -144,16 +145,13 @@ export class Land {
       const d = ring === 1 ? 42 + rand(s) * 10 : 74 + rand(s) * 10, x = Math.sin(a) * d, z = Math.cos(a) * d;
       const from = ring === 1 ? { x: 0, z: 0 } : this.sites.slice(0, 3).reduce((p, q) => (dist(p, { x, z }) < dist(q, { x, z }) ? p : q));
       this.paths.push([{ x: from.x, z: from.z }, { x, z }]);
-      this.sites.push({ x, z, name: '', r: 7.5 + ring, ring, arca: { x, z }, fires: [] });
+      this.sites.push({ x, z, name: '', r: 7.5 + ring, ring, arca: { x, z } });
     }
     const names = [...NAMES];
     for (const site of this.sites) site.name = names.splice(Math.floor(rand(s) * names.length), 1)[0];
 
     const prop = (name: string, x: number, z: number, a: number, r: number) => { this.props.push({ name, x, z, a, r }); if (r) this.add({ x, z, r }); };
-    const onPath = (x: number, z: number) => this.paths.some(([a, b]) => {
-      const dx = b.x - a.x, dz = b.z - a.z, t = Math.max(0, Math.min(1, ((x - a.x) * dx + (z - a.z) * dz) / (dx * dx + dz * dz)));
-      return Math.hypot(a.x + dx * t - x, a.z + dz * t - z) < 2.4;
-    });
+    const onPath = (x: number, z: number) => this.paths.some(([a, b]) => toPath(x, z, a, b) < 2.4);
     const columns = (c: Vec, count: number, near: number, far: number) => {
       const placed: Vec[] = [];
       for (let tries = 0; placed.length < count && tries < 200; tries++) {
@@ -178,7 +176,6 @@ export class Land {
       this.add({ ...back, r: 0.7 });
       for (const side of [-1, 1]) {
         const p = { x: back.x + side * 1.45, z: back.z - side * 1.45 }; // a izquierda y derecha en pantalla: si no, uno taparía el arca
-        site.fires.push(p);
         fire(p.x, p.z);
       }
       // Arco por el que entra el camino: sus dos pilares chocan.

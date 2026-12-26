@@ -7,7 +7,7 @@ import {
 import { PIECES, PIECE_LIST } from '../src/items.ts';
 import { Land, NODES, dist, keyAt, spot } from '../src/land.ts';
 import { packSave, readSave } from '../src/save.ts';
-import { GuestSession, HostSession, readCmd, type Link } from '../src/net.ts';
+import { GuestSession, HOST_KEY, HostSession, VERSION, readCmd, type Link } from '../src/net.ts';
 
 const still: Cmd = { n: 0, x: 0, z: 0, a: 0, b: 0, w: 0, l: 0.5 };
 /** Una isla pelada y sin enemigos: solo el combate. */
@@ -288,6 +288,35 @@ test('las ruinas tienen guardianes; vencidos, se abre el arca', () => {
   assert.notEqual(reachable(w.land, p), 'arca|0');
 });
 
+test('reanudar la partida junto al arca no quita a los guardianes', () => {
+  const host = new HostSession({ id: 'mundo-1', name: 'M', seed: 8 }, 'Ana'), site = host.land.sites[0];
+  Object.assign(host.world.players[0], { x: site.arca.x + 1.3, z: site.arca.z });
+  const again = new HostSession(readSave(JSON.parse(JSON.stringify(host.save())))!, 'Ana'), w = again.world;
+  assert.equal(again.act(['usar', 'arca|0']), 'Acaba antes con sus guardianes');
+  w.players[0].inv = 1e9;
+  run(w, 1);
+  assert.equal(w.enemies.filter((e) => e.site === 0).length, 3);
+  // Despejada, no vuelven mientras alguien siga dentro, y el arca se puede abrir.
+  w.enemies = [];
+  w.wild = 1e9;
+  run(w, 1);
+  w.time += 1000;
+  run(w, 1);
+  assert.equal(w.enemies.length, 0);
+  assert.equal(again.act(['usar', 'arca|0']), null);
+});
+
+test('con un muro pegado a la cama se reaparece dentro de casa', () => {
+  const w = arena(), p = w.players[0];
+  w.land.apply(['b', 'm|3|0', 'cama', 0]);
+  w.land.apply(['b', 'h|3|1', 'muro', 0]); // al sur, en z = 2
+  p.bed = 'm|3|0';
+  hurtPlayer(w, p, 999, 0);
+  run(w, RESPAWN + 0.5);
+  assert.equal(p.act, 'idle');
+  assert.ok(p.z < 2 && dist(p, spot('m|3|0')) < 1.5, `${p.x} ${p.z}`);
+});
+
 test('un enemigo tranquilo no ataca hasta que te ve, y te pierde si huyes', () => {
   const w = arena(), p = w.players[0], e = spawnEnemy(w, 'lobo', { x: 0, z: 16 });
   run(w, 1);
@@ -441,6 +470,24 @@ test('el invitado construye, ve lo de los demás y al volver conserva lo suyo', 
   for (let k = 0; k < 30; k++) { host.step(still); back.step(still); tick(); }
   assert.equal(host.world.players[1].bag.madera, wood);
   assert.deepEqual([...back.land.builds.keys()].sort(), [...host.land.builds.keys()].sort());
+});
+
+test('quien vuelve antes de notarse el corte recupera lo suyo, y nadie entra como el anfitrión', () => {
+  const host = new HostSession({ id: 'mundo-1', name: 'M', seed: 5 }, 'Ana');
+  const join = (key: string) => {
+    const link: Link = { send() {}, close() {}, onMessage() {}, onClose() {} };
+    host.accept(link);
+    link.onMessage({ t: 'hola', v: VERSION, name: 'Beto', key });
+    return host.world.players.at(-1)!;
+  };
+  join('clave-de-beto').bag = { hierro: 50 };
+  assert.deepEqual(join('clave-de-beto').bag, { hierro: 50 });
+  assert.equal(host.world.players.length, 2);
+
+  host.world.players[0].bag = { madera: 9 };
+  host.save();
+  assert.deepEqual(join(HOST_KEY).bag, {});
+  assert.deepEqual(host.save().players[HOST_KEY].bag, { madera: 9 });
 });
 
 test('las acciones que manda la red se comprueban', () => {

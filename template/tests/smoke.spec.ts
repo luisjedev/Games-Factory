@@ -1,5 +1,8 @@
 import { expect, test } from '@playwright/test';
 
+// Un mando de verdad conectado al equipo también le llega a Chrome y movería al jugador.
+test.beforeEach(({ context }) => context.addInitScript(() => { navigator.getGamepads = () => []; }));
+
 test('se juega, se pierde y se puede repetir', async ({ page }, info) => {
   const errors: string[] = [];
   page.on('pageerror', (e) => errors.push(e.message));

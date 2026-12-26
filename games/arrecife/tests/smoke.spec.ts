@@ -1,5 +1,8 @@
 import { expect, test, type Page } from '@playwright/test';
 
+// Un mando de verdad conectado al equipo también le llega a Chrome y movería al jugador.
+test.beforeEach(({ context }) => context.addInitScript(() => { navigator.getGamepads = () => []; }));
+
 const state = (page: Page) => page.evaluate(() => (window as any).__THREE_GAME_DIAGNOSTICS__);
 const hook = (page: Page, name: string, ...args: unknown[]) =>
   page.evaluate(([n, a]) => (window as any).__THREE_GAME_TEST_HOOKS__[n as string](...(a as unknown[])), [name, args]);
