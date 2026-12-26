@@ -146,6 +146,8 @@ export type Enemy = Vec & {
   top: number; mv: number; rage: boolean;
   /** Más grande y duro, y siempre suelta una gema. */
   elite: boolean;
+  /** Golpes básicos que le quedan antes del siguiente ataque con aviso. */ jabs: number;
+  /** Segundos sin ver a quien se ha metido en una casa, y los que le quedan huyendo. */ lost: number; flee: number;
 };
 export type Shot = Vec & { id: number; a: number; v: number; own: number; dmg: number; push: number; heavy: boolean; life: number; /** Radio en que estalla un orbe. */ orb?: number; set?: (Gem | null)[] };
 export type Ev = {
@@ -173,15 +175,16 @@ export type World = {
 };
 
 export type Strike = { wind: number; atk: number; rest: number; dmg: number; range: number; arc: number; dash: number };
-export const KINDS: Record<Kind, Strike & { hp: number; r: number; speed: number; near: number; /** Quien tiene varios ataques. */ moves?: Strike[] }> = {
-  lobo: { hp: 42, r: 0.55, speed: 5.4, near: 4.2, wind: 0.42, atk: 0.3, rest: 0.8, dmg: 12, range: 1.2, arc: TAU, dash: 15 },
+export const KINDS: Record<Kind, Strike & { hp: number; r: number; speed: number; near: number; /** Quien tiene varios ataques. */ moves?: Strike[]; /** Golpe básico, sin aviso en el suelo: solo lo delata el gesto. */ jab?: Strike }> = {
+  lobo: { hp: 42, r: 0.55, speed: 5.4, near: 4.2, wind: 0.42, atk: 0.3, rest: 0.8, dmg: 12, range: 1.2, arc: TAU, dash: 15, jab: { wind: 0.26, atk: 0.18, rest: 0.45, dmg: 7, range: 1.5, arc: 1.8, dash: 3 } },
   satiro: { hp: 48, r: 0.5, speed: 3.9, near: 10, wind: 0.65, atk: 0.15, rest: 1.3, dmg: 14, range: 0, arc: 0, dash: 0 },
-  legionario: { hp: 105, r: 0.6, speed: 2.7, near: 2.3, wind: 0.68, atk: 0.22, rest: 0.9, dmg: 22, range: 2.8, arc: 2, dash: 0 },
-  arpia: { hp: 38, r: 0.5, speed: 4.6, near: 6.5, wind: 0.6, atk: 0.46, rest: 1.25, dmg: 15, range: 1.15, arc: TAU, dash: 18 },
-  jabali: { hp: 92, r: 0.62, speed: 3.5, near: 8, wind: 0.8, atk: 0.75, rest: 1.1, dmg: 24, range: 1.25, arc: TAU, dash: 14 }, // embiste en línea recta: si se estampa, queda aturdido
+  legionario: { hp: 105, r: 0.6, speed: 2.7, near: 2.3, wind: 0.68, atk: 0.22, rest: 0.9, dmg: 22, range: 2.8, arc: 2, dash: 0, jab: { wind: 0.32, atk: 0.18, rest: 0.5, dmg: 12, range: 2.1, arc: 1.3, dash: 2 } },
+  arpia: { hp: 38, r: 0.5, speed: 4.6, near: 6.5, wind: 0.6, atk: 0.46, rest: 1.25, dmg: 15, range: 1.15, arc: TAU, dash: 18, jab: { wind: 0.3, atk: 0.2, rest: 0.5, dmg: 8, range: 1.5, arc: 1.8, dash: 3 } },
+  jabali: { hp: 92, r: 0.62, speed: 3.5, near: 8, wind: 0.8, atk: 0.75, rest: 1.1, dmg: 24, range: 1.25, arc: TAU, dash: 14, jab: { wind: 0.32, atk: 0.18, rest: 0.55, dmg: 11, range: 1.7, arc: 1.6, dash: 3 } }, // embiste en línea recta: si se estampa, queda aturdido
   ciervo: { hp: 34, r: 0.5, speed: 7.4, near: 0, wind: 1, atk: 0, rest: 0.4, dmg: 0, range: 0, arc: 0, dash: 0 }, // no ataca: huye
   minotauro: {
     hp: 2000, r: 1.05, speed: 3.3, near: 3.4, wind: 0.8, atk: 0.24, rest: 0.8, dmg: 26, range: 4.1, arc: 2.5, dash: 0,
+    jab: { wind: 0.38, atk: 0.2, rest: 0.45, dmg: 15, range: 3.3, arc: 1.5, dash: 2 },
     moves: [
       { wind: 0.8, atk: 0.24, rest: 0.8, dmg: 26, range: 4.1, arc: 2.5, dash: 0 }, // hachazo
       { wind: 0.95, atk: 0.95, rest: 0.9, dmg: 30, range: 1.5, arc: TAU, dash: 15.5 }, // embestida
@@ -191,6 +194,7 @@ export const KINDS: Record<Kind, Strike & { hp: number; r: number; speed: number
   // Los tres movimientos de un jefe, siempre en este orden: de cerca, embestida y golpe alrededor.
   erimanto: {
     hp: 800, r: 1, speed: 4.2, near: 3, wind: 0.6, atk: 0.22, rest: 0.8, dmg: 18, range: 3.4, arc: 2.2, dash: 0,
+    jab: { wind: 0.32, atk: 0.18, rest: 0.45, dmg: 11, range: 2.9, arc: 1.5, dash: 3 },
     moves: [
       { wind: 0.6, atk: 0.22, rest: 0.8, dmg: 18, range: 3.4, arc: 2.2, dash: 0 },
       { wind: 0.8, atk: 0.95, rest: 0.7, dmg: 26, range: 1.5, arc: TAU, dash: 18 },
@@ -199,6 +203,7 @@ export const KINDS: Record<Kind, Strike & { hp: number; r: number; speed: number
   },
   centurion: {
     hp: 1050, r: 0.9, speed: 3, near: 3.2, wind: 0.7, atk: 0.22, rest: 0.75, dmg: 24, range: 4, arc: 2.3, dash: 0,
+    jab: { wind: 0.34, atk: 0.18, rest: 0.45, dmg: 14, range: 3.1, arc: 1.4, dash: 2 },
     moves: [
       { wind: 0.7, atk: 0.22, rest: 0.75, dmg: 24, range: 4, arc: 2.3, dash: 0 },
       { wind: 0.85, atk: 0.6, rest: 0.9, dmg: 26, range: 1.5, arc: TAU, dash: 15 },
@@ -207,6 +212,7 @@ export const KINDS: Record<Kind, Strike & { hp: number; r: number; speed: number
   },
   celeno: {
     hp: 900, r: 0.8, speed: 5, near: 3.4, wind: 0.55, atk: 0.4, rest: 1.1, dmg: 18, range: 1.6, arc: TAU, dash: 11,
+    jab: { wind: 0.3, atk: 0.2, rest: 0.45, dmg: 11, range: 2.9, arc: 1.6, dash: 3 },
     moves: [
       { wind: 0.55, atk: 0.4, rest: 1.1, dmg: 18, range: 1.6, arc: TAU, dash: 11 },
       { wind: 0.7, atk: 0.62, rest: 1.3, dmg: 24, range: 1.6, arc: TAU, dash: 21 },
@@ -214,7 +220,9 @@ export const KINDS: Record<Kind, Strike & { hp: number; r: number; speed: number
     ],
   },
 };
-export const strikeOf = (e: Pick<Enemy, 'k' | 'mv'>): Strike => KINDS[e.k].moves?.[e.mv] ?? KINDS[e.k];
+/** Valor de `mv` mientras da un golpe básico. */
+export const JAB = 9;
+export const strikeOf = (e: Pick<Enemy, 'k' | 'mv'>): Strike => (e.mv === JAB && KINDS[e.k].jab) || (KINDS[e.k].moves?.[e.mv] ?? KINDS[e.k]);
 const SHOT_SPEED = 13;
 
 export const angleTo = (a: Vec, b: Vec) => Math.atan2(b.x - a.x, b.z - a.z);
@@ -294,7 +302,7 @@ export function nodeAt(land: Land, p: Vec, tools?: number[]): number {
   let best = 1.35, found = -1;
   for (const i of land.nodesNear(p.x, p.z, best)) {
     const n = land.nodes[i], d = dist(n, p) - NODES[n.k].r;
-    if (d < best && (!tools || canGather(n.k, tools))) { best = d; found = i; }
+    if (d < best && (!tools || canGather(n.k, tools)) && !land.walled(p, n, '')) { best = d; found = i; }
   }
   return found;
 }
@@ -532,7 +540,7 @@ function anger(w: World, e: Enemy) {
   if (e.mad) return;
   if (e.k === 'ciervo') { e.mad = true; e.t = 0; return; }
   emit(w, 'alert', e, 0, e.k);
-  for (const o of w.enemies) if (dist(o, e) < 9) o.mad = true;
+  for (const o of w.enemies) if (dist(o, e) < 9) { o.mad = true; o.flee = 0; }
 }
 
 export function hurtEnemy(w: World, e: Enemy, hit: { dmg: number; push: number; heavy?: boolean }, a: number, p?: Player) {
@@ -739,16 +747,31 @@ function setAct(e: Enemy, act: EnemyAct) {
   e.miss = [];
 }
 
+function attack(e: Enemy, mv: number) { setAct(e, 'wind'); e.mv = mv; }
+/** Quien no ve a nadie elige una pieza de la base y va a por ella. */
+function besiege(w: World, e: Enemy, target: Player | null) {
+  if (e.prey && (target || !w.land.builds.has(e.prey))) e.prey = '';
+  if (e.act === 'move' && !target && (!e.prey || w.tick % 60 === e.id % 60)) e.prey = preyOf(w, e);
+}
+
 function stepEnemy(w: World, e: Enemy) {
   const K = KINDS[e.k], M = strikeOf(e), boss = isBoss(e.k), flies = kin(e.k) === 'arpia', den = caveAt(e) >= 0;
   const apart = (p: Player) => (flies ? w.land.roofed(p) : w.land.walled(e, p)); // a la arpía solo la para un tejado
   let target: Player | null = null;
-  for (const p of w.players) if (p.act !== 'down' && (!target || dist(p, e) < dist(target, e))) target = p;
-  const near = target;
+  let near: Player | null = null; // el más cercano, lo vea o no; `target`, el más cercano de los que ve
+  const inside = flies ? 0 : w.land.room(e), hides = (p: Player) => { // dentro de una casa no se le ve, salvo que haya entrado
+    if (flies) return w.land.roofed(p);
+    const r = w.land.room(p);
+    return r > 0 && r !== inside;
+  };
+  for (const p of w.players) if (p.act !== 'down') {
+    if (!near || dist(p, e) < dist(near, e)) near = p;
+    if ((!target || dist(p, e) < dist(target, e)) && !hides(p)) target = p;
+  }
+  const veiled = near !== target && dist(near!, e) < LOSE && (!target || dist(target, e) > LOSE);
   if (e.raid) {
     if (target && ((!flies && dist(target, e) > 7) || apart(target))) target = null;
-    if (e.prey && (target || !w.land.builds.has(e.prey))) e.prey = '';
-    if (e.act === 'move' && !target && (!e.prey || w.tick % 60 === e.id % 60)) e.prey = preyOf(w, e);
+    besiege(w, e, target);
     if (!target && !e.prey) target = near; // no queda nada en pie: a por la gente
   }
   const prey = e.prey ? { ...spot(e.prey) } : null;
@@ -757,16 +780,26 @@ function stepEnemy(w: World, e: Enemy) {
     if (!e.mad && far < 8) anger(w, e);
     else if (e.mad && far > 19) { e.mad = false; e.t = 0; e.home = { x: e.x, z: e.z }; }
     target = null;
-  } else if (e.act === 'move' && !e.raid) {
-    if (!e.mad && far < NOTICE * (target?.tal.includes('sigilo') ? 0.6 : 1)) anger(w, e);
-    else if (e.mad && (far > LOSE || (e.site >= 0 && dist(e, e.home) > LOSE))) { e.mad = false; e.t = 0; }
-    if (!e.mad) target = null;
+  } else if (!e.raid) {
+    if (!veiled) e.lost = 0;
+    else if (e.mad) {
+      target = null;
+      // Al perderte de vista dentro de una casa, unos pocos huyen; una manada, o un jefe, la echa abajo.
+      if ((e.lost += STEP) > 1 && !boss && e.act === 'move' && w.enemies.filter((o) => o.hp > 0 && o.mad && o.k !== 'ciervo' && dist(o, near!) < LOSE).length < PACK_SIZE) { e.mad = false; e.flee = 7; }
+    }
+    if (e.act === 'move') {
+      if (!e.mad && e.flee <= 0 && far < NOTICE * (target?.tal.includes('sigilo') ? 0.6 : 1)) anger(w, e);
+      else if (e.mad && ((far > LOSE && !veiled) || (e.site >= 0 && dist(e, e.home) > LOSE))) { e.mad = false; e.t = 0; }
+      if (!e.mad) target = null;
+    }
+    if (e.mad && e.lost > 1) besiege(w, e, target); else e.prey = '';
   }
   const pace = (e.cold > 0 ? (boss ? 0.8 : 0.5) : 1) * (e.rage ? 1.25 : 1); // helado, todo le cuesta el doble
   if (boss && !e.mad) e.hp = Math.min(e.top, e.hp + e.top * 0.1 * STEP); // si huyes, se recupera
   e.cold -= STEP;
   e.t += STEP * (e.act === 'atk' || e.act === 'stun' ? 1 : pace);
   let vx = 0, vz = 0;
+  const chase = Math.max(K.speed, RUSH); // al ir a dar un golpe básico
 
   if (e.act === 'stun') {
     if (e.t < 0) return;
@@ -776,14 +809,18 @@ function stepEnemy(w: World, e: Enemy) {
   } else if (e.act === 'wind') {
     // Apunta hasta poco antes de soltar el golpe: después ya se puede esquivar.
     const aim = prey ?? target;
-    if (aim && e.t < M.wind * 0.65) e.a += angleDiff(angleTo(e, aim), e.a) * 0.15;
+    if (aim && e.t < M.wind * (e.mv === JAB ? 0.9 : 0.65)) e.a += angleDiff(angleTo(e, aim), e.a) * 0.15;
+    if (e.mv === JAB && target && dist(e, target) > M.range * 0.7) { // lo prepara sin dejar de avanzar: andando no se escapa
+      vx = Math.sin(e.a) * chase;
+      vz = Math.cos(e.a) * chase;
+    }
     if (e.t >= M.wind) {
       setAct(e, 'atk');
       if (boss && e.mv === 2) emit(w, 'quake', e, M.range);
       if (e.k === 'satiro') {
         w.shots.push({
           id: w.nextId++, x: e.x + Math.sin(e.a) * 0.7, z: e.z + Math.cos(e.a) * 0.7, a: e.a, v: SHOT_SPEED,
-          own: -1, dmg: K.dmg * (e.elite ? ELITE.dmg : 1) * e.might, push: 0, heavy: e.raid, life: 1.4, // `heavy`: rompe piezas
+          own: -1, dmg: K.dmg * (e.elite ? ELITE.dmg : 1) * e.might, push: 0, heavy: e.raid || e.prey !== '', life: 1.4, // `heavy`: rompe piezas
         });
       }
     }
@@ -804,39 +841,54 @@ function stepEnemy(w: World, e: Enemy) {
       }
       if (hit) e.hit = true;
     }
-    if (e.act === 'atk' && e.t >= M.atk) setAct(e, e.rage && e.mv === 1 && rand(w) < 0.5 ? 'wind' : 'rest'); // furioso, puede embestir dos veces
+    if (e.act === 'atk' && e.t >= M.atk) {
+      if (e.mv === JAB) e.jabs--; else if (K.jab) e.jabs = rand(w) < 0.5 ? 1 : 2; // tras cada ataque con aviso, uno o dos golpes básicos
+      setAct(e, e.rage && e.mv === 1 && rand(w) < 0.5 ? 'wind' : 'rest'); // furioso, puede embestir dos veces
+    }
   } else if (e.k === 'ciervo' && e.mad && near) {
     const a = angleTo(near, e) + Math.sin(e.t * 1.7 + e.id) * 0.4, v = K.speed * (e.t < 4 ? 1 : 0.7); // se cansa: persiguiéndolo se le alcanza
     e.a += angleDiff(a, e.a) * 0.18;
     vx = Math.sin(e.a) * v;
     vz = Math.cos(e.a) * v;
+  } else if (e.flee > 0 && near) {
+    const a = angleTo(near, e) + Math.sin(e.t * 1.7 + e.id) * 0.3;
+    e.a += angleDiff(a, e.a) * 0.18;
+    vx = Math.sin(e.a) * K.speed;
+    vz = Math.cos(e.a) * K.speed;
+    if ((e.flee -= STEP) <= 0 || dist(e, near) > LOSE) { e.flee = e.t = 0; if (e.site < 0) e.home = { x: e.x, z: e.z }; }
   } else if (prey) {
     const a = angleTo(e, prey), d = w.land.gap(e.prey, e) - K.r, near = K.range ? 0.55 : 6;
     e.a += angleDiff(a, e.a) * 0.14;
     if (d > near) { vx = Math.sin(a) * K.speed; vz = Math.cos(a) * K.speed; }
-    else if (e.t > 0.3 && Math.abs(angleDiff(a, e.a)) < 0.6) setAct(e, 'wind');
+    else if (e.t > 0.3 && Math.abs(angleDiff(a, e.a)) < 0.6) attack(e, 0);
   } else if (boss && target) {
     const d = dist(e, target), a = angleTo(e, target);
+    if (e.t > 2.5) e.jabs = 0; // no se deja alcanzar: vuelve a los ataques grandes
     e.a += angleDiff(a, e.a) * 0.09;
-    if (d > K.near * 0.8) { vx = Math.sin(e.a) * K.speed; vz = Math.cos(e.a) * K.speed; }
-    if (e.t > 0.45 && Math.abs(angleDiff(a, e.a)) < 0.4) {
+    if (d > K.near * 0.8) { const v = e.jabs > 0 ? chase : K.speed; vx = Math.sin(e.a) * v; vz = Math.cos(e.a) * v; }
+    if (e.jabs > 0) {
+      if (e.t > 0.15 && d < K.jab!.range + 0.3 && Math.abs(angleDiff(a, e.a)) < 0.5) attack(e, JAB);
+    } else if (e.t > 0.45 && Math.abs(angleDiff(a, e.a)) < 0.4) {
       const mv = d < K.near + 0.6 ? (rand(w) < 0.38 ? 2 : 0) : d > 6 && d < 15 && e.t > 1.3 && !w.land.walled(e, target) ? 1 : -1;
-      if (mv >= 0) { setAct(e, 'wind'); e.mv = mv; }
+      if (mv >= 0) attack(e, mv);
     }
   } else if (target) {
     const d = dist(e, target), a = angleTo(e, target);
     // Como mucho dos atacan a la vez por jugador; el resto rodea, para que se pueda leer la pelea.
-    const free = w.enemies.filter((o) => (o.act === 'wind' || o.act === 'atk') && dist(o, target) < 13).length < 2;
-    const ring = K.near * (free ? 0.85 : 1.15);
+    const busy = w.enemies.filter((o) => (o.act === 'wind' || o.act === 'atk') && dist(o, target) < 13).length, free = busy < 2;
+    if (e.t > 4) e.jabs = 0; // no se deja alcanzar: vuelve al ataque con aviso
+    const jab = e.jabs > 0 && busy < 3, reach = jab ? K.jab!.range + 0.3 : K.near; // con los golpes básicos se arrima, y cabe uno más
+    const ring = jab ? K.jab!.range : K.near * (free ? 0.85 : 1.15);
     const away = e.k === 'satiro' && d < 5.5;
     const along = away ? -1 : d > ring ? 1 : 0;
-    const around = d < ring + 2 ? e.side * (flies ? 0.9 : 0.55) : 0;
-    vx = (Math.sin(a) * along + Math.cos(a) * around) * K.speed;
-    vz = (Math.cos(a) * along - Math.sin(a) * around) * K.speed;
+    const around = d < ring + 2 && !jab ? e.side * (flies ? 0.9 : 0.55) : 0;
+    const v = jab ? chase : K.speed;
+    vx = (Math.sin(a) * along + Math.cos(a) * around) * v;
+    vz = (Math.cos(a) * along - Math.sin(a) * around) * v;
     // El lobo corre hacia donde mira; los demás no te quitan ojo.
-    const run = e.k === 'lobo' && !(free && d < K.near);
+    const run = e.k === 'lobo' && !(free && d < reach);
     e.a += angleDiff(run && (vx || vz) ? Math.atan2(vx, vz) : a, e.a) * 0.14;
-    if (free && d < K.near && e.t > 0.35 && Math.abs(angleDiff(a, e.a)) < 0.6) setAct(e, 'wind');
+    if ((jab || free) && d < reach && e.t > (jab ? 0.12 : 0.35) && Math.abs(angleDiff(a, e.a)) < 0.6) attack(e, jab ? JAB : 0);
   } else if (e.t > 0) { // ronda: anda un rato, se para otro
     const turn = Math.floor(e.t / 3), a = turn % 2 ? angleTo(e, e.home) + e.side * 0.9 : e.a;
     if (turn % 2 && dist(e, e.home) > 1.5) {
@@ -869,7 +921,7 @@ function stepEnemy(w: World, e: Enemy) {
   e.vz *= 0.88;
   if (flies && !den && e.act !== 'rest' && e.act !== 'stun') return; // en el aire no choca con nada
   const n = w.land.collide(e, K.r, false);
-  if (n && ((boss && e.mv === 1) || e.k === 'jabali') && e.act === 'atk' && !e.hit && e.t > 0.08) { // se estampa: es el momento de pegarle
+  if (n && ((boss && e.mv === 1) || (e.k === 'jabali' && e.mv !== JAB)) && e.act === 'atk' && !e.hit && e.t > 0.08) { // se estampa: es el momento de pegarle
     setAct(e, 'stun');
     e.t = boss ? -2.4 : -1.8;
     emit(w, 'stagger', e);
@@ -890,7 +942,7 @@ export function promote(e: Enemy) {
 export function spawnEnemy(w: World, k: Kind, at: Vec, site = -1): Enemy {
   const e: Enemy = {
     id: w.nextId++, k, x: at.x, z: at.z, a: rand(w) * TAU, hp: KINDS[k].hp, act: 'move', t: rand(w) * 3,
-    hit: false, side: rand(w) < 0.5 ? -1 : 1, vx: 0, vz: 0, mad: false, home: { x: at.x, z: at.z }, site, might: 1, raid: false, prey: '', burn: 0, sear: 0, by: -1, cold: 0, top: KINDS[k].hp, mv: 0, rage: false, elite: false,
+    hit: false, side: rand(w) < 0.5 ? -1 : 1, vx: 0, vz: 0, mad: false, home: { x: at.x, z: at.z }, site, might: 1, raid: false, prey: '', burn: 0, sear: 0, by: -1, cold: 0, top: KINDS[k].hp, mv: 0, rage: false, elite: false, jabs: 0, lost: 0, flee: 0,
   };
   w.enemies.push(e);
   return e;
@@ -983,6 +1035,8 @@ function siege(w: World) {
   }
 }
 
+const RUSH = 4.6; // más que un jugador andando y menos que corriendo
+const PACK_SIZE = 4; // desde cuántos se atreven con una casa
 const NOTICE = 10, LOSE = 22; // metros a los que te ven y a los que te pierden
 const DEN = -10; // `site` de los enemigos de la primera cueva; las demás, hacia abajo
 export const CAVE_REST = 2 * DAY; // lo que tarda una cueva en volver a llenarse
@@ -1146,7 +1200,7 @@ export type Act =
 /** Pieza dañada a mano, y lo que cuesta dejarla como nueva: parte de su material principal. */
 export function damaged(land: Land, p: Vec & Pick<Player, 'tal'>): { key: string; cost: Bag } | null {
   let best = 2.4, key = '';
-  for (const [k, b] of land.builds) if (b.hp !== undefined && dist(spot(k), p) < best) { best = dist(spot(k), p); key = k; }
+  for (const [k, b] of land.builds) if (b.hp !== undefined && dist(spot(k), p) < best && !land.walled(p, spot(k), k)) { best = dist(spot(k), p); key = k; }
   return key ? { key, cost: repairCost(land.builds.get(key)!, p) } : null;
 }
 function repairCost(b: Build, p: Pick<Player, 'tal'>): Bag {
@@ -1167,11 +1221,12 @@ export function reachable(land: Land, p: Vec, time = Infinity): string | null {
   if (land.stall && dist(land.stall, p) - STALL + 0.4 < best) { best = dist(land.stall, p) - STALL + 0.4; found = 'puesto'; }
   for (const o of land.near(p.x, p.z)) {
     const b = o.build && land.builds.get(o.build);
-    if (b && pieceInfo(b.piece).use && !(b.at! > time) && dist(o, p) < best) { best = dist(o, p); found = o.build!; }
+    if (b && pieceInfo(b.piece).use && !(b.at! > time) && dist(o, p) < best && !land.walled(p, o, o.build)) { best = dist(o, p); found = o.build!; }
   }
   return found;
 }
-const isNear = (key: string, p: Vec) => { const c = spot(key); return Math.hypot(c.x - p.x, c.z - p.z) < 3.4; };
+/** Al alcance y sin un muro delante. */
+const isNear = (land: Land, key: string, p: Vec) => { const c = spot(key); return dist(c, p) < 3.4 && !land.walled(p, c, key); };
 
 /** Todo lo dañado alrededor de un taller, de cerca a lejos, y lo que cuesta en total. */
 export function ruined(land: Land, key: string, p: Pick<Player, 'tal'>): { keys: string[]; cost: Bag } {
@@ -1249,7 +1304,7 @@ export function act(w: Pick<World, 'land'> & Partial<World>, p: Player, a: Act, 
     emit(real, 'unbuild', c, 0, b.piece, p.id);
   } else if (kind === 'hacer') {
     const at = x === 'mano' ? x : typeof x === 'string' ? land.builds.get(x)?.piece : undefined;
-    if ((at !== 'taller' && at !== 'mano') || (at !== 'mano' && !isNear(x as string, p))) return 'Acércate más';
+    if ((at !== 'taller' && at !== 'mano') || (at !== 'mano' && !isNear(land, x as string, p))) return 'Acércate más';
     if (at === 'taller' && isGear(y) && !GEAR[y].rare) {
       const cost = priceFor(p, GEAR[y].cost);
       if (!has(stock(land, p.bag, x as string), cost)) return 'Faltan materiales';
@@ -1289,7 +1344,7 @@ export function act(w: Pick<World, 'land'> & Partial<World>, p: Player, a: Act, 
     emit(real, 'trade', p, 0, '', p.id);
   } else if (kind === 'cocer' || kind === 'recoger') {
     const b = typeof x === 'string' ? land.builds.get(x) : undefined, at = b?.piece;
-    if ((at !== 'hoguera' && at !== 'horno') || !isNear(x as string, p)) return 'Acércate más';
+    if ((at !== 'hoguera' && at !== 'horno') || !isNear(land, x as string, p)) return 'Acércate más';
     const { job } = b!, now = w.time ?? 0;
     if (kind === 'recoger') {
       const secs = job && recipeOf(at, job.k).secs!, n = job ? readyOf(job, secs!, now) : 0;
@@ -1328,7 +1383,7 @@ export function act(w: Pick<World, 'land'> & Partial<World>, p: Player, a: Act, 
     emit(real, 'eat', p, food.heal, x as string, p.id);
   } else if (kind === 'meter' || kind === 'sacar') {
     const b = typeof x === 'string' ? land.builds.get(x) : undefined;
-    if (!b?.bag || !isNear(x as string, p) || !isItem(y)) return 'Acércate más';
+    if (!b?.bag || !isNear(land, x as string, p) || !isItem(y)) return 'Acércate más';
     const bag = { ...b.bag }, [from, to] = kind === 'meter' ? [p.bag, bag] : [bag, p.bag], n = from[y] ?? 0;
     if (!n) return 'No queda';
     if (dry) return null;
@@ -1386,7 +1441,7 @@ export function act(w: Pick<World, 'land'> & Partial<World>, p: Player, a: Act, 
       gain(real, real.players, 40 * site.ring);
       emit(real, 'loot', site.arca, i, site.name, p.id);
     } else if (land.builds.get(x)?.piece === 'huerto') {
-      if (!isNear(x, p)) return 'Acércate más';
+      if (!isNear(land, x, p)) return 'Acércate más';
       if (land.builds.get(x)!.at! > (w.time ?? Infinity)) return dry ? null : 'Aún no ha crecido';
       if (dry) return null;
       change(real, ['g', x, real.time + GROW]);
@@ -1394,7 +1449,7 @@ export function act(w: Pick<World, 'land'> & Partial<World>, p: Player, a: Act, 
       gain(real, [p], 8, 'oficio');
       emit(real, 'harvest', spot(x), 0, '', p.id);
     } else {
-      if (land.builds.get(x)?.piece !== 'cama' || !isNear(x, p)) return 'Acércate más';
+      if (land.builds.get(x)?.piece !== 'cama' || !isNear(land, x, p)) return 'Acércate más';
       if (dry) return null;
       const first = p.bed !== x;
       p.bed = x;
@@ -1458,7 +1513,7 @@ export function act(w: Pick<World, 'land'> & Partial<World>, p: Player, a: Act, 
     dismantle(p, x as number, p.tal.includes('tasador') ? 0.75 : 0.5);
     emit(real, 'unbuild', p, 0, '', p.id);
   } else if (kind === 'mejorar') {
-    if (typeof x !== 'string' || land.builds.get(x)?.piece !== 'taller' || !isNear(x, p)) return 'Acércate más';
+    if (typeof x !== 'string' || land.builds.get(x)?.piece !== 'taller' || !isNear(land, x, p)) return 'Acércate más';
     const g = typeof y === 'number' ? p.pack[y] : (SLOTS as readonly unknown[]).includes(y) ? p.eq[y as Slot] : null, full = g && upgradeCost(g), cost = full && priceFor(p, full);
     if (!g || g.n >= MAX_GEAR || !cost) return 'Ya está al máximo';
     if (!has(stock(land, p.bag, x), cost)) return 'Faltan materiales';
@@ -1470,7 +1525,7 @@ export function act(w: Pick<World, 'land'> & Partial<World>, p: Player, a: Act, 
     gain(real, [p], 18, 'oficio');
     emit(real, 'craft', p, 0, g.k, p.id);
   } else if (kind === 'restaurar') {
-    if (typeof x !== 'string' || land.builds.get(x)?.piece !== 'taller' || !isNear(x, p)) return 'Acércate más';
+    if (typeof x !== 'string' || land.builds.get(x)?.piece !== 'taller' || !isNear(land, x, p)) return 'Acércate más';
     let done = 0;
     for (const k of ruined(land, x, p).keys) { // lo que alcance, empezando por lo más cercano
       const b = land.builds.get(k)!, cost = repairCost(b, p);
@@ -1483,7 +1538,7 @@ export function act(w: Pick<World, 'land'> & Partial<World>, p: Player, a: Act, 
     if (!done) return 'Faltan materiales';
   } else if (kind === 'reparar') {
     const b = typeof x === 'string' ? land.builds.get(x) : undefined;
-    if (b?.hp === undefined || !isNear(x as string, p)) return 'Acércate más';
+    if (b?.hp === undefined || !isNear(land, x as string, p)) return 'Acércate más';
     const cost = repairCost(b, p);
     if (!has(p.bag, cost)) return 'Faltan materiales para repararlo';
     if (dry) return null;

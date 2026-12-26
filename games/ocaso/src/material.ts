@@ -140,9 +140,9 @@ export function leafMaterial(bend = 0): THREE.MeshStandardMaterial {
         #endif
         if (uBend > 0.0) for (int i = 0; i < 4; i++) {
           vec2 d = mvPosition.xz - uPush[i].xz;
-          float k = uBend * sway * smoothstep(0.95, 0.1, length(d));
-          mvPosition.xz += normalize(d + 0.001) * k * 0.4;
-          mvPosition.y -= k * 0.16;
+          float k = uBend * sway * smoothstep(0.65, 0.1, length(d));
+          mvPosition.xz += normalize(d + 0.001) * k * 0.15;
+          mvPosition.y -= k * 0.07;
         }
         mvPosition = modelViewMatrix * mvPosition;
         gl_Position = projectionMatrix * mvPosition;

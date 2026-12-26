@@ -10,7 +10,7 @@ import { GEMS } from './items.ts';
 import { lifeMaterial, type LifeUniforms } from './material.ts';
 import { BOW, ENEMY, FALLEN, FLINCH, IDLE, BULL, BULL_ROAR, BULL_RUN, DAZED, HARPY, SELLING } from './poses.ts';
 import { Rig, add, applyPose, at, grip, mixPose, sample, set, type Grip, type Pose } from './rig.ts';
-import { KINDS, ROLL, SWING, SWING_HIT, angleDiff, biting, moveOf, type Enemy, type Kind, type Player, kin, strikeOf, type Strike } from './sim.ts';
+import { JAB, KINDS, ROLL, SWING, SWING_HIT, angleDiff, biting, moveOf, type Enemy, type Kind, type Player, kin, strikeOf, type Strike } from './sim.ts';
 
 export const COLORS = ['#c0261c', '#1f63b8', '#d99a1e', '#2f8a4c'];
 const files = import.meta.glob<string>('./assets/*.glb', { eager: true, query: '?url', import: 'default' });
@@ -517,7 +517,7 @@ export function poseEnemy(a: Actor, foe: Enemy, dt: number) {
   const wind = foe.act === 'wind' ? Math.min(1, foe.t / kind.wind) : 0, atk = foe.act === 'atk' ? Math.min(1, foe.t / kind.atk) : 0;
   a.warn!.visible = false;
   a.warn = a.warns[foe.mv] ?? a.warns[0];
-  a.warn.visible = wind > 0;
+  a.warn.visible = wind > 0 && foe.mv !== JAB && foe.k !== 'satiro'; // los golpes básicos y las jabalinas no se marcan
   // Se llena según se acerca el golpe y da un destello justo antes.
   a.warn.material.uniforms.uT.value = wind;
   if (kin(foe.k) !== foe.k) foe = { ...foe, k: kin(foe.k) }; // los jefes de las cuevas se mueven como su especie
@@ -525,7 +525,7 @@ export function poseEnemy(a: Actor, foe: Enemy, dt: number) {
 
   if (foe.k === 'arpia') { poseHarpy(a, foe, wind, atk, dt); return; }
 
-  const bull = foe.k === 'minotauro', set = foe.k === 'minotauro' ? BULL[foe.mv] : ENEMY[foe.k as 'satiro' | 'legionario'];
+  const bull = foe.k === 'minotauro', set = foe.k === 'minotauro' ? BULL[foe.mv] ?? BULL[0] : ENEMY[foe.k as 'satiro' | 'legionario'];
   let rate = 16;
   if (bull && foe.act === 'stun') {
     a.goal.set(DAZED);
@@ -543,6 +543,7 @@ export function poseEnemy(a: Actor, foe: Enemy, dt: number) {
     rate = 45;
   } else if (wind) {
     mixPose(a.goal, set.idle, set.wind, 1 - (1 - wind) ** 2);
+    if (foe.mv === JAB && a.speed > 0.5) stride(a, a.goal, dt, 1, 0); // sin dejar de andar
     rate = 24;
   } else if (foe.act === 'atk') {
     if (foe.k === 'satiro') a.goal.set(set.mid);
@@ -561,7 +562,7 @@ export function poseEnemy(a: Actor, foe: Enemy, dt: number) {
 
 // --- Arpía ---
 function poseHarpy(a: Actor, foe: Enemy, wind: number, atk: number, dt: number) {
-  const grounded = foe.act === 'rest' && foe.t < KINDS.arpia.rest * 0.75;
+  const grounded = foe.act === 'rest' && foe.mv !== JAB && foe.t < KINDS.arpia.rest * 0.75;
   a.phase += dt * (wind ? 17 : 9.5);
   let rate = 30, lift = 0.95 + Math.sin(a.phase * 0.23) * 0.08;
   if (foe.act === 'stun') { a.goal.set(FLINCH); set(a.goal, 'R', -0.1, 1.45, 0.5); set(a.goal, 'L', -0.1, 1.45, -0.5); lift = 0.45; rate = 45; }
@@ -602,7 +603,8 @@ function poseWolf(a: Actor, foe: Enemy, wind: number, atk: number, dt: number) {
     if (graze) { g.chest = -0.16; rate = 5; }
     if (foe.mad) g.y += Math.max(0, s) * 0.16 * go;
   }
-  if (foe.k === 'jabali' && (wind || foe.act === 'atk')) { // escarba con la pata y embiste con la cabeza baja
+  const jab = foe.mv === JAB;
+  if (foe.k === 'jabali' && !jab && (wind || foe.act === 'atk')) { // escarba con la pata y embiste con la cabeza baja
     g.head = -0.45;
     g.tail = 1.1;
     if (wind) {
@@ -615,6 +617,10 @@ function poseWolf(a: Actor, foe: Enemy, wind: number, atk: number, dt: number) {
   } else if (foe.act === 'atk') {
     Object.assign(g, { y: 0.1 + Math.sin(atk * Math.PI) * 0.45, x: 0.15, pitch: 0.28 - atk * 0.5, chest: 0.1, head: 0.2, jaw: 0.85 - atk * 0.7, tail: 1.2 });
     g.feet = [0.72, 0.42 - atk * 0.3, 0.64, 0.36 - atk * 0.25, -0.8, 0.34 - atk * 0.2, -0.76, 0.28 - atk * 0.2];
+    if (jab) { // un mordisco sin saltar: adelanta el pecho y la cabeza
+      Object.assign(g, { y: 0.02, x: 0.3 * Math.sin(atk * Math.PI), pitch: 0.05, chest: 0.2 });
+      g.feet = [0.5, 0.05, 0.42, 0.1, -0.42, 0.05, -0.36, 0.05];
+    }
     rate = 45;
   } else if (foe.act === 'stun') {
     Object.assign(g, { y: -0.1, x: -0.12, pitch: 0.22, chest: 0.2, twist: 0.5, head: 0.55, jaw: 0.6, tail: -0.2 });

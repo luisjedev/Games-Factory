@@ -350,13 +350,42 @@ export class Land {
     return this.near(p.x, p.z).some((o) => !o.soft && !o.low && (dist(nearest(o, p), p) < (o.hx ? 0.05 : o.r)));
   }
   roofed(p: Vec) { return this.builds.has(`t|${Math.floor(p.x / CELL)}|${Math.floor(p.z / CELL)}`); }
-  /** ¿Hay un muro entre dos cuerpos? Sin esto se pegaría a través de las paredes. */
-  walled(a: Vec, b: Vec) {
+  private rooms = { rev: -1, at: new Map<number, number>() };
+  /** Recinto cerrado por muros y puertas en el que está un punto; 0: al aire libre. Las estacas no cierran. */
+  room(p: Vec): number {
+    const W = 1000, cell = (i: number, j: number) => i * W + j;
+    if (this.rooms.rev !== this.rev) { // las celdas a las que no se llega desde fuera son interiores
+      const at = new Map<number, number>(), sides = new Set<string>(), all: [number, number][] = [];
+      for (const [k, b] of this.builds) if (b.piece !== 'estacas' && (k[0] === 'h' || k[0] === 'v')) { sides.add(k); const { i, j } = spot(k); all.push([i, j]); }
+      const is = all.map(([i]) => i), js = all.map(([, j]) => j), i0 = Math.min(...is) - 1, i1 = Math.max(...is) + 1, j0 = Math.min(...js) - 1, j1 = Math.max(...js) + 1;
+      const flood = (i: number, j: number, id: number) => {
+        const todo = [[i, j]];
+        at.set(cell(i, j), id);
+        while (todo.length) {
+          const [a, b] = todo.pop()!;
+          for (const [x, y, side] of [[a - 1, b, `v|${a}|${b}`], [a + 1, b, `v|${a + 1}|${b}`], [a, b - 1, `h|${a}|${b}`], [a, b + 1, `h|${a}|${b + 1}`]] as [number, number, string][]) {
+            if (x < i0 || x > i1 || y < j0 || y > j1 || at.has(cell(x, y)) || sides.has(side)) continue;
+            at.set(cell(x, y), id);
+            todo.push([x, y]);
+          }
+        }
+      };
+      if (all.length > 3) {
+        flood(i0, j0, 0);
+        let id = 0;
+        for (let i = i0; i <= i1; i++) for (let j = j0; j <= j1; j++) if (!at.has(cell(i, j))) flood(i, j, ++id);
+      }
+      this.rooms = { rev: this.rev, at };
+    }
+    return this.rooms.at.get(cell(Math.floor(p.x / CELL), Math.floor(p.z / CELL))) ?? 0;
+  }
+  /** ¿Hay un muro entre dos cuerpos? Sin esto se pegaría a través de las paredes. Con `hand`, para usar cosas: no cuentan las puertas, que se abren solas, ni la pieza `hand`. */
+  walled(a: Vec, b: Vec, hand?: string) {
     if (!this.builds.size) return false;
     const steps = Math.ceil(dist(a, b) / 0.2);
     for (let i = 1; i < steps; i++) {
       const p = { x: a.x + ((b.x - a.x) * i) / steps, z: a.z + ((b.z - a.z) * i) / steps };
-      if (this.near(p.x, p.z).some((o) => o.hx && !o.low && Math.abs(p.x - o.x) < o.hx && Math.abs(p.z - o.z) < o.hz!)) return true;
+      if (this.near(p.x, p.z).some((o) => o.hx && !o.low && (hand === undefined || (!o.door && o.build !== hand)) && Math.abs(p.x - o.x) < o.hx && Math.abs(p.z - o.z) < o.hz!)) return true;
     }
     return false;
   }
