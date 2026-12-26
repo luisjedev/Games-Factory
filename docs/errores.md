@@ -104,16 +104,18 @@ Medido en un M5 a 1512x860, sin límite de FPS, al empezar la partida.
 - **Densidad de píxeles 2:** 13,7 ms por fotograma; con 1,5, 9,9 ms. Tope de 1,5 si hay MSAA.
 - **La resolución automática bajaba por un tirón suelto** y no volvía a subir. Limitar cuánto pesa cada fotograma en la media.
 - **Los corales menudos** dispararon los triángulos (8,4 millones en la vista inicial). No proyectan sombra y dejan de dibujarse antes que los grandes.
+- **Una casa llena bajaba los FPS a la mitad** (Ocaso, publicado): cada tramo de estacas llevaba 16.752 triángulos y había seis luces puntuales fijas. Las piezas que se repiten pasan por `aligera()` (`scripts/malla.py`) al final de su script, y el rendimiento se mide con la finca grande (`setState('finca')`), no en el campo.
 
 ## Forma de trabajar
 
 - **Atacar daba tirones y parecía el temblor de la cámara** (Ocaso): el avance del golpe se cortaba en seco (18 m/s a 0) y la cámara, con un `lerp`, lo copiaba. Los avances arrancan y frenan con curva, y la cámara sigue con un muelle crítico. Se mide con `pixel` de un punto fijo del suelo, fotograma a fotograma.
-- **Las pruebas fallaban cada vez en un sitio, siempre al moverse o apuntar:** había un mando real encendido y Chrome también se lo da a Playwright. Las pruebas y el bot anulan `navigator.getGamepads`.
+- **Las pruebas fallaban cada vez en un sitio, siempre al moverse o apuntar:** había un mando real encendido y Chrome también se lo da a Playwright. El bot y las herramientas anulan `navigator.getGamepads`.
 - **Una pestaña olvidada borraba horas de juego** (Ocaso): al cerrarse guardaba sin mirar si había algo más nuevo, y el menú decía «Partida guardada» aunque fallase. Todo guardado compara antes la fecha de lo que hay y devuelve si pudo escribir.
 - **La A del mando pulsaba un botón y cerraba el panel a la vez** (Ocaso): el menú y el juego leían el mismo botón en el mismo fotograma. Con un panel abierto, el juego no debe ver los botones del panel.
 - **Abrir el navegador con errores de `tsc`.** El fallo ya estaba avisado, y se repitió en cada fotograma hasta llenar 143 kB de consola. Encadenar con `&&` y mostrar cada mensaje una sola vez.
+- **Dos sesiones editando la misma carpeta** se pisan los archivos y los commits. Si hay otra trabajando, usa un `git worktree` propio y rebasa antes de subir.
 - **`@types/three` 0.188 no acepta `defines` en el constructor** de `MeshStandardMaterial`. Asignarlo después: `material.defines!.X = ''`.
-- **Mirar capturas viejas.** Si fallan los tests, `check` no llega al navegador y `artifacts/` conserva las anteriores.
+- **Mirar capturas viejas.** Si falla la compilación, `artifacts/` conserva las anteriores: encadena con `&&`.
 - **Las capturas sueltas no enseñan atascos ni cámara tapada.** Los encontró un bot que nadó un minuto con el acelerador pulsado y giros al azar: es `pnpm bot`.
 - **Servidor de desarrollo olvidado.** `pkill` por nombre no lo encontró. Localizarlo con `lsof -ti :5188` y comprobar de quién es antes de cerrarlo.
 
@@ -121,7 +123,7 @@ Medido en un M5 a 1512x860, sin límite de FPS, al empezar la partida.
 - **Personaje cabeza abajo al reaparecer** (Ocaso): la velocidad del dibujo salía de la posición anterior, así que un salto de 40 m contaba como una carrera a miles de m/s y la inclinación daba vueltas. Tras un salto, velocidad a cero, y tope siempre. Las capturas tras `place` lo enseñaban desde hacía horas: mira al personaje, no solo lo que estás probando.
 - **Esquivar bien no servía** (Ocaso): el golpe enemigo seguía activo 0,24 s y la rueda protegía 0,28 s, así que solo valía una ventana de 0,04 s. Quien esquiva un golpe queda a salvo de ese golpe entero (`miss` en `Enemy`). Al medir la dificultad, prueba con jugadores de distinta pericia: si jugar mejor sale peor, el fallo es de las reglas.
 - **La tecla de usar reparaba en vez de abrir** (Ocaso, publicado): «tiene nota al lado» servía de señal de «hay que reparar», y al poner nota a otra cosa («1 por recoger») cambió lo que hacía la tecla. No deduzcas la acción de un adorno del aviso, y prueba con la tecla de verdad cada aviso nuevo, no solo con la orden directa.
-- **Un campo nuevo de la partida se perdía al cargar** (Ocaso): `readSave` copia los campos uno a uno. Cada campo nuevo de `LandState` va también allí, con un test que guarde y cargue.
+- **Un campo nuevo de la partida se perdía al cargar** (Ocaso): `readSave` copia los campos uno a uno. Cada campo nuevo de `LandState` va también allí: guarda, recarga y mira que siga.
 - **El pico golpeaba de lado** (Ocaso): el filo iba a +Z en Blender, que en el juego es +Y, y la pose lo daba por +Z. Al cambiar una herramienta o su pose, mira el golpe por detrás y de lado: `node artifacts/cerca.mjs`.
 - **La mano izquierda flotaba junto al asta** (Ocaso): el agarre se medía para los brazos del cuerpo anterior y con la muñeca, no con la palma. `applyPose` acerca la mano hasta donde llega el brazo; al cambiar de cuerpo, revisa todas las armas a dos manos.
 - **La voltereta flotaba** (Ocaso): el cuerpo giraba sobre la cadera, a 0,7 m del suelo, con las piernas estiradas. Para rodar, recoge el cuerpo y gira sobre el centro de la bola (`BALL` en `actors.ts`), siempre a la misma altura. Se ve con `SIGUE=1 node artifacts/cerca.mjs`, que sigue al jugador.

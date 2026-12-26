@@ -15,7 +15,7 @@ Quien pide el juego no lee documentación ni revisa código: juega. La calidad d
 
 ## 2. Que sea jugable
 
-Reglas con sus tests, controles (teclado, ratón, táctil y mando) y cámara, con formas simples. Ejecuta `pnpm bot` ya aquí: los atascos y la cámara tapada salen mucho más baratos antes de decorar.
+Reglas, controles (teclado, ratón, táctil y mando) y cámara, con formas simples. Ejecuta `pnpm bot` ya aquí: los atascos y la cámara tapada salen mucho más baratos antes de decorar.
 
 ## 3. Modelar sin malgastar ejecuciones
 
@@ -38,7 +38,7 @@ Cada ronda:
    - **Vida:** animación, reacción a lo que hace el jugador, partículas, ambiente.
    - **Manejo:** respuesta inmediata, sin atascos, cámara que nunca pierde al jugador, límites del mapa sin tirones.
    - **Rendimiento:** mediana de 16,7 ms y p99 por debajo de 20 ms en el bot. Si no llega, skill `threejs-performance`: medir y luego cambiar.
-4. Repite. Haz al menos dos rondas y para cuando una entera no encuentre nada que un jugador notaría.
+4. Repite. Para en cuanto una ronda no encuentre nada que un jugador notaría; en una ampliación suele bastar una.
 
 El bot va limitado a los hercios de la pantalla y en este equipo, que es rápido: 16,7 ms no indica cuánto margen queda. En escenas cargadas, mide también el coste por fotograma sin ese límite.
 
