@@ -1,7 +1,7 @@
 // Objetos, piezas de construcción y recetas. Solo datos y cuentas, sin estado.
 export const ITEMS = {
   madera: 'Madera', piedra: 'Piedra', fibra: 'Fibra', hierro: 'Hierro', cuero: 'Cuero',
-  higo: 'Higos', carne: 'Carne cruda', asado: 'Carne asada', guiso: 'Guiso', brocheta: 'Brocheta de Marte', vino: 'Vino dulce',
+  higo: 'Higos', carne: 'Carne cruda', pescado: 'Pescado', asado: 'Carne asada', lubina: 'Pescado a la brasa', guiso: 'Guiso', brocheta: 'Brocheta de Marte', vino: 'Vino dulce',
 } as const;
 export type Item = keyof typeof ITEMS;
 export type Bag = Partial<Record<Item, number>>;
@@ -11,6 +11,7 @@ export const isItem = (k: unknown): k is Item => typeof k === 'string' && Object
 export const FOOD: Partial<Record<Item, { heal: number; hp: number; st: number; dmg?: number; regen?: number; time: number }>> = {
   higo: { heal: 12, hp: 10, st: 0, time: 240 },
   asado: { heal: 30, hp: 30, st: 10, time: 600 },
+  lubina: { heal: 25, hp: 15, st: 30, time: 600 },
   guiso: { heal: 45, hp: 35, st: 40, time: 900 },
   brocheta: { heal: 20, hp: 15, st: 0, dmg: 0.12, time: 480 },
   vino: { heal: 5, hp: 0, st: 20, regen: 0.3, time: 480 },
@@ -63,11 +64,13 @@ export const MAX_LEVEL = 3;
 export const POWER = [0, 1, 1.3, 1.65]; // daño según el nivel del arma
 
 /** Herramientas, en el orden de sus ranuras. No ocupan sitio en la bolsa y se usan solas. */
-export const TOOLS = [{ id: 'hacha', name: 'Hacha', use: 'Árboles y plantas' }, { id: 'pico', name: 'Pico', use: 'Piedra y hierro' }] as const;
+export const TOOLS = [{ id: 'hacha', name: 'Hacha', use: 'Árboles y plantas' }, { id: 'pico', name: 'Pico', use: 'Piedra y hierro' }, { id: 'cana', name: 'Caña', use: 'Pescar en la orilla' }] as const;
+export const ROD = 2;
 export const TOOL_SPEED = [0, 1, 1.45, 2.1];
 const TOOL_COSTS: (Bag | null)[][] = [
   [null, { madera: 3, piedra: 2 }, { hierro: 3, madera: 6 }, { hierro: 8, cuero: 4 }],
   [null, { madera: 3, piedra: 3 }, { hierro: 4, madera: 6 }, { hierro: 9, cuero: 4 }],
+  [null, { madera: 4, fibra: 4 }, { hierro: 2, fibra: 10 }, { hierro: 5, cuero: 4 }],
 ];
 
 type Hands = { tools: number[] };
@@ -79,14 +82,14 @@ function toolRecipe(p: Hands, i: number): Recipe {
   const { id, name, use } = TOOLS[i], next = p.tools[i] + 1, max = next > MAX_LEVEL;
   return {
     id, icon: id, cost: max ? null : TOOL_COSTS[i][next], name: next === 1 ? name : `${name} ${ROMAN[Math.min(next, MAX_LEVEL)]}`,
-    note: max ? 'Al máximo' : next === 1 ? `${use}` : `${Math.round((TOOL_SPEED[next] / TOOL_SPEED[next - 1] - 1) * 100)} % más rápido y +1 por recurso`,
+    note: max ? 'Al máximo' : next === 1 ? `${use}` : i === ROD ? 'Pican antes y más veces salen dos' : `${Math.round((TOOL_SPEED[next] / TOOL_SPEED[next - 1] - 1) * 100)} % más rápido y +1 por recurso`,
   };
 }
 /** Recetas de una estación para un jugador (las de equipo están en `equipo.ts`); `mano`: sin estación, las primeras herramientas. Sin `cost`, ya está al máximo. */
 export function recipes(at: Station, p: Hands): Recipe[] {
   if (at === 'mano') return TOOLS.flatMap((_, i) => (p.tools[i] ? [] : [toolRecipe(p, i)]));
   if (at === 'hoguera') return [
-    ...([['asado', { carne: 1 }], ['guiso', { carne: 2, higo: 2 }], ['brocheta', { carne: 2, madera: 1, fibra: 1 }], ['vino', { higo: 4 }]] as [Item, Bag][])
+    ...([['asado', { carne: 1 }], ['lubina', { pescado: 1 }], ['guiso', { carne: 2, higo: 2 }], ['brocheta', { carne: 2, madera: 1, fibra: 1 }], ['vino', { higo: 4 }]] as [Item, Bag][])
       .map(([k, cost]) => ({ id: k, name: ITEMS[k], note: foodNote(k), icon: k, cost })),
   ];
   return TOOLS.map((_, i) => toolRecipe(p, i));

@@ -50,7 +50,7 @@ function readPlayer(p: any): SavedPlayer {
     xp, oficio, tal: cleanTalents({ xp, oficio }, list(p?.tal)),
     x: num(p?.x, -COAST, COAST, 0), z: num(p?.z, -COAST, COAST, 0), hp: num(p?.hp, 0, 300, 100), w: 0, kills: int(p?.kills, 0, 1e9),
     bag: cleanBag(p?.bag), ...readOutfit(p), hand: int(p?.hand, 0, 1), bed: text(p?.bed, 12),
-    tools: [0, 1].map((i) => int(p?.tools?.[i], 0, MAX_LEVEL)),
+    tools: [0, 1, 2].map((i) => int(p?.tools?.[i], 0, MAX_LEVEL)),
     gems: Object.fromEntries(GEM_LIST.map((g) => [g, int(p?.gems?.[g], 0, 999)]).filter(([, n]) => n)),
     food: list(p?.food).filter((f) => isItem(f?.k) && FOOD[f.k as keyof typeof FOOD]).slice(0, MAX_FOOD + 1).map((f) => ({ k: f.k, t: num(f.t, 0, 3600) })),
   };

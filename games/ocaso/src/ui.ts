@@ -1,7 +1,7 @@
 // Interfaz durante la partida: barras, bolsa, mapa, avisos, construcción y paneles de taller, cocina y cofre.
 import { COLORS, gearShape } from './actors.ts';
 import { ARMS, FAMILIES, GEAR, PACK, ROMAN, SLOTS, SLOT_NAMES, fitsSlot, gearName, gearNote, homeOf, isGear, make, statsOf, tellStats, upgradeCost, type Family, type Gear, type Slot } from './equipo.ts';
-import { FOOD, GEMS, GEM_LIST, ITEMS, MAX_LEVEL, POWER, PIECE_LIST, TOOLS, foodNote, nameOf, pieceInfo, recipes, type Bag, type Gem, type Item, type Piece, type Station } from './items.ts';
+import { FOOD, GEMS, GEM_LIST, ITEMS, MAX_LEVEL, POWER, PIECE_LIST, ROD, TOOLS, foodNote, nameOf, pieceInfo, recipes, type Bag, type Gem, type Item, type Piece, type Station } from './items.ts';
 import { SEEN, seenAt, spot, type Land } from './land.ts';
 import { REFILL, WAVES, ruined, stock, maxHp, maxSt, priceFor, specialCost, statsFor, RESPAWN, type Act, type Player } from './sim.ts';
 import { BRANCHES, TALENTS, TOP_LEVEL, TREES, TREE_LIST, before, inBranch, levelOf, pointsLeft, treeOf, whyNot, type Branch, type Tree } from './talentos.ts';
@@ -36,7 +36,7 @@ export function createUi(icon: (name: string, custom?: THREE.BufferGeometry) => 
   addEventListener('resize', fit);
   const icons = new Map<string, string>();
   for (const k of [...Object.keys(ITEMS), ...GEM_LIST]) icons.set(k, icon(`item_${k}`));
-  for (const k of ['hacha', 'pico']) icons.set(k, icon(k));
+  for (const k of ['hacha', 'pico', 'cana']) icons.set(k, icon(k));
   for (const k of Object.keys(GEAR)) icons.set(k, icon(k, gearShape(k, GEAR[k].slot)));
   for (const k of PIECE_LIST) icons.set(k, pieceIcon(k));
   const img = (name: string) => { const i = new Image(); i.src = icons.get(name)!; i.alt = ''; return i; };
@@ -236,7 +236,7 @@ export function createUi(icon: (name: string, custom?: THREE.BufferGeometry) => 
   const tip = $('#tip');
   let mouse = true, pad = false;
   addEventListener('pointermove', () => { mouse = true; });
-  addEventListener('keydown', () => { mouse = false; }, true);
+  addEventListener('keydown', (e) => { if (e.key.startsWith('Arrow')) mouse = false; }, true); // abrir un panel con su tecla no saca el cartel
   const hush = () => { tip.hidden = true; };
   function explain(b: HTMLElement, name: string, note: string, extra = '', bad = false) {
     const tell = () => {
@@ -398,7 +398,7 @@ export function createUi(icon: (name: string, custom?: THREE.BufferGeometry) => 
         tree.append(col);
       }
       const spent = me.tal.some((t) => treeOf(t) === grove);
-      list.append(both, tree, heading(grove === 'xp' ? 'Sube peleando, saqueando ruinas y aguantando asedios' : 'Sube recolectando, fabricando, cocinando y cazando', ...(spent ? [button('soft', 'Repartir de nuevo', () => act(['olvidar', grove]))] : [])));
+      list.append(both, tree, heading(grove === 'xp' ? 'Sube peleando, saqueando ruinas y aguantando asedios' : 'Sube recolectando, fabricando, cocinando, cazando y pescando', ...(spent ? [button('soft', 'Repartir de nuevo', () => act(['olvidar', grove]))] : [])));
       body.append(list);
     } else if (b!.piece === 'cofre') {
       const mine = el('div', 'list'), chest = b!.bag!, all = (from: Bag, ok: (k: Item) => boolean, kind: 'meter' | 'sacar') => () => {
@@ -449,6 +449,7 @@ export function createUi(icon: (name: string, custom?: THREE.BufferGeometry) => 
     if (!SLOTS.some((s) => me.eq[s] && GEAR[me.eq[s].k].family)) return 'Hazte alguna pieza de armadura en el taller: basta fibra o cuero';
     if (!built.has('estacas') && !built.has('muro') && !built.has('sillar')) return `Cerca tu base con estacas (${key}): algunas noches la atacan`;
     if (!built.has('huerto')) return `Planta un huerto (${key}): da higos y fibra cada pocos minutos`;
+    if (!me.tools[ROD]) return `Haz una caña en tu bolsa (${KEY.bolsa[d]}) y pesca en la orilla`;
     if (l.looted.size > 1 && !built.has('escorpion')) return `Monta un escorpión (${key}): dispara solo a quien ataque la base`;
     const left = l.sites.length - l.looted.size;
     if (!l.beaten && levelOf(me.xp).n >= 4) return `Derrota al Minotauro: acecha en su laberinto, ${heading8(Math.atan2(l.sites[l.lair].x, l.sites[l.lair].z))} de la isla`;

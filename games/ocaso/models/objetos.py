@@ -109,6 +109,28 @@ def pierna(nombre, carne, claro, brillo):
 pierna("item_carne", rgb("#a8322c"), rgb("#d8796a"), 0.35)
 pierna("item_asado", rgb("#6b3216"), rgb("#b8692c"), 0.45)
 
+def pez(nombre, lomo, vientre, brillo, asado=False):
+    m = Figura()
+    t = np.linspace(0, 1, 26)
+    a = np.arange(28) / 28 * TAU
+    alto = np.interp(t, [0, 0.02, 0.08, 0.3, 0.55, 0.85, 1], [0.0004, 0.022, 0.05, 0.105, 0.09, 0.032, 0.028])[:, None]
+    P = np.stack([np.broadcast_to((-0.27 + 0.46 * t)[:, None], (26, 28)), alto * 0.5 * np.cos(a)[None], 0.14 + alto * np.sin(a)[None]], -1)
+    C = mezcla(lleno(vientre, P), lleno(lomo, P), suave(-0.35, 0.45, np.sin(a)[None] + 0.35 * np.sin(P[..., 0] * 90 + np.cos(a * 6))))
+    if asado:
+        C = mezcla(C, lleno(rgb("#3a1a0c"), P), suave(0.86, 0.97, np.sin(P[..., 0] * 52 + P[..., 2] * 20)))
+    m.rejilla(P, C, brillo, 0.0, cerrar=True)
+    aleta = rgb("#6b3216") if asado else mezcla(lomo[None], vientre[None], [0.35])[0]
+    for s in (-1, 1):  # cola en dos lóbulos
+        m.tubo([(0.18, 0, 0.14), (0.25, 0, 0.14 + s * 0.045), (0.33, 0, 0.14 + s * 0.1)], [0.026, 0.024, 0.006], aleta, seg=10, brillo=brillo)
+        m.esfera((-0.215, s * 0.024, 0.155), 0.013, rgb("#14100e"), n=8, m=10, brillo=1.0)
+    m.tubo([(-0.13, 0, 0.225), (-0.06, 0, 0.245), (0.0, 0, 0.235), (0.07, 0, 0.205)], [0.01, 0.026, 0.022, 0.006], aleta, seg=10, brillo=brillo)
+    m.tubo([(-0.05, 0, 0.05), (0.0, 0, 0.035), (0.06, 0, 0.055)], [0.012, 0.018, 0.005], aleta, seg=10, brillo=brillo)
+    m.objeto(nombre, ao=0.4, alcance=0.12, lejos=0)
+
+
+pez("item_pescado", rgb("#3f6a80"), rgb("#e2e6dc"), 0.7)
+pez("item_lubina", rgb("#8a4a20"), rgb("#e0a860"), 0.4, asado=True)
+
 m = Figura()  # cuenco de guiso
 m.torno([(0.16, 0.2, 0.2), (0.175, 0.225, 0.225), (0.15, 0.225, 0.225), (0.08, 0.17, 0.17), (0.03, 0.09, 0.09), (0.0, 0.1, 0.1)], lambda t, a, P: mezcla(lleno(rgb("#8a5230"), P), lleno(rgb("#c98550"), P), suave(-0.3, 0.3, ruido(P * [1, 1, 6], 6, 2))), seg=36, anillos=20)
 m.esfera((0, 0, 0.158), (0.2, 0.2, 0.02), rgb("#b0602a"), n=8, m=30, brillo=0.5)
@@ -163,3 +185,8 @@ canto(m, (0, 0, 0.11), (0.21, 0.17, 0.15), sem=41.0, musgo=0, claro=claro, oscur
 canto(m, (0.24, -0.12, 0.07), (0.13, 0.12, 0.1), sem=42.0, musgo=0, claro=claro, oscuro=oscuro, facetas=0.8)
 canto(m, (0.02, 0.24, 0.06), (0.12, 0.1, 0.09), sem=43.0, musgo=0, claro=claro, oscuro=oscuro, facetas=0.8)
 m.objeto("canto", ao=0.6, alcance=0.25, lejos=0)
+
+m = Figura()  # boya de corcho para la caña
+m.esfera((0, 0, 0), (0.1, 0.1, 0.12), lambda D: mezcla(lleno(rgb("#f1e6cc"), D), lleno(rgb("#c23a22"), D), suave(-0.04, 0.04, D[..., 2])), n=16, m=22, brillo=0.4)
+m.tubo([(0, 0, 0.1), (0, 0, 0.24)], [0.014, 0.01], rgb("#7a4426"), seg=8)
+m.objeto("boya", ao=0.3, alcance=0.1, lejos=0)

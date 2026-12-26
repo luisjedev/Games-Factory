@@ -5,7 +5,8 @@ import { createBase } from './base.ts';
 import { createInput, gamepads, type Press } from './input.ts';
 import { bare, make, wield } from './equipo.ts';
 import { TREES, type Tree } from './talentos.ts';
-import { type Gem, GEMS, ITEMS, PIECE_LIST, isGem, FOOD, pieceInfo, type Item } from './items.ts';
+import { createRods } from './pesca.ts';
+import { type Gem, GEMS, ITEMS, PIECE_LIST, ROD, isGem, FOOD, pieceInfo, type Item } from './items.ts';
 import { moveFocus, type Way } from './focus.ts';
 import { Land, NODES, dist, keyAt, spot, type NodeKind } from './land.ts';
 import { CODE_CHARS, CODE_LENGTH, cleanCode, joinRoom, openRoom, type Room } from './link.ts';
@@ -14,7 +15,7 @@ import { lifeMaterial, veil, wind } from './material.ts';
 import { readSave, type Save } from './save.ts';
 import { QUALITY, createStage, type Quality } from './scene.ts';
 import { ambience, play as sound, setSound, wake, type Sound } from './sound.ts';
-import { AID, angleDiff, angleTo, type Vec, KINDS, STEP, addPlayer, canSleep, damaged, gatherTime, hurtPlayer, maxHp, moveOf, newWorld, nodeAt, reachable, promote, spawnEnemy, type Act, type Cmd, type Enemy, type Ev, type Kind } from './sim.ts';
+import { AID, angleDiff, angleTo, biting, castSpot, type Vec, KINDS, STEP, addPlayer, canSleep, damaged, gatherTime, hurtPlayer, maxHp, moveOf, newWorld, nodeAt, reachable, promote, spawnEnemy, type Act, type Cmd, type Enemy, type Ev, type Kind } from './sim.ts';
 import { createTerrain } from './terrain.ts';
 import { createUi, heading8, type Prompt } from './ui.ts';
 import { DAY, dark, dayOf, raidOn } from './noche.ts';
@@ -117,7 +118,7 @@ function saveNow() {
 const since = (seconds: number) => (seconds < 3600 ? `${Math.max(1, Math.round(seconds / 60))} min` : `${Math.floor(seconds / 3600)} h ${Math.round((seconds % 3600) / 60)} min`);
 
 const HELP = {
-  teclado: [['WASD', 'moverte'], ['Ratón', 'apuntar'], ['Clic izquierdo', 'atacar: 3 clics, 3 golpes'], ['Clic derecho', 'especial, o cubrirte'], ['Espacio', 'rodar'], ['1 2 o rueda', 'cambiar de arma'], ['E', 'usar, o mantener para recolectar'], ['F', 'comer'], ['B', 'construir'], ['Tab, C, T y M', 'bolsa, equipo, talentos y mapa'], ['Esc', 'menú']],
+  teclado: [['WASD', 'moverte'], ['Ratón', 'apuntar'], ['Clic izquierdo', 'atacar: 3 clics, 3 golpes'], ['Clic derecho', 'especial, o cubrirte'], ['Espacio', 'rodar'], ['1 2 o rueda', 'cambiar de arma'], ['E', 'usar, pescar, o mantener para recolectar'], ['F', 'comer'], ['B', 'construir'], ['Tab, C, T y M', 'bolsa, equipo, talentos y mapa'], ['Esc', 'menú']],
   mando: [['Stick izquierdo', 'moverte'], ['Stick derecho', 'apuntar (opcional)'], ['X o RT', 'atacar: 3 pulsaciones, 3 golpes'], ['Y o LT', 'ataque especial'], ['B', 'rodar'], ['A', 'usar o rodar; mantener, recolectar'], ['LB y RB', 'cambiar de arma'], ['Cruceta ↑', 'construir'], ['Cruceta ↓', 'comer'], ['Vista', 'bolsa; LB y RB, equipo y más'], ['Menú', 'abrir el menú']],
 };
 let helpFor = '';
@@ -480,6 +481,7 @@ function clearActors() {
   for (const el of [...names.values(), ...lives.values()]) el.remove();
   lives.clear();
   fx.clear();
+  rods.clear();
   actors.clear();
   foes.clear();
   names.clear();
@@ -512,6 +514,9 @@ function react(e: Ev) {
     return;
   }
   if (e.k === 'got') { if (mine) { ui.got(e.who, e.n); if (isGem(e.who)) { ui.title(GEMS[e.who].name, 'Engárzala en un arma: pestaña Gemas'); play('gem'); } else play('got'); } return; }
+  if (e.k === 'cast') { play('swing'); return; }
+  if (e.k === 'flee') { if (mine) ui.say('Se ha escapado'); return; }
+  if (e.k === 'fish') { fx.burst(e.x, 0.1, e.z, 16, '#cfeaf2', 5, 1, 1); rods.leap(e.by, e); play('splash'); return; }
   if (e.k === 'build' || e.k === 'unbuild') { fx.dust(e.x, e.z, 7, 1.1); play('build'); return; }
   if (e.k === 'burn') { fx.number(e.x, e.z, String(e.n), 'burn'); return; }
   if (e.k === 'zap') { const [x, z] = e.who.split('|').map(Number); fx.bolt(e.x, e.z, x, z); play('zap'); return; }
@@ -599,7 +604,7 @@ function react(e: Ev) {
 }
 
 // --- Botín en el suelo ---
-const loot = new Map<number, THREE.Mesh>(), lootMat = lifeMaterial('#ffffff', 0.7);
+const loot = new Map<number, THREE.Mesh>(), lootMat = lifeMaterial('#ffffff', 0.7), rods = createRods(stage.scene, lootMat);
 /** Una pisada cada vez que un pie llega al suelo. */
 function walk(a: Actor, x: number, z: number, on: boolean, name: 'step' | 'stomp') {
   const foot = Math.floor(a.phase / Math.PI - 0.5);
@@ -694,6 +699,10 @@ function handy(): [key: string, text: string, cost?: string, no?: boolean] | nul
     const [[k, n]] = Object.entries(worn.cost) as [Item, number][];
     return [worn.key, `Reparar: ${pieceInfo(land.builds.get(worn.key)!.piece).name.toLowerCase()}`, `${n} de ${ITEMS[k].toLowerCase()}`, (me.bag[k] ?? 0) < n];
   }
+  if (!key && !node && !worn) {
+    if (me.act === 'pesca') return ['pesca', biting(me) ? '¡Ha picado! Tira' : 'Espera a que pique'];
+    if (me.tools[ROD] && me.act === 'idle' && castSpot(land, me) && !view.enemies.some((e) => e.mad && dist(e, me) < 8)) return ['pesca', 'Pescar'];
+  }
   if (!key) return null;
   if (key.startsWith('arca|')) return [key, 'Abrir el arca'];
   if (land.builds.get(key)!.piece === 'cama' && canSleep(view.time) && !view.raid) return [key, 'Dormir hasta el alba'];
@@ -722,7 +731,7 @@ function fallen(): Prompt | null {
   const me = view.me, p = me && me.act !== 'down' && view.players.find((o) => o.id !== me.id && o.act === 'down' && Math.hypot(o.x - me.x, o.z - me.z) < 5);
   return p ? { at: above(p.x, p.z, 1.5), text: `Quédate junto a ${p.name} para que se levante`, note: '', k: p.aid / AID, no: true } : null;
 }
-const spotOf = (key: string) => { const c = key.startsWith('arca|') ? land.sites[Number(key.split('|')[1])].arca : spot(key); return above(c.x, c.z, 2); };
+const spotOf = (key: string) => { if (key === 'pesca') return above(view.me!.x, view.me!.z, 2.6); const c = key.startsWith('arca|') ? land.sites[Number(key.split('|')[1])].arca : spot(key); return above(c.x, c.z, 2); };
 function press(k: Press) {
   const me = view.me;
   if (!me || me.act === 'down') return;
@@ -752,6 +761,7 @@ function press(k: Press) {
   const use = handy();
   if (k !== 'usar') return;
   if (!use) { if (gatherable()?.ok === false) { ui.say('Haz la herramienta en tu bolsa'); sound('no'); } return; }
+  if (use[0] === 'pesca') { doAct(['pescar']); return; }
   const kind = land.builds.get(use[0])?.piece;
   if (use[2]) doAct(['reparar', use[0]]);
   else if (kind === 'taller' || kind === 'hoguera' || kind === 'cofre') ui.show(use[0]);
@@ -792,6 +802,10 @@ function draw(dt: number) {
       }
       fx.project(el, p.x, 2.45, p.z);
     }
+  }
+  for (const s of rods.update(players, actors, land, dt)) {
+    if (s.bite) sound('bite', s.x, s.z); else sound('splash', s.x, s.z);
+    fx.burst(s.x, 0.05, s.z, s.bite ? 12 : 7, '#cfeaf2', s.bite ? 4 : 3, 0.8, 1);
   }
   if (me) {
     if (me.act === 'roll' && lastAct !== 'roll') { sound('roll'); fx.dust(me.x, me.z, 5); }
@@ -1030,7 +1044,7 @@ if (testing) {
       foe: (o: object) => { Object.assign(host().world.enemies.at(-1)!, o); },
       give: (bag: Record<string, number>, id = 0) => { const p = host().world.players.find((o) => o.id === id)!; p.bag = { ...p.bag, ...bag } as typeof p.bag; },
       /** `eq`: piezas puestas, como `{ arma2: ['lanza', 2] }`; `pack`: sueltas. Lo que no se nombra queda vacío. */
-      gear: (eq: Record<string, [string, number?, (Gem | null)[]?]>, pack: [string, number?][] = [], tools = [1, 1]) => {
+      gear: (eq: Record<string, [string, number?, (Gem | null)[]?]>, pack: [string, number?][] = [], tools = [1, 1, 1]) => {
         const p = host().world.players[0], one = ([k, n = 1, g]: [string, number?, (Gem | null)[]?]) => ({ ...make(k, n), ...(g && { g }) });
         Object.assign(p, { act: 'idle', combo: 0, eq: { ...bare(), ...Object.fromEntries(Object.entries(eq).map(([s, o]) => [s, one(o)])) }, pack: pack.map((o) => one(o)), tools });
         wield(p, p.hand);

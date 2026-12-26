@@ -191,3 +191,11 @@ z = np.where(t > 0, t * 0.42, t * 0.3)
 m.tubo(np.stack([0.64 - 0.5 * z ** 2, 0 * t, z], 1), 0.05 * (1 - np.abs(t) ** 1.6) + 0.006, mezcla(np.broadcast_to(rgb("#5d646e"), (25, 3)), np.broadcast_to(ACERO, (25, 3)), suave(0.5, 0.9, np.abs(t))), seg=12, brillo=1.0)
 m.bloque((0.64, 0, 0), (0.06, 0.05, 0.06), rgb("#4b515a"), forma=0.5, brillo=0.9)
 m.objeto("pico", ao=0.4, alcance=0.1, lejos=0)
+
+m = Figura()  # caña de pescar: la punta (x = 1.9) es de donde sale el sedal
+t = np.linspace(0, 1, 16)
+m.tubo(np.stack([-0.22 + 2.12 * t, 0 * t, 0.05 * np.sin(t * 9) * (1 - t)], 1), 0.026 * (1 - t) + 0.007, mezcla(np.broadcast_to(rgb("#a9824a"), (16, 3)), np.broadcast_to(rgb("#dcc07c"), (16, 3)), t), seg=12)
+for x in (0.35, 0.75, 1.15, 1.5):
+    m.esfera((x, 0, 0.05 * np.sin((x + 0.22) / 2.12 * 9) * (1 - (x + 0.22) / 2.12)), (0.018, 0.026 - 0.008 * x, 0.026 - 0.008 * x), rgb("#7a5a30"), n=8, m=12)
+vara(m, -0.16, 0.12, 0.034, CUERO, n=4)
+m.objeto("cana", ao=0.4, alcance=0.1, lejos=0)

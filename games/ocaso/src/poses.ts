@@ -171,6 +171,13 @@ const pickUp = P(stand, { // a mano: agachado
 const swing = (up: Pose, down: Pose): Key[] => [[0, down], [SWING * 0.3, up, 'out'], [SWING * 0.36, up], [SWING * SWING_HIT, down, 'in'], [SWING * 0.7, down], [SWING, down]];
 export const GATHERING: Key[][] = [swing(chopUp, chopHit), swing(mineUp, mineHit), [[0, pickUp]]];
 
+// --- Pescar: la caña atrás, el lanzamiento y la espera; `BITE` tira de la punta hacia el agua ---
+const rodBack = P(stand, { hip: [-0.06, -0.08, 0], hipR: [-0.08, -0.3, 0], chest: [-0.12, -0.4, 0], rf: [-0.22, 0.1, 0.17], lf: [0.18, 0.1, -0.14], R: [0.05, 1.4, 0.36], Rd: [-0.55, 0.82, 0.1], Ru: [-0.8, -0.55, 0], two: 0.8 });
+const rodCast = P(rodBack, { hip: [0.1, -0.12, 0], hipR: [0.1, 0, 0], chest: [0.16, 0.1, 0], R: [0.5, 1.12, 0.12], Rd: [0.97, 0.1, 0], Ru: [-0.1, 1, 0] });
+const rodWait = P(rodCast, { hip: [0, -0.08, 0], hipR: [0, 0, 0], chest: [0.05, 0, 0], head: [0.1, 0, 0], R: [0.36, 0.98, 0.12], Rd: [0.86, 0.5, 0], Ru: [-0.5, 0.86, 0] });
+export const FISHING: Key[] = [[0, rodBack], [0.22, rodBack], [0.36, rodCast, 'in'], [0.6, rodCast], [1.1, rodWait]];
+export const BITE = P(rodWait, { hip: [-0.1, -0.16, 0], hipR: [-0.12, 0, 0], chest: [-0.12, 0, 0], R: [0.3, 1.04, 0.12], Rd: [0.97, 0.22, 0], Ru: [-0.22, 0.97, 0] });
+
 export const TUCK = P(stand, {
   ball: 1, hip: [0, -0.2, 0], chest: [0.75, 0, 0], head: [0.7, 0, 0], rf: [0.26, 0.42, 0.13], lf: [0.2, 0.46, -0.13],
   R: [0.42, 0.72, 0.2], Rd: [0.7, -0.5, 0.4], Ru: [0, 1, 0], L: [0.42, 0.7, -0.2],

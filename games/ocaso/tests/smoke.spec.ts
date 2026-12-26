@@ -108,7 +108,7 @@ test('se tala, se construye, se fabrica y al volver sigue todo ahí', async ({ p
   await hook(page, 'give', { madera: 3, piedra: 2 });
   await page.keyboard.press('Tab');
   await page.getByRole('button', { name: /^Hacha Árboles/ }).click();
-  await expect.poll(async () => (await state(page)).player.tools).toEqual([1, 0]);
+  await expect.poll(async () => (await state(page)).player.tools).toEqual([1, 0, 0]);
   await page.keyboard.press('Tab');
   await expect(page.locator('#prompt')).toContainText('Recolectar');
   await page.keyboard.down('KeyE');

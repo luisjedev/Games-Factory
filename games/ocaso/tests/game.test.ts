@@ -2,7 +2,7 @@ import { TALENT_LIST, TOP_LEVEL, before, cleanTalents, levelOf, whyNot, type Tal
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import {
-  AID, ATTACK, DODGE, GATHER, GUARD, KINDS, MAX_HP, WEAPONS, maxSt, statsFor, RESPAWN, SPECIAL, STEP, act, addPlayer, angleTo, gatherTime, hurtEnemy, hurtPlayer, canSleep, damaged, maxHp, newWorld, priceFor, promote, reachable, ruined, waveOf, spawnEnemy, step,
+  AID, ATTACK, DODGE, GATHER, GUARD, KINDS, MAX_HP, WEAPONS, maxSt, statsFor, RESPAWN, SPECIAL, STEP, act, addPlayer, angleTo, gatherTime, hurtEnemy, hurtPlayer, canSleep, damaged, maxHp, biting, newWorld, priceFor, promote, reachable, ruined, waveOf, spawnEnemy, step,
   type Cmd, type World,
 } from '../src/sim.ts';
 import { GEAR, SLOTS, bare as naked, make, times, wield } from '../src/equipo.ts';
@@ -323,7 +323,7 @@ test('las primeras herramientas se hacen a mano, y construir quita las plantas d
   p.bag = { madera: 5, piedra: 5 };
   assert.equal(act(w, p, ['hacer', 'mano', 'lanza']), 'Ya está al máximo'); // a mano no hay armas
   assert.equal(act(w, p, ['hacer', 'mano', 'hacha']), null);
-  assert.deepEqual([p.tools, p.bag], [[1, 0], { madera: 2, piedra: 3 }]);
+  assert.deepEqual([p.tools, p.bag], [[1, 0, 0], { madera: 2, piedra: 3 }]);
   assert.ok(act(w, p, ['hacer', 'mano', 'hacha']), 'la segunda ya es en el taller');
   p.bag = { ...rich };
   const i = w.land.nodes.findIndex((n) => n.k === 'mata' && !w.land.problem('suelo', keyAt('suelo', n.x, n.z), [])), bush = w.land.nodes[i];
@@ -743,6 +743,33 @@ test('la supervivencia sube recolectando y sus talentos cuentan', () => {
   p.tal = ['herrero'];
   assert.deepEqual(priceFor(p, { hierro: 10, cuero: 1 }), { hierro: 8, cuero: 1 });
   for (const n of [1, 2, 3, 4, 5, 6, 7, 8, 9, 13, 21]) assert.ok(times({ hierro: n }, 0.75).hierro! <= times({ hierro: n }, 0.8).hierro!, 'hacer y deshacer nunca da ganancia');
+});
+
+test('pescar: caña, orilla, esperar a que pique y tirar a tiempo', () => {
+  const w = newWorld(3), p = addPlayer(w, 0, 'A'), fish = () => act(w, p, ['pescar']);
+  p.tools = [1, 1, 1];
+  assert.ok(fish(), 'lejos del agua no');
+  p.x = 60 + w.land.shore(60, 0) - 2; p.z = 0;
+  p.x += w.land.shore(p.x, 0) - 2;
+  p.tools[2] = 0;
+  assert.match(fish()!, /caña/);
+  p.tools[2] = 1;
+  assert.equal(fish(), null);
+  assert.equal(p.act, 'pesca');
+  assert.equal(fish(), null);
+  assert.equal(p.bag.pescado, undefined, 'tirar antes de que pique no saca nada');
+  fish();
+  while (!biting(p)) run(w, STEP);
+  fish();
+  assert.equal(p.bag.pescado, 1);
+  assert.equal(p.oficio, 10);
+  assert.equal(p.xp, 0);
+  fish();
+  const first = p.bite;
+  while (p.bite === first) run(w, STEP);
+  assert.equal(p.act, 'pesca', 'si se escapa, el sedal sigue en el agua');
+  run(w, 0.1, { x: -1 });
+  assert.equal(p.act, 'idle', 'moverse recoge la caña');
 });
 
 test('esquivar carga el contragolpe', () => {

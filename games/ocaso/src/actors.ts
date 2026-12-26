@@ -6,9 +6,9 @@ import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { ARMS, SLOTS, type Gear, type Outfit } from './equipo.ts';
 import { GEMS } from './items.ts';
 import { lifeMaterial, type LifeUniforms } from './material.ts';
-import { ATTACKS, ENEMY, FALLEN, FLINCH, GATHERING, GUARD, IDLE, TUCK, BULL, BULL_ROAR, BULL_RUN, DAZED, HARPY } from './poses.ts';
+import { ATTACKS, BITE, ENEMY, FALLEN, FISHING, FLINCH, GATHERING, GUARD, IDLE, TUCK, BULL, BULL_ROAR, BULL_RUN, DAZED, HARPY } from './poses.ts';
 import { Rig, add, applyPose, at, grip, mixPose, sample, set, type Grip, type Pose } from './rig.ts';
-import { KINDS, ROLL, SWING, angleDiff, moveOf, type Enemy, type Kind, type Player, strikeOf, type Strike } from './sim.ts';
+import { KINDS, ROLL, SWING, angleDiff, biting, moveOf, type Enemy, type Kind, type Player, strikeOf, type Strike } from './sim.ts';
 
 export const COLORS = ['#c0261c', '#1f63b8', '#d99a1e', '#2f8a4c'];
 const files = import.meta.glob<string>('./assets/*.glb', { eager: true, query: '?url', import: 'default' });
@@ -153,7 +153,7 @@ export function dress(a: Actor, eq: Outfit) {
 
 // Mano derecha e izquierda de cada tipo de arma, y las herramientas; la última, manos libres.
 const TOOL = 10, WEAPON_MODELS: Record<number, [right: string, left?: string]> = {
-  0: ['gladius', 'scutum'], 1: ['lanza'], 2: ['', 'arco'], 3: ['gladius', 'gladius'], 4: ['espadon'], 5: ['baston'], [TOOL]: ['hacha'], [TOOL + 1]: ['pico'], [TOOL + 2]: [''],
+  0: ['gladius', 'scutum'], 1: ['lanza'], 2: ['', 'arco'], 3: ['gladius', 'gladius'], 4: ['espadon'], 5: ['baston'], [TOOL]: ['hacha'], [TOOL + 1]: ['pico'], [TOOL + 2]: [''], [TOOL + 3]: ['cana'],
 };
 function arm(a: Actor, w: number) {
   for (const o of [a.held.right, a.held.left, a.arrow, a.string]) o?.removeFromParent();
@@ -334,7 +334,7 @@ const tip = new THREE.Vector3();
 /** Devuelve true en el instante en que arranca un golpe, para lanzar su estela y su sonido. `tool`: con qué recolecta (2: a mano). */
 export function posePlayer(a: Actor, p: Player, dt: number, tool = 2): boolean {
   dress(a, p.eq);
-  const w = p.act === 'rec' ? TOOL + tool : p.w;
+  const w = p.act === 'rec' ? TOOL + tool : p.act === 'pesca' ? TOOL + 3 : p.w;
   if (a.weapon !== w) arm(a, w);
   polish(a, w < TOOL ? p.eq[ARMS[p.hand]] : null, dt);
   const attacking = p.act === 'atk' || p.act === 'esp';
@@ -379,6 +379,9 @@ export function posePlayer(a: Actor, p: Player, dt: number, tool = 2): boolean {
     } else if (p.act === 'rec') {
       sample(a.goal, GATHERING[tool], Math.max(0, p.t - a.lag) % SWING);
       rate = 30;
+    } else if (p.act === 'pesca') {
+      if (biting(p)) { a.goal.set(BITE); add(a.goal, 'R', 0, 0.025 * Math.sin(p.t * 40)); } else sample(a.goal, FISHING, p.t);
+      rate = 26;
     } else {
       a.goal.set(IDLE[p.w]);
       stride(a, a.goal, dt);

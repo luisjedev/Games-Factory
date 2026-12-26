@@ -2,7 +2,7 @@
 import { TALENT_LIST, TREE_LIST, levelOf, treeOf, whyNot, type Talent, type Tree } from './talentos.ts';
 import { DAWN, DAY, DUSK, NIGHT, dayOf, hour, raidOn } from './noche.ts';
 import { ARMS, GEAR, MAX_GEAR, PACK, SLOTS, bare, dismantle, equip, fitsSlot, homeOf, isGear, make, times, total, unequip, upgradeCost, wield, type Gear, type Outfit, type Slot, type Stats } from './equipo.ts';
-import { FOOD, MAX_FOOD, POWER, TOOL_SPEED, GEM_LIST, finish, give, has, isGem, isItem, isPiece, move, pay, pieceInfo, recipes, type Bag, type Gem, type GemBag, type Item, type Piece } from './items.ts';
+import { FOOD, MAX_FOOD, POWER, ROD, TOOL_SPEED, GEM_LIST, finish, give, has, isGem, isItem, isPiece, move, pay, pieceInfo, recipes, type Bag, type Gem, type GemBag, type Item, type Piece } from './items.ts';
 import { CELL, Land, NODES, REACH, dist, fits, rand, seenAt, spot, type Build, type Change, type LandState, type NodeKind, type Vec } from './land.ts';
 
 export { rand, type Vec };
@@ -93,7 +93,7 @@ export const WEAPONS: Weapon[] = [
   },
 ];
 
-export type PlayerAct = 'idle' | 'atk' | 'esp' | 'cub' | 'roll' | 'rec' | 'down';
+export type PlayerAct = 'idle' | 'atk' | 'esp' | 'cub' | 'roll' | 'rec' | 'pesca' | 'down';
 export type Player = Vec & {
   id: number; name: string; a: number; hp: number; st: number; w: number;
   act: PlayerAct; t: number; combo: number; gap: number; inv: number;
@@ -101,6 +101,8 @@ export type Player = Vec & {
   bag: Bag; food: { k: Item; t: number }[]; bed: string; calm: number;
   /** Nivel del hacha y del pico; `node`: lo que está recolectando; `wait`: segundos hasta que vuelve la energía. */
   tools: number[]; node: number; wait: number;
+  /** Pescando: valor de `t` en el que pica. */
+  bite: number;
   /** Lo puesto, lo suelto y la mano (0 o 1) del arma en uso; `w` es el tipo de esa arma. */
   eq: Outfit; pack: Gear[]; hand: number;
   /** Gemas sueltas. `zap` y `wave`: momento y paso del último rayo y de la última onda. */
@@ -135,7 +137,7 @@ export type Enemy = Vec & {
 export type Shot = Vec & { id: number; a: number; v: number; own: number; dmg: number; push: number; heavy: boolean; life: number; /** Radio en que estalla un orbe. */ orb?: number; set?: (Gem | null)[] };
 export type Ev = {
   id: number; tick: number;
-  k: 'hit' | 'block' | 'die' | 'hurt' | 'down' | 'spawn' | 'alert' | 'chip' | 'fell' | 'got' | 'build' | 'unbuild' | 'craft' | 'eat' | 'loot' | 'aid' | 'refill' | 'bed' | 'clear'
+  k: 'hit' | 'block' | 'die' | 'hurt' | 'down' | 'spawn' | 'alert' | 'chip' | 'fell' | 'got' | 'cast' | 'fish' | 'flee' | 'build' | 'unbuild' | 'craft' | 'eat' | 'loot' | 'aid' | 'refill' | 'bed' | 'clear'
     | 'warn' | 'wave' | 'held' | 'dawn' | 'sleep' | 'crack' | 'break' | 'repair' | 'bolt' | 'harvest' | 'burn' | 'zap' | 'wave2' | 'socket' | 'guard' | 'parry' | 'open' | 'blast' | 'quake' | 'equip' | 'level' | 'breath' | 'crit' | 'roar' | 'stagger' | 'won';
   x: number; z: number; n: number; who: string; by: number;
 };
@@ -223,7 +225,7 @@ export function addPlayer(w: World, id: number, name: string, saved?: SavedPlaye
   const p: Player = {
     id, name, x: Math.sin(a) * 1.5, z: Math.cos(a) * 1.5, a: Math.PI / 4, hp: MAX_HP, st: MAX_ST, w: 0, act: 'idle', t: 0,
     combo: 0, gap: 0, inv: 2, q: 0, qt: 0, dx: 0, dz: 0, mx: 0, mz: 0, vx: 0, vz: 0, go: 0, kills: 0,
-    bag: {}, eq: bare(), pack: [], hand: 0, food: [], bed: '', calm: 0, tools: [0, 0], node: -1, wait: 0, gems: {}, zap: 0, wave: 0, xp: 0, oficio: 0, tal: [], breath: 0, counter: 0, aid: 0, ...structuredClone(saved),
+    bag: {}, eq: bare(), pack: [], hand: 0, food: [], bed: '', calm: 0, tools: [0, 0, 0], bite: 0, node: -1, wait: 0, gems: {}, zap: 0, wave: 0, xp: 0, oficio: 0, tal: [], breath: 0, counter: 0, aid: 0, ...structuredClone(saved),
   };
   wield(p, p.hand);
   if (p.hp <= 0) revive(w, p); // se fue estando caído
@@ -284,7 +286,7 @@ export function stepPlayer(p: Player, cmd: Cmd, land: Land): Blow[] {
   else if ((p.qt -= STEP) <= 0) p.q = p.qt = 0;
 
   // Antes que los botones: con el ataque mantenido también se cambia de arma, entre golpe y golpe.
-  const free = p.act === 'idle' || p.act === 'rec' || p.act === 'cub' || ((p.act === 'atk' || p.act === 'esp') && p.t >= moveOf(p).free);
+  const free = p.act === 'idle' || p.act === 'rec' || p.act === 'pesca' || p.act === 'cub' || ((p.act === 'atk' || p.act === 'esp') && p.t >= moveOf(p).free);
   if (free && cmd.w !== p.hand && p.eq[ARMS[cmd.w]]) {
     p.act = 'idle';
     p.t = 0;
@@ -313,6 +315,7 @@ export function stepPlayer(p: Player, cmd: Cmd, land: Land): Blow[] {
     p.act = p.act === 'cub' ? 'idle' : 'cub';
     p.t = 0;
   }
+  if (p.act === 'pesca' && len > 0.3) { p.act = 'idle'; p.t = 0; }
   // Recolectar: hay que estarse quieto y mantener el botón. Moverse, golpear o rodar lo corta.
   if (p.act === 'idle' || p.act === 'rec') {
     // -2: acaba de sacar algo. Hay que soltar el botón antes de ir a por lo siguiente.
@@ -360,6 +363,8 @@ export function stepPlayer(p: Player, cmd: Cmd, land: Land): Blow[] {
       p.node = -2;
       p.t = 0;
     } else if ((before + SWING * (1 - SWING_HIT)) % SWING > (p.t + SWING * (1 - SWING_HIT)) % SWING) out.push({ node: p.node, done: false });
+  } else if (p.act === 'pesca') {
+    p.t += STEP;
   } else if (p.act === 'cub') {
     p.t += STEP;
     p.a += angleDiff(cmd.a, p.a) * 0.35;
@@ -379,6 +384,7 @@ export const PARRY = 0.2;
 /** Hiere a un jugador. Devuelve true si el golpe ha llegado, aunque lo pare el escudo. */
 export function hurtPlayer(w: World, p: Player, dmg: number, a: number, by?: Enemy) {
   if (p.act === 'down' || p.inv > 0 || (p.act === 'roll' && p.t < ROLL.safe)) return false;
+  if (p.act === 'pesca') { p.act = 'idle'; p.t = 0; }
   if (by && p.tal.includes('egida')) hurtEnemy(w, by, { dmg: 12, push: 1 }, a + Math.PI, p);
   if (p.act === 'cub' && Math.abs(angleDiff(a + Math.PI, p.a)) < 1.25) {
     const toll = dmg * (p.tal.includes('guardia') ? 0.58 : 0.9);
@@ -542,6 +548,18 @@ function slain(w: World, e: Enemy, a: number, p?: Player) {
 }
 const GEM_LUCK: Record<Kind, number> = { ciervo: 0, jabali: 0.05, lobo: 0.02, satiro: 0.04, legionario: 0.07, arpia: 0.05, minotauro: 0 };
 /** Una gema al azar, entre las que menos tiene el grupo: así no salen siempre las mismas. */
+// --- Pesca ---
+/** Dónde cae el sedal desde la orilla, o null si el agua queda lejos. */
+export function castSpot(land: Land, p: Vec): Vec | null {
+  const d = Math.hypot(p.x, p.z), gap = d > 60 ? land.shore(p.x, p.z) : 99, k = (d + gap + 2.2) / d;
+  return gap < 4 ? { x: p.x * k, z: p.z * k } : null;
+}
+/** Segundos que el pez sigue en el anzuelo. */
+const hooked = (p: Pick<Player, 'tal'>) => (p.tal.includes('pescador') ? 1.4 : 0.9);
+export const biting = (p: Pick<Player, 'act' | 't' | 'bite' | 'tal'>) => p.act === 'pesca' && p.t >= p.bite && p.t < p.bite + hooked(p);
+const LAG = 0.3; // margen para quien juega por la red
+const nextBite = (w: World, p: Player) => p.t + 1 + ((2.5 + rand(w) * 4) / TOOL_SPEED[p.tools[ROD]]) * (p.tal.includes('pescador') ? 0.7 : 1);
+
 function pickGem(w: World): Gem {
   const count = (g: Gem) => w.players.reduce((n, p) => n + (p.gems[g] ?? 0) + [...Object.values(p.eq), ...p.pack].filter((o) => o?.g?.includes(g)).length, 0) + w.drops.filter((d) => d.k === g).length;
   const least = Math.min(...GEM_LIST.map(count)), few = GEM_LIST.filter((g) => count(g) === least);
@@ -998,6 +1016,7 @@ export type Act =
   | ['poner', Piece, string, number] | ['quitar', string] | ['hacer', string, string] | ['comer', Item]
   | ['meter' | 'sacar', string, Item] | ['usar', string] | ['reparar', string] | ['restaurar', string] // restaurar: toda la base, desde un taller
   | ['gema', number, number, Gem | ''] // mano, hueco y gema; vacía, la quita
+  | ['pescar'] // lanza el sedal y, cuando pica, lo recoge
   | ['talento', Talent] | ['olvidar', Tree] // olvidar devuelve todos los puntos de ese árbol
   | ['equipar', number, Slot] | ['guardar', Slot] | ['deshacer', number] | ['mejorar', string, Slot | number]; // número: lugar entre lo suelto
 
@@ -1144,6 +1163,29 @@ export function act(w: Pick<World, 'land'> & Partial<World>, p: Player, a: Act, 
     give(to, y, n);
     give(from, y, -n);
     change(real, ['c', x as string, bag]);
+  } else if (kind === 'pescar') {
+    const at = castSpot(land, p);
+    if (p.act !== 'pesca') {
+      if (!at) return 'Acércate a la orilla';
+      if (!p.tools[ROD]) return 'Necesitas una caña: hazla en tu bolsa';
+      if (p.act !== 'idle') return 'Ahora no';
+      if (dry) return null;
+      Object.assign(p, { act: 'pesca', t: 0, a: angleTo(p, at), mx: 0, mz: 0 });
+      p.bite = nextBite(real, p);
+      emit(real, 'cast', at, 0, '', p.id);
+      return null;
+    }
+    if (dry) return null;
+    const caught = p.t >= p.bite && p.t <= p.bite + hooked(p) + LAG;
+    p.act = 'idle';
+    p.t = 0;
+    if (!caught || !at) return null;
+    const n = rand(real) < 0.25 * (p.tools[ROD] - 1) ? 2 : 1;
+    give(p.bag, 'pescado', n);
+    emit(real, 'fish', at, n, '', p.id);
+    emit(real, 'got', p, n, 'pescado', p.id);
+    if (p.tal.includes('perlas') && rand(real) < 1 / 15) drop(real, p, pickGem(real), 1);
+    gain(real, [p], 10, 'oficio');
   } else if (kind === 'usar') {
     if (typeof x !== 'string') return 'Acércate más';
     if (x.startsWith('arca|')) {
@@ -1304,6 +1346,7 @@ export function step(w: World, cmds: Map<number, Cmd[]>) {
   for (const p of w.players) {
     for (const cmd of cmds.get(p.id) ?? []) for (const m of stepPlayer(p, cmd, w.land)) if ('node' in m) gather(w, m.node, m.done, p); else strike(w, p, m);
     if (p.act === 'down') { lying(w, p); continue; }
+    if (p.act === 'pesca' && p.t > p.bite + hooked(p) + LAG) { p.bite = nextBite(w, p); emit(w, 'flee', p, 0, '', p.id); }
     for (const f of p.food) f.t -= STEP;
     p.food = p.food.filter((f) => f.t > 0);
     p.calm += STEP;
