@@ -30,18 +30,18 @@ export function pay(bag: Bag, cost: Bag) {
 
 /** Dónde encaja cada pieza: ocupa una celda (suelo, techo, mueble) o el borde entre dos. */
 export type Slot = 'suelo' | 'techo' | 'mueble' | 'borde';
-export type PieceInfo = { name: string; slot: Slot; cost: Bag; r?: number; use?: string; note: string };
+export type PieceInfo = { name: string; slot: Slot; cost: Bag; /** Aguante; sin él, los enemigos no la atacan. */ hp?: number; r?: number; use?: string; note: string };
 export const PIECES = {
   suelo: { name: 'Suelo', slot: 'suelo', cost: { madera: 2 }, note: 'Tarima de madera.' },
-  muro: { name: 'Muro', slot: 'borde', cost: { madera: 3, piedra: 1 }, note: 'Cierra el paso a los enemigos.' },
-  puerta: { name: 'Puerta', slot: 'borde', cost: { madera: 5 }, note: 'Se abre sola para vosotros, no para ellos.' },
+  muro: { name: 'Muro', slot: 'borde', hp: 140, cost: { madera: 3, piedra: 1 }, note: 'Cierra el paso. Aguanta un buen rato.' },
+  puerta: { name: 'Puerta', slot: 'borde', hp: 110, cost: { madera: 5 }, note: 'Se abre sola para vosotros, no para ellos.' },
   tejado: { name: 'Tejado', slot: 'techo', cost: { madera: 2, fibra: 2 }, note: 'Se apoya en un muro o en otro tejado.' },
-  estacas: { name: 'Estacas', slot: 'borde', cost: { madera: 3 }, note: 'Empalizada baja: se dispara por encima.' },
-  antorcha: { name: 'Antorcha', slot: 'mueble', cost: { madera: 1, fibra: 1 }, r: 0.16, note: 'Da luz.' },
-  taller: { name: 'Taller', slot: 'mueble', cost: { madera: 10, piedra: 4 }, r: 0.8, use: 'Usar el taller', note: 'Para hacer y mejorar armas.' },
-  hoguera: { name: 'Hoguera', slot: 'mueble', cost: { piedra: 5, madera: 3 }, r: 0.6, use: 'Cocinar', note: 'Para cocinar.' },
-  cofre: { name: 'Cofre', slot: 'mueble', cost: { madera: 8 }, r: 0.55, use: 'Abrir el cofre', note: 'Lo guardado no se pierde al caer.' },
-  cama: { name: 'Cama', slot: 'mueble', cost: { madera: 6, fibra: 6 }, r: 0.75, use: 'Volver aquí al caer', note: 'Elige dónde reapareces.' },
+  estacas: { name: 'Estacas', slot: 'borde', hp: 90, cost: { madera: 3 }, note: 'Baja: se dispara por encima y pincha a quien la golpea.' },
+  antorcha: { name: 'Antorcha', slot: 'mueble', hp: 30, cost: { madera: 1, fibra: 1 }, r: 0.16, note: 'Da luz.' },
+  taller: { name: 'Taller', slot: 'mueble', hp: 120, cost: { madera: 10, piedra: 4 }, r: 0.8, use: 'Usar el taller', note: 'Para hacer y mejorar armas.' },
+  hoguera: { name: 'Hoguera', slot: 'mueble', hp: 100, cost: { piedra: 5, madera: 3 }, r: 0.6, use: 'Cocinar', note: 'Para cocinar.' },
+  cofre: { name: 'Cofre', slot: 'mueble', hp: 160, cost: { madera: 8 }, r: 0.55, use: 'Abrir el cofre', note: 'Lo guardado no se pierde al caer.' },
+  cama: { name: 'Cama', slot: 'mueble', hp: 70, cost: { madera: 6, fibra: 6 }, r: 0.75, use: 'Usar la cama', note: 'Vuelves aquí al caer. De noche, duermes.' },
 } satisfies Record<string, PieceInfo>;
 export type Piece = keyof typeof PIECES;
 export const PIECE_LIST = Object.keys(PIECES) as Piece[];

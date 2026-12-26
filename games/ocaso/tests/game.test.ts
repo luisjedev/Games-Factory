@@ -1,11 +1,12 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import {
-  ATTACK, DODGE, GATHER, MAX_HP, RESPAWN, SPECIAL, STEP, act, addPlayer, angleTo, gatherTime, hurtPlayer, maxHp, newWorld, reachable, spawnEnemy, step,
+  ATTACK, DODGE, GATHER, MAX_HP, RESPAWN, SPECIAL, STEP, act, addPlayer, angleTo, gatherTime, hurtPlayer, canSleep, damaged, maxHp, newWorld, reachable, waveOf, spawnEnemy, step,
   type Cmd, type World,
 } from '../src/sim.ts';
 import { PIECES, PIECE_LIST } from '../src/items.ts';
 import { Land, NODES, dist, keyAt, spot } from '../src/land.ts';
+import { DAWN, DAY, DUSK, NIGHT, dark, raidOn } from '../src/noche.ts';
 import { packSave, readSave } from '../src/save.ts';
 import { GuestSession, HOST_KEY, HostSession, VERSION, readCmd, type Link } from '../src/net.ts';
 
@@ -270,7 +271,7 @@ test('se construye en la cuadrícula, los muros paran a los enemigos y las puert
   // Quitar devuelve lo gastado y libera el paso.
   const before = p.bag.madera!;
   assert.equal(act(w, p, ['quitar', 'h|0|2']), null);
-  assert.equal(p.bag.madera, before + PIECES.muro.cost.madera);
+  assert.equal(p.bag.madera, before + PIECES.muro.cost.madera + PIECES.tejado.cost.madera);
   assert.ok(w.land.free({ x: 1, z: 4 }, 0.4));
 });
 
@@ -395,6 +396,91 @@ test('con un muro pegado a la cama se reaparece dentro de casa', () => {
   run(w, RESPAWN + 0.5);
   assert.equal(p.act, 'idle');
   assert.ok(p.z < 2 && dist(p, spot('m|3|0')) < 1.5, `${p.x} ${p.z}`);
+});
+
+// --- Noches ---
+/** Una base de estacas con un cofre dentro, y el reloj al anochecer de un día con asedio. */
+function besieged() {
+  const w = arena(), p = w.players[0];
+  p.bag = { ...rich };
+  for (const k of ['h|0|2', 'h|1|2', 'h|-1|2', 'h|-2|2', 'v|2|0', 'v|2|1', 'v|-2|1']) assert.equal(act(w, p, ['poner', 'estacas', k, 0]), null);
+  assert.equal(act(w, p, ['poner', 'cofre', 'm|0|1', 0]), null);
+  act(w, p, ['meter', 'm|0|1', 'hierro']);
+  let day = 2;
+  while (!raidOn(w.seed, day)) day++;
+  w.time = (day - 1) * DAY + DUSK;
+  return { w, p, day };
+}
+
+test('las noches de asedio dependen de la semilla: la primera nunca, y dos libres seguidas como mucho', () => {
+  let total = 0;
+  for (let seed = 1; seed < 40; seed++) {
+    assert.equal(raidOn(seed, 1), false);
+    let calm = 0;
+    for (let d = 2; d < 30; d++) { if (raidOn(seed, d)) { calm = 0; total++; } else assert.ok(++calm < 3); }
+  }
+  assert.ok(total > 450 && total < 850, String(total));
+  assert.equal(dark(0), 0);
+  assert.equal(dark(NIGHT + 40), 1);
+  for (let t = 1; t < DAY * 2; t++) assert.ok(Math.abs(dark(t) - dark(t - 1)) < 0.05, `salto en ${t}`);
+});
+
+test('el asedio avisa, llega, rompe la base y suelta lo del cofre; al amanecer se acaba', () => {
+  const { w, p } = besieged();
+  run(w, 1);
+  assert.ok(w.raid && w.events.some((e) => e.k === 'warn'));
+  assert.equal(w.enemies.length, 0, 'aún es de día');
+  Object.assign(p, { x: 60, z: 60 }); // nadie defiende
+  for (let i = 0; i < 60 && w.raid; i++) run(w, 3);
+  assert.equal(w.raid, null);
+  assert.ok(w.time % DAY >= DAWN || w.time % DAY < DUSK);
+  assert.equal(w.enemies.filter((e) => e.raid).length, 0);
+  assert.equal(w.land.builds.size, 0, 'no han roto nada');
+  assert.ok(w.drops.some((d) => d.k === 'saco' && d.bag?.hierro === 50), 'el cofre ha perdido lo que guardaba');
+});
+
+test('resistir las tres oleadas da premio, y una base pequeña no se ataca', () => {
+  const { w } = besieged();
+  run(w, 1);
+  w.time += NIGHT - DUSK;
+  const waves = new Set<number>();
+  for (let i = 0; i < 400 && w.raid; i++) { waves.add(w.raid.wave); run(w, 0.5); for (const e of w.enemies) e.hp = 0; }
+  assert.deepEqual([...waves].filter(Boolean), [1, 2, 3]);
+  assert.ok(w.drops.some((d) => d.k === 'hierro'));
+  assert.ok(waveOf(9, 3, 4).length > waveOf(2, 1, 1).length);
+  const b = besieged();
+  for (const k of [...b.w.land.builds.keys()].slice(0, 4)) act(b.w, b.p, ['quitar', k]);
+  run(b.w, 1);
+  assert.equal(b.w.raid, null);
+});
+
+test('sin muros que lo sujeten, el tejado cae y devuelve su material', () => {
+  const w = arena(), p = w.players[0];
+  p.bag = { ...rich };
+  for (const a of [['muro', 'h|0|1'], ['tejado', 't|0|1'], ['tejado', 't|1|1']] as const) assert.equal(act(w, p, ['poner', a[0], a[1], 0]), null);
+  assert.equal(act(w, p, ['quitar', 'h|0|1']), null);
+  assert.equal(w.land.builds.size, 0);
+  assert.deepEqual(p.bag, rich);
+});
+
+test('una pieza dañada se repara con su material, y dormir salta la noche solo si no hay asedio', () => {
+  const { w, p } = besieged();
+  w.land.apply(['h', 'h|0|2', 30]);
+  Object.assign(p, { x: 1, z: 3 });
+  const worn = damaged(w.land, p)!, before = p.bag.madera!;
+  assert.deepEqual(worn, { key: 'h|0|2', cost: { madera: 2 } });
+  assert.equal(act(w, p, ['reparar', 'h|0|2']), null);
+  assert.equal(p.bag.madera, before - 2);
+  assert.equal(damaged(w.land, p), null);
+  assert.equal(act(w, p, ['poner', 'cama', 'm|1|1', 0]), null);
+  run(w, 1);
+  const during = w.time;
+  act(w, p, ['usar', 'm|1|1']);
+  assert.equal(w.time, during, 'con asedio no se duerme');
+  w.raid = null;
+  assert.ok(canSleep(w.time));
+  act(w, p, ['usar', 'm|1|1']);
+  assert.equal(w.time % DAY, 0);
 });
 
 test('un enemigo tranquilo no ataca hasta que te ve, y te pierde si huyes', () => {

@@ -1,6 +1,7 @@
 // Reglas del juego, sin three.js ni DOM. El anfitrión ejecuta `step`; los invitados solo `stepPlayer`, para predecirse.
+import { DAWN, DAY, DUSK, NIGHT, dayOf, hour, raidOn } from './noche.ts';
 import { ARMOR, FOOD, MAX_FOOD, POWER, TOOL_SPEED, finish, give, has, isItem, isPiece, move, pay, pieceInfo, recipes, type Bag, type Item, type Piece } from './items.ts';
-import { CELL, Land, NODES, REACH, dist, fits, rand, seenAt, spot, type Change, type LandState, type NodeKind, type Vec } from './land.ts';
+import { CELL, Land, NODES, REACH, dist, fits, rand, seenAt, spot, type Build, type Change, type LandState, type NodeKind, type Vec } from './land.ts';
 
 export { rand, type Vec };
 /** Orden de un jugador para un paso. `a`: ángulo al que apunta, con dirección (sin a, cos a). `b`: botones.
@@ -79,13 +80,19 @@ export type Enemy = Vec & {
   hit: boolean; side: number; vx: number; vz: number;
   /** Enfadado: persigue. `home`: por donde ronda. `site`: ruina que guarda, o -1. */
   mad: boolean; home: Vec; site: number;
+  /** Viene a por la base. `prey`: la pieza que ataca ahora. */
+  raid: boolean; prey: string;
 };
 export type Shot = Vec & { id: number; a: number; v: number; own: number; dmg: number; push: number; heavy: boolean; life: number };
 export type Ev = {
   id: number; tick: number;
-  k: 'hit' | 'block' | 'die' | 'hurt' | 'down' | 'spawn' | 'alert' | 'chip' | 'fell' | 'got' | 'build' | 'unbuild' | 'craft' | 'eat' | 'loot' | 'bed' | 'clear';
+  k: 'hit' | 'block' | 'die' | 'hurt' | 'down' | 'spawn' | 'alert' | 'chip' | 'fell' | 'got' | 'build' | 'unbuild' | 'craft' | 'eat' | 'loot' | 'bed' | 'clear'
+    | 'warn' | 'wave' | 'held' | 'dawn' | 'sleep' | 'crack' | 'break' | 'repair';
   x: number; z: number; n: number; who: string; by: number;
 };
+/** Asedio en marcha: centro de la base, de dónde vienen, oleada (0: aún no ha empezado) y segundos hasta la siguiente. */
+export type Raid = Vec & { a: number; wave: number; t: number; left: number };
+export const WAVES = 3;
 /** Botín en el suelo. Con `bag`, es el saco de quien cayó. */
 export type Drop = Vec & { id: number; k: Item | 'saco'; n: number; t: number; v: number; bag?: Bag; name?: string };
 export type World = {
@@ -94,6 +101,7 @@ export type World = {
   land: Land; changes: Change[];
   clear: Map<number, number>; // ruina despejada -> segundo en que vuelven sus guardianes
   guards: Set<number>; // ruinas con los guardianes fuera
+  raid: Raid | null; nights: number; // asedio en marcha, y último día en que empezó uno
   wild: number; // segundos hasta que puede aparecer otra manada
 };
 
@@ -112,7 +120,7 @@ export const angleDiff = (a: number, b: number) => Math.atan2(Math.sin(a - b), M
 export function newWorld(seed: number, land?: LandState): World {
   return {
     seed, rng: seed, tick: 0, time: 0, nextId: 1, nextEv: 1, players: [], enemies: [], shots: [], events: [], drops: [],
-    land: new Land(seed, land), changes: [], clear: new Map(), guards: new Set(), wild: 5,
+    land: new Land(seed, land), changes: [], raid: null, nights: 0, clear: new Map(), guards: new Set(), wild: 5,
   };
 }
 /** Todo cambio de la isla pasa por aquí: se aplica y queda apuntado para los invitados. */
@@ -378,8 +386,16 @@ function stepEnemy(w: World, e: Enemy) {
   const K = KINDS[e.k];
   let target: Player | null = null;
   for (const p of w.players) if (p.act !== 'down' && (!target || dist(p, e) < dist(target, e))) target = p;
+  const near = target;
+  if (e.raid) {
+    if (target && (dist(target, e) > 7 || w.land.walled(e, target))) target = null;
+    if (e.prey && (target || !w.land.builds.has(e.prey))) e.prey = '';
+    if (e.act === 'move' && !target && (!e.prey || w.tick % 60 === e.id % 60)) e.prey = preyOf(w, e);
+    if (!target && !e.prey) target = near; // no queda nada en pie: a por la gente
+  }
+  const prey = e.prey ? { ...spot(e.prey) } : null;
   const far = target ? dist(target, e) : Infinity;
-  if (e.act === 'move') {
+  if (e.act === 'move' && !e.raid) {
     if (!e.mad && far < NOTICE) anger(w, e);
     else if (e.mad && (far > LOSE || (e.site >= 0 && dist(e, e.home) > LOSE))) { e.mad = false; e.t = 0; }
     if (!e.mad) target = null;
@@ -394,18 +410,22 @@ function stepEnemy(w: World, e: Enemy) {
     if (e.t > K.rest) setAct(e, 'move');
   } else if (e.act === 'wind') {
     // Apunta hasta poco antes de soltar el golpe: después ya se puede esquivar.
-    if (target && e.t < K.wind * 0.65) e.a += angleDiff(angleTo(e, target), e.a) * 0.15;
+    const aim = prey ?? target;
+    if (aim && e.t < K.wind * 0.65) e.a += angleDiff(angleTo(e, aim), e.a) * 0.15;
     if (e.t >= K.wind) {
       setAct(e, 'atk');
       if (e.k === 'satiro') {
         w.shots.push({
           id: w.nextId++, x: e.x + Math.sin(e.a) * 0.7, z: e.z + Math.cos(e.a) * 0.7, a: e.a, v: SHOT_SPEED,
-          own: -1, dmg: K.dmg, push: 0, heavy: false, life: 1.4,
+          own: -1, dmg: K.dmg, push: 0, heavy: e.raid, life: 1.4, // `heavy`: rompe piezas
         });
       }
     }
   } else if (e.act === 'atk') {
-    if (!e.hit) { // al morder se para en seco, no te atraviesa
+    if (prey && !e.hit && K.range) { // a una pieza no se le escapa el golpe
+      e.hit = true;
+      batter(w, e.prey, Math.round(K.dmg * 1.3), e);
+    } else if (!e.hit) { // al morder se para en seco, no te atraviesa
       vx = Math.sin(e.a) * K.dash;
       vz = Math.cos(e.a) * K.dash;
     }
@@ -416,6 +436,11 @@ function stepEnemy(w: World, e: Enemy) {
       }
     }
     if (e.t >= K.atk) setAct(e, 'rest');
+  } else if (prey) {
+    const a = angleTo(e, prey), d = w.land.gap(e.prey, e) - K.r, near = K.range ? 0.55 : 6;
+    e.a += angleDiff(a, e.a) * 0.14;
+    if (d > near) { vx = Math.sin(a) * K.speed; vz = Math.cos(a) * K.speed; }
+    else if (e.t > 0.3 && Math.abs(angleDiff(a, e.a)) < 0.6) setAct(e, 'wind');
   } else if (target) {
     const d = dist(e, target), a = angleTo(e, target);
     // Como mucho dos atacan a la vez por jugador; el resto rodea, para que se pueda leer la pelea.
@@ -461,6 +486,8 @@ function stepEnemy(w: World, e: Enemy) {
   e.vz *= 0.88;
   const n = w.land.collide(e, K.r, false);
   if (n && e.act === 'move') { // rodea el obstáculo en vez de empujarlo
+    const wall = e.prey && w.land.near(e.x, e.z).find((o) => o.build && o.build !== e.prey && !o.soft && pieceInfo(w.land.builds.get(o.build)!.piece).hp && w.land.gap(o.build, e) < K.r + 0.1);
+    if (wall) e.prey = wall.build!; // rompe lo que le cierra el paso
     e.x += n.z * e.side * K.speed * STEP;
     e.z -= n.x * e.side * K.speed * STEP;
   }
@@ -469,10 +496,88 @@ function stepEnemy(w: World, e: Enemy) {
 export function spawnEnemy(w: World, k: Kind, at: Vec, site = -1): Enemy {
   const e: Enemy = {
     id: w.nextId++, k, x: at.x, z: at.z, a: rand(w) * TAU, hp: KINDS[k].hp, act: 'move', t: rand(w) * 3,
-    hit: false, side: rand(w) < 0.5 ? -1 : 1, vx: 0, vz: 0, mad: false, home: { x: at.x, z: at.z }, site,
+    hit: false, side: rand(w) < 0.5 ? -1 : 1, vx: 0, vz: 0, mad: false, home: { x: at.x, z: at.z }, site, raid: false, prey: '',
   };
   w.enemies.push(e);
   return e;
+}
+
+// --- Asedios ---
+/** Pieza a por la que va un asaltante: la más cercana de las que se pueden romper. */
+function preyOf(w: World, e: Enemy) {
+  let best = Infinity, found = '';
+  for (const [k, b] of w.land.builds) {
+    if (!pieceInfo(b.piece).hp) continue;
+    const d = w.land.gap(k, e) - (k === e.prey ? 1 : 0); // no duda entre dos iguales
+    if (d < best) { best = d; found = k; }
+  }
+  return found;
+}
+/** Golpea una pieza. Las estacas devuelven el daño; un cofre roto deja su contenido en un saco. */
+function batter(w: World, key: string, dmg: number, by?: Enemy) {
+  const b = w.land.builds.get(key), full = b && pieceInfo(b.piece).hp;
+  if (!b || !full) return;
+  const left = (b.hp ?? full) - dmg, c = spot(key);
+  if (by && b.piece === 'estacas') hurtEnemy(w, by, { dmg: 7, push: 2 }, angleTo(c, by));
+  if (left > 0) { change(w, ['h', key, left]); emit(w, 'crack', c, left / full, b.piece); return; }
+  if (b.bag && Object.keys(b.bag).length) Object.assign(drop(w, c, 'saco', 1), { bag: b.bag, name: 'el cofre' });
+  change(w, ['x', key]);
+  emit(w, 'break', c, 0, b.piece);
+  for (const k of w.land.loose()) { change(w, ['x', k]); emit(w, 'break', spot(k), 0, 'tejado'); }
+}
+/** Centro de la base: la pieza con más compañía. Con pocas piezas no hay base que atacar. */
+function baseOf(land: Land): Vec | null {
+  const all = [...land.builds].filter(([, b]) => pieceInfo(b.piece).hp).map(([k]) => spot(k));
+  let best = 5, at: Vec | null = null;
+  for (const c of all) {
+    const n = all.filter((o) => dist(o, c) < 14).length;
+    if (n > best) { best = n; at = { x: c.x, z: c.z }; }
+  }
+  return at;
+}
+/** Quién viene en cada oleada: más con los días y con más jugadores. */
+export function waveOf(day: number, wave: number, players: number): Kind[] {
+  let force = 1.5 + Math.min(9, day * 0.7) + (players - 1) * 1.7 + wave;
+  const out: Kind[] = [];
+  while (force > 0 && out.length < 14) {
+    const i = out.length, k: Kind = day > 2 && i % 4 === 2 && wave > 1 ? 'legionario' : day > 2 && i % 3 === 1 ? 'satiro' : 'lobo';
+    force -= k === 'legionario' ? 2 : k === 'satiro' ? 1.3 : 1;
+    out.push(k);
+  }
+  return out;
+}
+/** Marcha de la noche. Dos veces por segundo. */
+function siege(w: World) {
+  const h = hour(w.time), day = dayOf(w.time), r = w.raid;
+  if (!r) {
+    if (h < DUSK || h >= DAWN - 60 || w.nights >= day || !raidOn(w.seed, day)) return;
+    const base = baseOf(w.land);
+    if (!base) return;
+    let a = rand(w) * TAU;
+    for (let i = 0; i < 12 && !freeSpot(w, { x: base.x + Math.sin(a) * 27, z: base.z + Math.cos(a) * 27 }, 0, 3); i++) a += TAU / 12;
+    w.raid = { ...base, a, wave: 0, t: h < NIGHT ? 0 : 15, left: 0 }; // al reanudar en plena noche, un respiro
+    w.nights = day;
+    emit(w, 'warn', base, a);
+    return;
+  }
+  if (h >= DUSK && h < NIGHT) return;
+  const foes = w.enemies.filter((e) => e.raid);
+  r.left = foes.length;
+  if (h >= DAWN || h < DUSK) { // con la luz se deshacen
+    for (const e of foes) { emit(w, 'die', e, e.a, e.k); e.hp = 0; }
+    emit(w, 'dawn', r);
+    w.raid = null;
+  } else if (r.wave < WAVES && ((r.t -= 0.5) <= 0 || (r.wave > 0 && !foes.length))) {
+    const from = { x: r.x + Math.sin(r.a) * 27, z: r.z + Math.cos(r.a) * 27 }, kinds = waveOf(day, ++r.wave, w.players.length);
+    for (const k of kinds) { const e = spawnEnemy(w, k, freeSpot(w, from, 0, 5) ?? from); e.raid = e.mad = true; }
+    r.t = 32;
+    r.left = kinds.length;
+    emit(w, 'wave', from, r.wave);
+  } else if (r.wave === WAVES && !foes.length) {
+    for (const [k, n] of [['hierro', 3 + Math.min(5, day)], ['cuero', 3], ['asado', w.players.length]] as [Item, number][]) for (let left = n; left > 0; left -= 3) drop(w, r, k, Math.min(3, left));
+    emit(w, 'held', r);
+    w.raid = null;
+  }
 }
 
 const NOTICE = 10, LOSE = 22; // metros a los que te ven y a los que te pierden
@@ -495,7 +600,7 @@ function freeSpot(w: World, c: Vec, from: number, to: number): Vec | null {
 function populate(w: World) {
   const { land } = w, alive = w.players.filter((p) => p.act !== 'down');
   const close = (c: Vec, d: number) => w.players.some((p) => dist(p, c) < d);
-  w.enemies = w.enemies.filter((e) => close(e, FORGET) || (e.site >= 0 && close(land.sites[e.site], FORGET + 6)));
+  w.enemies = w.enemies.filter((e) => e.raid || close(e, FORGET) || (e.site >= 0 && close(land.sites[e.site], FORGET + 6)));
   land.sites.forEach((site, i) => {
     if (w.guards.has(i)) {
       if (!close(site, FORGET + 6)) { w.guards.delete(i); w.enemies = w.enemies.filter((e) => e.site !== i); }
@@ -525,7 +630,7 @@ function populate(w: World) {
   if ((w.wild -= 0.5) > 0 || !alive.length) return;
   w.wild = 6 + rand(w) * 6;
   const p = alive[Math.floor(rand(w) * alive.length)], far = Math.hypot(p.x, p.z);
-  const at = freeSpot(w, p, 20, 27), wild = w.enemies.filter((e) => e.site < 0 && dist(e, p) < 40).length;
+  const at = freeSpot(w, p, 20, 27), wild = w.enemies.filter((e) => e.site < 0 && !e.raid && dist(e, p) < 40).length;
   if (!at || Math.hypot(at.x, at.z) < 26 || wild >= 3 + Math.floor(far / 40) || alive.some((o) => dist(o, at) < 18)) return;
   if (land.sites.some((o) => dist(o, at) < o.r + 6) || [...land.builds.keys()].some((k) => dist(spot(k), at) < 14)) return;
   const k = rand(w), kind: Kind = far > 70 && k < 0.2 ? 'legionario' : far > 40 && k < 0.5 ? 'satiro' : 'lobo';
@@ -544,7 +649,18 @@ function revive(w: World, p: Player) {
 /** Lo que hace un jugador fuera del combate. */
 export type Act =
   | ['poner', Piece, string, number] | ['quitar', string] | ['hacer', string, string] | ['comer', Item]
-  | ['meter' | 'sacar', string, Item] | ['usar', string];
+  | ['meter' | 'sacar', string, Item] | ['usar', string] | ['reparar', string];
+
+/** Pieza dañada a mano, y lo que cuesta dejarla como nueva: parte de su material principal. */
+export function damaged(land: Land, p: Vec): { key: string; cost: Bag } | null {
+  let best = 2.4, key = '';
+  for (const [k, b] of land.builds) if (b.hp !== undefined && dist(spot(k), p) < best) { best = dist(spot(k), p); key = k; }
+  return key ? { key, cost: repairCost(land.builds.get(key)!) } : null;
+}
+function repairCost(b: Build): Bag {
+  const info = pieceInfo(b.piece), [k, n] = Object.entries(info.cost)[0];
+  return { [k]: Math.ceil(n * (1 - (b.hp ?? info.hp!) / info.hp!)) };
+}
 
 /** Lo que tiene a mano para usar: su clave de construcción, o `arca|n` en una ruina sin saquear. */
 export function reachable(land: Land, p: Vec): string | null {
@@ -588,6 +704,10 @@ export function act(w: Pick<World, 'land'> & Partial<World>, p: Player, a: Act, 
     if (dry) return null;
     for (const [k, n] of Object.entries(pieceInfo(b.piece).cost)) give(p.bag, k as Item, n);
     change(real, ['x', x as string]);
+    for (const k of land.loose()) { // el tejado que se cae también se recupera
+      for (const [m, n] of Object.entries(pieceInfo('tejado').cost)) give(p.bag, m as Item, n);
+      change(real, ['x', k]);
+    }
     emit(real, 'unbuild', c, 0, b.piece, p.id);
   } else if (kind === 'hacer') {
     const at = x === 'mano' ? x : typeof x === 'string' ? land.builds.get(x)?.piece : undefined;
@@ -633,12 +753,29 @@ export function act(w: Pick<World, 'land'> & Partial<World>, p: Player, a: Act, 
     } else {
       if (land.builds.get(x)?.piece !== 'cama' || !isNear(x, p)) return 'Acércate más';
       if (dry) return null;
+      const first = p.bed !== x;
       p.bed = x;
-      emit(real, 'bed', p, 0, '', p.id);
+      if (first) emit(real, 'bed', p, 0, '', p.id);
+      if (canSleep(real.time) && !real.raid) { // la noche pasa para todos
+        real.time += DAY - hour(real.time);
+        real.nights = dayOf(real.time) - 1;
+        emit(real, 'sleep', p, 0, p.name, p.id);
+      }
     }
+  } else if (kind === 'reparar') {
+    const b = typeof x === 'string' ? land.builds.get(x) : undefined;
+    if (b?.hp === undefined || !isNear(x as string, p)) return 'Acércate más';
+    const cost = repairCost(b);
+    if (!has(p.bag, cost)) return 'Faltan materiales para repararlo';
+    if (dry) return null;
+    pay(p.bag, cost);
+    change(real, ['h', x as string, pieceInfo(b.piece).hp!]);
+    emit(real, 'repair', spot(x as string), 0, b.piece, p.id);
   } else return 'Ahora no';
   return null;
 }
+/** De noche, sin asedio pendiente, la cama adelanta el tiempo hasta el alba. */
+export const canSleep = (time: number) => hour(time) >= DUSK;
 
 function stepDrops(w: World) {
   for (const d of w.drops) {
@@ -684,7 +821,11 @@ export function step(w: World, cmds: Map<number, Cmd[]>) {
     s.x += Math.sin(s.a) * s.v * STEP;
     s.z += Math.cos(s.a) * s.v * STEP;
     s.life -= STEP;
-    if (w.land.blocks(s)) s.life = 0;
+    if (w.land.blocks(s)) {
+      s.life = 0;
+      const hit = s.own < 0 && s.heavy && w.land.near(s.x, s.z).find((o) => o.build && w.land.gap(o.build, s) < 0.3);
+      if (hit) batter(w, hit.build!, s.dmg);
+    }
     if (s.life <= 0) continue;
     if (s.own < 0) {
       for (const p of w.players) if (s.life > 0 && dist(p, s) < PLAYER_R + 0.2 && hurtPlayer(w, p, s.dmg, s.a)) s.life = 0;
@@ -699,5 +840,5 @@ export function step(w: World, cmds: Map<number, Cmd[]>) {
   w.shots = w.shots.filter((s) => s.life > 0);
   w.enemies = w.enemies.filter((e) => e.hp > 0);
   stepDrops(w);
-  if (w.tick % 30 === 0) populate(w);
+  if (w.tick % 30 === 0) { populate(w); siege(w); }
 }

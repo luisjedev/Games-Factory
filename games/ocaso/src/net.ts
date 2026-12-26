@@ -4,10 +4,10 @@ import { Land, type Change, type LandState } from './land.ts';
 import { packSave, type Save } from './save.ts';
 import {
   MAX_PLAYERS, STEP, act, addPlayer, angleDiff, newWorld, packPlayer, step, stepPlayer,
-  type Act, type Cmd, type Drop, type Enemy, type Ev, type Kind, type Player, type SavedPlayer, type Shot, type World,
+  type Act, type Cmd, type Drop, type Enemy, type Ev, type Kind, type Player, type Raid, type SavedPlayer, type Shot, type World,
 } from './sim.ts';
 
-export const VERSION = 5; // súbelo al cambiar el protocolo o las reglas
+export const VERSION = 6; // súbelo al cambiar el protocolo o las reglas
 const SNAP_EVERY = 3; // pasos entre fotos: 20 por segundo
 const DELAY = 6; // pasos de retraso con los que el invitado ve a los demás, para interpolar
 const SILENCE = 8; // segundos sin noticias para dar por perdido a alguien
@@ -18,8 +18,9 @@ export const HOST_KEY = 'anfitrion';
 export type Link = { send(msg: unknown): void; close(): void; onMessage(msg: any): void; onClose(): void };
 export type View = {
   me: Player | undefined; players: Player[]; enemies: Enemy[]; shots: Shot[]; events: Ev[]; drops: Drop[];
+  time: number; raid: Raid | null;
 };
-export const EMPTY: View = { me: undefined, players: [], enemies: [], shots: [], events: [], drops: [] };
+export const EMPTY: View = { me: undefined, players: [], enemies: [], shots: [], events: [], drops: [], time: 0, raid: null };
 export interface Session {
   readonly land: Land;
   readonly host: boolean;
@@ -68,6 +69,7 @@ export class HostSession implements Session {
     this.world = newWorld(from.seed, save?.land);
     if (save) {
       this.world.time = save.time;
+      this.world.nights = save.nights;
       this.world.clear = new Map(save.clear);
       for (const d of save.sacks) this.world.drops.push({ ...d, id: this.world.nextId++, k: 'saco', n: 1, t: 1, v: 0 });
     }
@@ -153,7 +155,7 @@ export class HostSession implements Session {
     this.flush();
     if (w.tick % SNAP_EVERY === 0) {
       const base = {
-        t: 's', k: w.tick, v: w.events,
+        t: 's', k: w.tick, v: w.events, h: r2(w.time), r: w.raid,
         p: w.players,
         e: w.enemies.map((e) => [e.id, e.k, r2(e.x), r2(e.z), r2(e.a), e.hp, e.act, r2(e.t)]),
         s: w.shots.map((s) => [s.id, r2(s.x), r2(s.z), r2(s.a), s.own, s.heavy]),
@@ -168,14 +170,14 @@ export class HostSession implements Session {
     const players = mix(this.prev.players, w.players);
     return {
       me: byId(players, 0), players, enemies: mix(this.prev.enemies, w.enemies), shots: mix(this.prev.shots, w.shots),
-      events: w.events, drops: w.drops,
+      events: w.events, drops: w.drops, time: w.time, raid: w.raid,
     };
   }
 
   close() { for (const g of [...this.guests]) this.drop(g); }
 }
 
-type Snap = { k: number; ack: number; v: Ev[]; p: Player[]; e: Enemy[]; s: Shot[]; d: Drop[] };
+type Snap = { h: number; r: Raid | null; k: number; ack: number; v: Ev[]; p: Player[]; e: Enemy[]; s: Shot[]; d: Drop[] };
 
 const NOWHERE = { seed: 0 } as Land; // hasta que llega la isla
 
@@ -258,7 +260,7 @@ export class GuestSession implements Session {
     const snap: Snap = {
       ...msg,
       e: msg.e.map(([id, k, x, z, a, hp, act, t]: [number, Kind, number, number, number, number, Enemy['act'], number]) =>
-        ({ id, k, x, z, a, hp, act, t, hit: false, side: 1, vx: 0, vz: 0, mad: true, home: { x, z }, site: -1 })),
+        ({ id, k, x, z, a, hp, act, t, hit: false, side: 1, vx: 0, vz: 0, mad: true, home: { x, z }, site: -1, raid: false, prey: '' })),
       s: msg.s.map(([id, x, z, a, own, heavy]: [number, number, number, number, number, boolean]) =>
         ({ id, x, z, a, own, heavy, v: 0, dmg: 0, push: 0, life: 1 })),
       d: msg.d.map(([id, x, z, k, name]: [number, number, number, Drop['k'], string]) => ({ id, x, z, k, name, n: 1, t: 1, v: 0 })),
@@ -332,7 +334,7 @@ export class GuestSession implements Session {
       me.z += this.off.z;
       players[players.findIndex((p) => p.id === this.id)] = me;
     }
-    return { me, players, enemies: mix(from.e, to.e), shots: mix(from.s, to.s), events: last.v, drops: to.d };
+    return { me, players, enemies: mix(from.e, to.e), shots: mix(from.s, to.s), events: last.v, drops: to.d, time: last.h, raid: last.r };
   }
 
   close() {

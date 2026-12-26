@@ -1,7 +1,7 @@
 // Lo construido por los jugadores: instancias de cada pieza, puertas que se abren, tejados y la pieza por poner.
 import * as THREE from 'three';
 import { geometry } from './actors.ts';
-import type { Piece } from './items.ts';
+import { pieceInfo, type Piece } from './items.ts';
 import { CELL, spot, type Land, type Vec } from './land.ts';
 import { lifeMaterial } from './material.ts';
 import type { Stage } from './scene.ts';
@@ -91,6 +91,7 @@ export function createBase(stage: Stage, terrain: Terrain) {
   type Door = { m: THREE.Mesh; x: number; z: number; turn: number; open: number; side: number };
   let doors: Door[] = [], roofs: { m: THREE.Mesh<THREE.BufferGeometry, ReturnType<typeof lifeMaterial>>; cells: Set<string>; fade: number }[] = [];
   const dummy = new THREE.Object3D();
+  dummy.rotation.order = 'YXZ';
   const ghostMat = new THREE.MeshBasicMaterial({ color: '#7dff9a', transparent: true, opacity: 0.42, depthWrite: false });
   const ghost = new THREE.Mesh(new THREE.BufferGeometry(), ghostMat), roofOne = roofGeometry([[0, 0]]).translate(-1, 0, -1);
   ghost.visible = false;
@@ -99,6 +100,24 @@ export function createBase(stage: Stage, terrain: Terrain) {
   plate.renderOrder = 5;
   plate.visible = false;
   scene.add(ghost, plate);
+
+  // Lo golpeado se oscurece y se inclina según el aguante que le queda.
+  const SOUND = new THREE.Color('#ffffff'), CHARRED = new THREE.Color('#5a3a30'), tint = new THREE.Color();
+  const parts = new Map<string, { m: THREE.InstancedMesh; i: number }>(), worn = new Map<string, number>();
+  function wear(key: string, k: number) {
+    const p = parts.get(key);
+    if (!p) return;
+    p.m.setColorAt(p.i, tint.lerpColors(CHARRED, SOUND, k));
+    p.m.instanceColor!.needsUpdate = true;
+    p.m.getMatrixAt(p.i, dummy.matrix);
+    dummy.matrix.decompose(dummy.position, dummy.quaternion, dummy.scale);
+    const { layer, x, z } = spot(key), side = Math.sin(x * 7 + z * 3) > 0 ? 1 : -1, lean = (1 - k) * 0.13 * side;
+    dummy.rotation.set(lean, layer === 'v' ? Math.PI / 2 : layer === 'h' ? 0 : (land!.builds.get(key)!.rot * Math.PI) / 2, 0);
+    dummy.updateMatrix();
+    p.m.setMatrixAt(p.i, dummy.matrix);
+    p.m.instanceMatrix.needsUpdate = true;
+    dummy.rotation.set(0, 0, 0);
+  }
 
   function rebuild() {
     group.traverse((o) => { if (o instanceof THREE.InstancedMesh) o.dispose(); });
@@ -109,12 +128,14 @@ export function createBase(stage: Stage, terrain: Terrain) {
     const before = new Map(doors.map((d) => [`${d.x}|${d.z}`, d]));
     doors = [];
     roofs = [];
-    const lists = new Map<string, { x: number; z: number; r: number }[]>(), posts = new Set<string>(), fires: Parameters<Stage['setFires']>[1] = [];
-    const put = (name: string, x: number, z: number, r: number) => { if (lists.has(name)) lists.get(name)!.push({ x, z, r }); else lists.set(name, [{ x, z, r }]); };
+    parts.clear();
+    worn.clear();
+    const lists = new Map<string, { x: number; z: number; r: number; key?: string }[]>(), posts = new Set<string>(), fires: Parameters<Stage['setFires']>[1] = [];
+    const put = (name: string, x: number, z: number, r: number, key?: string) => { if (lists.has(name)) lists.get(name)!.push({ x, z, r, key }); else lists.set(name, [{ x, z, r, key }]); };
     for (const [key, b] of land!.builds) {
       const c = spot(key), turn = c.layer === 'v' ? Math.PI / 2 : 0;
       if (b.piece === 'tejado') continue;
-      put(b.piece, c.x, c.z, c.layer === 'h' || c.layer === 'v' ? turn : (b.rot * Math.PI) / 2);
+      put(b.piece, c.x, c.z, c.layer === 'h' || c.layer === 'v' ? turn : (b.rot * Math.PI) / 2, key);
       if (b.piece === 'muro' || b.piece === 'puerta') { posts.add(`${c.i}|${c.j}`); posts.add(c.layer === 'v' ? `${c.i}|${c.j + 1}` : `${c.i + 1}|${c.j}`); }
       if (b.piece === 'puerta') {
         const m = new THREE.Mesh(geometry('hoja'), wood), old = before.get(`${c.x}|${c.z}`);
@@ -134,6 +155,8 @@ export function createBase(stage: Stage, terrain: Terrain) {
         dummy.rotation.y = o.r;
         dummy.updateMatrix();
         m.setMatrixAt(i, dummy.matrix);
+        m.setColorAt(i, SOUND);
+        if (o.key) parts.set(o.key, { m, i });
       });
       m.castShadow = name !== 'suelo';
       m.receiveShadow = true;
@@ -154,6 +177,10 @@ export function createBase(stage: Stage, terrain: Terrain) {
     update(me: Vec | undefined, players: Vec[], dt: number) {
       if (!land) return;
       if (land.rev !== rev) { rev = land.rev; rebuild(); }
+      for (const [key, b] of land.builds) {
+        const k = b.hp === undefined ? 1 : b.hp / pieceInfo(b.piece).hp!;
+        if ((worn.get(key) ?? 1) !== k) { worn.set(key, k); wear(key, k); }
+      }
       for (const d of doors) {
         const near = players.find((p) => Math.hypot(p.x - d.x, p.z - d.z) < 1.9);
         // Se abre hacia el otro lado de quien llega.

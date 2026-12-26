@@ -41,6 +41,12 @@ El usuario duerme: no preguntar, decidir. Mirar el límite de sesión cada 5-10 
 1. [x] Combate menos exagerado: especial de lanza más corto, un golpe por pulsación (combo de 3 = 3 pulsaciones), energía más lenta.
 2. [x] Tocones fuera al construir encima. Herramientas con ranura propia: hacha (árboles y plantas) y pico (piedra y hierro). Recolectar: acercarse, «Recolectar», mantener pulsado, se rompe, se recoge.
 3. [x] Interfaz con el estilo del juego (sin fondo negro plano) y mejor navegación en bolsa, cofre y paneles.
+   Hecho y subido hasta aquí. Diseño decidido para lo que sigue:
+   - Noches (`src/noche.ts`, puro): día de 600 s (noche 440-580). `w.time` viaja en cada foto. Asedio desde la noche 2, ~55 % de las noches (por semilla), nunca más de 2 noches seguidas sin él, solo si hay base (≥6 piezas). Aviso al anochecer con dirección; 3 oleadas; premio en el centro de la base si se resiste; al amanecer los que queden se van.
+   - Enemigos `raid`: van a la pieza más cercana, pegan a jugadores a <7 m, rompen lo que les cierra el paso. `Build.hp` (sin él, entera), cambio `['h', clave, hp]`, `PieceInfo.hp`. Las estacas pinchan. Un cofre roto suelta un saco. Reparar: E junto a la pieza dañada, cuesta parte del material principal.
+   - Gemas: fuego, hielo, rayo, sangre, doble, onda. Una ranura por nivel de arma (I=1, II=2, III=3). `p.gems` (bolsa de gemas) y `p.set[arma]`. Pestaña «Gemas» en la bolsa. Salen de arcas y de enemigos.
+   - Nivel: xp por matar, recolectar, arcas y asedios. 12 talentos en 3 ramas (Marte, Minerva, Vulcano), reasignables gratis en la cama o pestaña «Talentos».
+   - Arpía (vuela por encima de los muros, se lanza en picado) y Minotauro (jefe, en una arena propia o ruina de anillo 2; embestida, pisotón, hachazo; suelta gema segura y sube la dificultad de los asedios).
 4. [ ] Fase 3: noches y asedios con aviso, piezas que se rompen y reparan; gemas; nivel y talentos; arpías y Minotauro.
 5. [ ] Fase 4: animaciones (hay armas en las que el brazo va al revés), sonido, modelos.
 6. [ ] Pulido general sin fin: rendimiento, modelos, recetas y piezas nuevas.

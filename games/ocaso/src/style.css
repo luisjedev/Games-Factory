@@ -36,8 +36,14 @@ canvas { position: fixed; inset: 0; width: 100%; height: 100%; }
 #party .out { opacity: .5; }
 #map { position: absolute; right: 22px; top: 20px; width: 186px; height: 186px; overflow: hidden; border: 3px solid var(--bronce); border-radius: 50%; box-shadow: 0 0 0 1px #4a2b10, inset 0 0 0 1px #4a2b10, 0 0 0 4px #e2bd74, 0 0 0 5px #4a2b10, 0 6px 16px #1b0d0680; }
 #map canvas, #panel canvas { position: static; display: block; width: 100%; height: auto; }
-#room { position: absolute; right: 22px; top: 222px; font-size: 15px; }
+#room { position: absolute; right: 22px; top: 232px; font-size: 15px; }
 #room b { font: 700 18px Cinzel, serif; letter-spacing: .14em; }
+#day { position: absolute; right: 74px; top: 196px; display: flex; align-items: center; gap: 7px; padding: 2px 12px 3px 8px; border: 2px solid var(--bronce); border-radius: 20px; background: var(--slot); font: 700 15px Cinzel, serif; color: #ffdf9e; }
+#day i { width: 16px; height: 16px; border-radius: 50%; background: #ffc14a; box-shadow: 0 0 8px #ffb52e; }
+#day.night i { background: none; box-shadow: inset -5px 2px 0 #cfdcff; transform: rotate(-20deg); }
+#raid { position: absolute; top: 20px; left: 50%; transform: translateX(-50%); padding: 7px 22px 8px; border: 2px solid var(--bronce); border-radius: 4px; background: #7a1d14ee; color: #ffe9c4; text-align: center; box-shadow: 0 6px 16px #1b0d0680; }
+#raid b { display: block; font: 700 19px/1.2 Cinzel, serif; }
+#raid span { font-size: 16px; }
 #title2 { position: absolute; top: 16%; width: 100%; text-align: center; animation: title 3.6s both; }
 #title2 b { display: block; font: 600 44px/1.15 Cinzel, serif; letter-spacing: .03em; color: #ffdf9e; }
 #title2 b::after { content: ''; display: block; width: 240px; height: 14px; margin: 6px auto 2px; background: var(--greca) center / 24px 14px repeat-x; filter: brightness(1.7); }
@@ -57,7 +63,7 @@ canvas { position: fixed; inset: 0; width: 100%; height: 100%; }
 #prompt .bar i { background: var(--teja); }
 #prompt.no { padding-left: 14px; font-size: 15px; }
 kbd { display: inline-block; min-width: 27px; margin-right: 9px; padding: 1px 7px; border: 1px solid #2a140a; border-bottom-width: 3px; border-radius: 4px; background: var(--slot); color: #ffe7b8; font: 700 14px/1.45 Alegreya, sans-serif; text-align: center; text-shadow: none; }
-#hud.panel :is(#goal, #center, #map, #prompt, #room) { visibility: hidden; }
+#hud.panel :is(#goal, #center, #map, #day, #prompt, #room) { visibility: hidden; }
 
 /* Casillas de armas, piezas y objetos */
 .slot, #pieces span, #weapons span, #tools span, .item {

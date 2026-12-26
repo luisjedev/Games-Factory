@@ -3,7 +3,7 @@ import { createEnemy, createPlayer, geometry, loadModels, poseEnemy, posePlayer,
 import { createFx } from './fx.ts';
 import { createBase } from './base.ts';
 import { createInput, gamepads, type Press } from './input.ts';
-import { PIECE_LIST, FOOD, pieceInfo, type Item } from './items.ts';
+import { ITEMS, PIECE_LIST, FOOD, pieceInfo, type Item } from './items.ts';
 import { moveFocus, type Way } from './focus.ts';
 import { Land, NODES, keyAt, spot, type NodeKind } from './land.ts';
 import { CODE_CHARS, CODE_LENGTH, cleanCode, joinRoom, openRoom, type Room } from './link.ts';
@@ -12,9 +12,10 @@ import { lifeMaterial, veil, wind } from './material.ts';
 import { readSave, type Save } from './save.ts';
 import { QUALITY, createStage, type Quality } from './scene.ts';
 import { mute, play, wake } from './sound.ts';
-import { KINDS, STEP, addPlayer, gatherTime, hurtPlayer, maxHp, newWorld, nodeAt, reachable, spawnEnemy, type Act, type Cmd, type Ev, type Kind } from './sim.ts';
+import { KINDS, STEP, addPlayer, canSleep, damaged, gatherTime, hurtPlayer, maxHp, newWorld, nodeAt, reachable, spawnEnemy, type Act, type Cmd, type Ev, type Kind } from './sim.ts';
 import { createTerrain } from './terrain.ts';
-import { createUi, type Prompt } from './ui.ts';
+import { createUi, heading8, type Prompt } from './ui.ts';
+import { DAY, dark, dayOf, raidOn } from './noche.ts';
 
 const $ = <T extends HTMLElement = HTMLElement>(s: string) => document.querySelector<T>(s)!;
 const canvas = $<HTMLCanvasElement>('canvas'), menu = $('#menu'), hud = $('#hud'), labels = $('#labels');
@@ -484,6 +485,20 @@ function react(e: Ev) {
   }
   if (e.k === 'got') { if (mine) { ui.got(e.who, e.n); play('got'); } return; }
   if (e.k === 'build' || e.k === 'unbuild') { fx.dust(e.x, e.z, 7, 1.1); play('build'); return; }
+  if (e.k === 'crack' || e.k === 'break') {
+    const near = view.me ? Math.hypot(view.me.x - e.x, view.me.z - e.z) < 24 : false;
+    fx.burst(e.x, 0.9, e.z, e.k === 'break' ? 26 : 8, '#a9764a', e.k === 'break' ? 6 : 4, 1.4, 1.5);
+    fx.dust(e.x, e.z, e.k === 'break' ? 14 : 3, e.k === 'break' ? 1.6 : 0.8);
+    if (near) play(e.k === 'break' ? 'crash' : 'thud');
+    if (e.k === 'break' && !near) ui.say('Están rompiendo tu base', 3);
+    return;
+  }
+  if (e.k === 'repair') { fx.burst(e.x, 1, e.z, 10, '#ffe2a0', 3, 0.8, 1.5); play('build'); return; }
+  if (e.k === 'warn') { ui.title('Se acerca un asedio', `Vendrán ${heading8(e.n)}. Prepara tu base`); play('horn'); return; }
+  if (e.k === 'wave') { ui.say(e.n === 1 ? '¡Ya están aquí!' : `Oleada ${e.n}`, 3); play('horn'); return; }
+  if (e.k === 'held') { ui.title('Asedio rechazado', 'Han dejado botín en la base'); play('clear'); return; }
+  if (e.k === 'dawn') { ui.title('Amanece', 'Los que quedaban han huido'); play('clear'); return; }
+  if (e.k === 'sleep') { ui.title(`Día ${dayOf(view.time)}`, `${mine ? 'Has' : `${e.who} ha`} dormido hasta el alba`); play('clear'); return; }
   if (e.k === 'craft' || e.k === 'eat') {
     if (mine) play(e.k);
     if (e.k === 'eat') fx.burst(e.x, 1.2, e.z, 10, '#9dff8a', 2.5, 0.8, 1.6);
@@ -584,13 +599,19 @@ function put() {
   placed = target;
 }
 
-/** Qué hay a mano y qué dice el aviso. */
-function handy(): [string, string] | null {
+/** Qué hay a mano, qué dice el aviso y, si hay que repararlo, qué cuesta. */
+function handy(): [key: string, text: string, cost?: string, no?: boolean] | null {
   const me = view.me;
   if (!me || me.act === 'down' || input.mode === 'obra' || !session) return null;
-  const key = reachable(land, me);
+  const key = reachable(land, me), worn = damaged(land, me);
+  // Lo roto se repara antes de usarse, pero no en plena pelea: ahí ese botón del mando es para rodar.
+  if (worn && (!key || key === worn.key) && !view.enemies.some((e) => Math.hypot(e.x - me.x, e.z - me.z) < 8)) {
+    const [[k, n]] = Object.entries(worn.cost) as [Item, number][];
+    return [worn.key, `Reparar: ${pieceInfo(land.builds.get(worn.key)!.piece).name.toLowerCase()}`, `${n} de ${ITEMS[k].toLowerCase()}`, (me.bag[k] ?? 0) < n];
+  }
   if (!key) return null;
   if (key.startsWith('arca|')) return [key, 'Abrir el arca'];
+  if (land.builds.get(key)!.piece === 'cama' && canSleep(view.time) && !view.raid) return [key, 'Dormir hasta el alba'];
   return key === me.bed ? null : [key, pieceInfo(land.builds.get(key)!.piece).use!];
 }
 /** Píxel de la pantalla de un punto del mundo, sin salirse por los bordes. */
@@ -608,7 +629,7 @@ function gatherable(): { i: number; ok: boolean; prompt: Prompt } | null {
   const { k, x, z } = land.nodes[i], at = above(x, z, NODES[k].soft ? 1.5 : 2.5), { tool, label } = NODES[k], ok = mine >= 0;
   return {
     i, ok, prompt: ok ? { at, text: 'Recolectar', note: label, k: me.act === 'rec' ? me.t / gatherTime(k, me.tools) : 0 }
-      : { at, text: `${label}: necesitas ${tool ? 'un pico' : 'un hacha'}`, note: ' ' },
+      : { at, text: `${label}: necesitas ${tool ? 'un pico' : 'un hacha'}`, note: '', no: true },
   };
 }
 const spotOf = (key: string) => { const c = key.startsWith('arca|') ? land.sites[Number(key.split('|')[1])].arca : spot(key); return above(c.x, c.z, 2); };
@@ -642,7 +663,8 @@ function press(k: Press) {
   if (k !== 'usar') return;
   if (!use) { if (gatherable()?.ok === false) { ui.say('Haz la herramienta en tu bolsa'); play('no'); } return; }
   const kind = land.builds.get(use[0])?.piece;
-  if (kind === 'taller' || kind === 'hoguera' || kind === 'cofre') ui.show(use[0]);
+  if (use[2]) doAct(['reparar', use[0]]);
+  else if (kind === 'taller' || kind === 'hoguera' || kind === 'cofre') ui.show(use[0]);
   else doAct(['usar', use[0]]);
 }
 
@@ -700,6 +722,7 @@ function draw(dt: number) {
       foes.set(e.id, a);
     }
     poseEnemy(a, e, dt);
+    if (!players.some((p) => Math.hypot(p.x - e.x, p.z - e.z) < 11)) a.warn!.visible = false; // el aviso es para esquivar
   }
   for (const m of arrows) m.count = 0;
   for (const s of shots) {
@@ -714,6 +737,7 @@ function draw(dt: number) {
   }
   for (const e of view.events) if (e.id > seenEvent) { seenEvent = e.id; react(e); }
   drawLoot(dt);
+  stage.dusk(dark(view.time), dt);
   terrain.update(me?.x ?? hero.x, me?.z ?? hero.z, dt, snapCamera);
   base.update(me, players, dt);
   veil.uVeil.value = me ? 1 : 0;
@@ -767,7 +791,7 @@ function tick(now: number, render: boolean) {
     input.usable = use !== null && !ui.open; // con un panel abierto, la A es de sus botones
     const node = use ? null : gatherable();
     input.gatherable = node?.ok === true && !ui.open;
-    ui.update(view, frozen ? 0 : dt, use ? { text: use[1], note: '', at: spotOf(use[0]) } : node?.prompt ?? null, input.device);
+    ui.update(view, frozen ? 0 : dt, use ? { text: use[1], note: use[2] ?? '', no: use[3], at: spotOf(use[0]) } : node?.prompt ?? null, input.device);
   }
   if (!menu.hidden) showHelp();
   fx.update(frozen ? 0 : dt);
@@ -879,6 +903,15 @@ if (testing) {
       spawn: (k: Kind, x: number, z: number) => { spawnEnemy(host().world, k, { x, z }).mad = true; },
       give: (bag: Record<string, number>, id = 0) => { const p = host().world.players.find((o) => o.id === id)!; p.bag = { ...p.bag, ...bag } as typeof p.bag; },
       gear: (up: number[], armor = 0, tools = [1, 1]) => { Object.assign(host().world.players[0], { up, armor, tools }); },
+      /** Pone el reloj a los segundos del día que se pidan. `raid`: con asedio seguro. */
+      hour: (h: number, raid = false) => {
+        const w = host().world;
+        w.time = Math.floor(w.time / DAY) * DAY + h;
+        if (!raid) { w.nights = dayOf(w.time); return; }
+        for (let d = 2; !raidOn(w.seed, d); d++) w.time = d * DAY + h;
+        w.time = Math.max(w.time, DAY + h);
+        w.nights = 0;
+      },
       sites: () => land.sites.map((s) => ({ name: s.name, x: s.x, z: s.z, arca: s.arca })),
       node: (k: string) => { const i = land.nodes.findIndex((n) => n.k === k && !land.gone.has(land.nodes.indexOf(n))); return { i, ...land.nodes[i] }; },
       /** Píxel de la pantalla donde se ve un punto del suelo. */
@@ -893,7 +926,7 @@ if (testing) {
       builds: session ? [...land.builds].map(([k, b]) => [k, b.piece]) : [], gone: session ? [...land.gone.keys()] : [], drops: view.drops.map((d) => ({ k: d.k, x: d.x, z: d.z })),
       players: view.players.map((p) => ({ id: p.id, name: p.name, x: p.x, z: p.z, w: p.w, hp: p.hp })),
       enemies: view.enemies.map((e) => ({ id: e.id, k: e.k, x: e.x, z: e.z, hp: e.hp, act: e.act })),
-      renderer: { ...stage.renderer.info.render, ...stage.renderer.info.memory },
+      time: view.time, raid: view.raid, renderer: { ...stage.renderer.info.render, ...stage.renderer.info.memory },
     }),
   });
 }

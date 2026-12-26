@@ -57,13 +57,15 @@ export type Node = Vec & { k: NodeKind; s: number; a: number };
 export type Prop = Vec & { name: string; a: number; r: number };
 export type Site = Vec & { name: string; r: number; ring: number; arca: Vec };
 export type Solid = Vec & { r: number; hx?: number; hz?: number; node?: number; build?: string; soft?: boolean; door?: boolean; low?: boolean };
-export type Build = { piece: Piece; rot: number; bag?: Bag };
+/** `hp`: lo que le queda a una pieza golpeada; sin él, está entera. */
+export type Build = { piece: Piece; rot: number; bag?: Bag; hp?: number };
 
 export type Change =
   | ['t', number] | ['r', number] // recurso agotado, recurso de vuelta
   | ['b', string, Piece, number] | ['x', string] | ['c', string, Bag] // pieza puesta, quitada, contenido de un cofre
-  | ['l', number] | ['e', number]; // arca vaciada, casilla explorada
-export type LandState = { g: [number, number][]; b: [string, Piece, number, Bag?][]; l: number[]; e: number[] };
+  | ['l', number] | ['e', number] // arca vaciada, casilla explorada
+  | ['h', string, number]; // aguante que le queda a una pieza
+export type LandState = { g: [number, number][]; b: [string, Piece, number, Bag?, number?][]; l: number[]; e: number[] };
 
 const NAMES = ['Foro hundido', 'Templo de Vesta', 'Termas viejas', 'Villa de Druso', 'Mausoleo sin nombre', 'Puesto de la Séptima', 'Santuario de Pan'];
 
@@ -267,6 +269,11 @@ export class Land {
     }
     return normal;
   }
+  /** Distancia de un punto al borde de una pieza. */
+  gap(key: string, p: Vec) {
+    const c = spot(key), r = pieceInfo(this.builds.get(key)!.piece).r;
+    return r ? dist(c, p) - r : dist(nearest({ ...c, r: 0 }, p), p);
+  }
   /** ¿Choca ahí una flecha? Pasan por encima de las estacas y de las matas. */
   blocks(p: Vec) {
     return this.near(p.x, p.z).some((o) => !o.soft && !o.low && (dist(nearest(o, p), p) < (o.hx ? 0.05 : o.r)));
@@ -312,6 +319,15 @@ export class Land {
     return [keyAt(piece, x, z), `m|${cell}`, keyAt('muro', x, z), `t|${cell}`, `s|${cell}`].find((k) => this.builds.has(k)) ?? null;
   }
 
+  /** Tejados que se han quedado sin ningún muro que los sujete, ni directamente ni a través de otros. */
+  loose() {
+    const left = new Set([...this.builds.keys()].filter((k) => k[0] === 't'));
+    const held = [...left].filter((k) => { const c = spot(k); return ROOF_SIDES(c.i, c.j).edges.some((e) => this.builds.has(e) && this.builds.get(e)!.piece !== 'estacas'); });
+    held.forEach((k) => left.delete(k));
+    while (held.length) { const c = spot(held.pop()!); for (const k of ROOF_SIDES(c.i, c.j).cells) if (left.delete(k)) held.push(k); }
+    return [...left];
+  }
+
   // --- Cambios y guardado ---
   apply(c: Change) {
     switch (c[0]) {
@@ -325,6 +341,7 @@ export class Land {
         break;
       }
       case 'c': { const b = this.builds.get(c[1]); if (b) b.bag = c[2]; break; }
+      case 'h': { const b = this.builds.get(c[1]); if (b) b.hp = c[2] < (pieceInfo(b.piece).hp ?? 0) ? c[2] : undefined; break; }
       case 'l': this.looted.add(c[1]); break;
       case 'e': this.seen.add(c[1]); break;
     }
@@ -339,7 +356,7 @@ export class Land {
   save(): LandState {
     return {
       g: [...this.gone], l: [...this.looted], e: [...this.seen],
-      b: [...this.builds].map(([k, b]) => (b.bag ? [k, b.piece, b.rot, b.bag] : [k, b.piece, b.rot])),
+      b: [...this.builds].map(([k, b]) => (b.hp ? [k, b.piece, b.rot, b.bag ?? {}, b.hp] : b.bag ? [k, b.piece, b.rot, b.bag] : [k, b.piece, b.rot])),
     };
   }
   /** Admite datos de un archivo o de la red: lo que no encaja se ignora. */
@@ -348,6 +365,7 @@ export class Land {
     for (const g of list(s.g)) if (this.nodes[g?.[0]]) this.gone.set(g[0], Number.isFinite(g[1]) ? g[1] : Infinity);
     for (const b of list(s.b)) if (isPiece(b?.[1]) && fits(b[1], b[0]) && !this.builds.has(b[0])) {
       this.place(b[0], { piece: b[1], rot: Math.abs(Math.trunc(Number(b[2]) || 0)) % 4, bag: b[1] === 'cofre' ? cleanBag(b[3]) : undefined });
+      if (Number(b[4]) > 0) this.apply(['h', b[0], Number(b[4])]);
     }
     for (const i of list(s.l)) if (this.sites[i]) this.looted.add(i);
     for (const i of list(s.e)) if (Number.isInteger(i)) this.seen.add(i);

@@ -2,7 +2,8 @@
 import { COLORS } from './actors.ts';
 import { FOOD, ITEMS, PIECE_LIST, TOOLS, pieceInfo, recipes, type Bag, type Item, type Piece, type Station } from './items.ts';
 import { SEEN, seenAt, spot, type Land } from './land.ts';
-import { WEAPONS, maxHp, maxSt, RESPAWN, type Act, type Player } from './sim.ts';
+import { WAVES, WEAPONS, maxHp, maxSt, RESPAWN, type Act, type Player } from './sim.ts';
+import { DUSK, NIGHT, dayOf, hour } from './noche.ts';
 import { focusable } from './focus.ts';
 import type { View } from './net.ts';
 import { CHART, type Terrain } from './terrain.ts';
@@ -17,8 +18,10 @@ function el(tag: string, cls = '', content = '') {
   return e;
 }
 const ROMAN = ['', 'I', 'II', 'III'];
+/** Rumbo en palabras, con el norte arriba en la pantalla. */
+export const heading8 = (a: number) => ['por el sur', 'por el sureste', 'por el este', 'por el noreste', 'por el norte', 'por el noroeste', 'por el oeste', 'por el suroeste'][((Math.round((a - Math.PI / 4) / (Math.PI / 4)) % 8) + 8) % 8];
 /** Aviso de lo que hay a mano. `k`: progreso de lo que se hace manteniendo el botón. */
-export type Prompt = { text: string; note: string; k?: number; at: { x: number; y: number } };
+export type Prompt = { text: string; note: string; k?: number; /** Falta algo para poder hacerlo. */ no?: boolean; at: { x: number; y: number } };
 export type Device = 'teclado' | 'mando';
 const KEY = {
   usar: { teclado: 'E', mando: 'A' }, obra: { teclado: 'B', mando: 'Cruceta ↑' }, comer: { teclado: 'F', mando: 'Cruceta ↓' }, bolsa: { teclado: 'Tab', mando: 'Vista' },
@@ -117,6 +120,16 @@ export function createUi(icon: (name: string) => string, pieceIcon: (p: Piece) =
     }
     for (const [k, b] of land.builds) if (b.piece === 'cama') { const p = spot(k); mark(p.x, p.z, k === view.me?.bed ? '#ff8a5c' : '#c9b89a', 5, 'casa'); }
     for (const d of view.drops) if (d.k === 'saco') mark(d.x, d.z, d.name === view.me?.name ? '#ff5a44' : '#d0ae78', 5, 'punto');
+    if (view.raid) { // por dónde viene el asedio: una flecha roja en el borde, o en su sitio si cabe
+      const [a, b] = put(view.raid.x + Math.sin(view.raid.a) * 27, view.raid.z + Math.cos(view.raid.a) * 27), far = Math.hypot(a - half, b - half), k = Math.min(1, (half - 16) / far);
+      g.save();
+      g.translate(half + (a - half) * k, half + (b - half) * k);
+      g.rotate(Math.PI * 1.75 - view.raid.a);
+      g.beginPath(); g.moveTo(0, 9); g.lineTo(8, -7); g.lineTo(0, -3); g.lineTo(-8, -7); g.closePath();
+      g.fillStyle = '#e0301e'; g.strokeStyle = '#3b0d08'; g.lineWidth = 2;
+      g.fill(); g.stroke();
+      g.restore();
+    }
     for (const p of view.players) {
       const me = p.id === view.me?.id, [a, b] = put(p.x, p.z);
       g.save();
@@ -305,8 +318,21 @@ export function createUi(icon: (name: string) => string, pieceIcon: (p: Piece) =
     if (!built.has('hoguera')) return `Construye una hoguera (${key}) para cocinar: comer sube tu vida`;
     if (!built.has('cama')) return `Construye una cama (${key}) y úsala: volverás ahí al caer`;
     if (!me.up[1] && !me.up[2]) return 'Haz una lanza o un arco en el taller. Los lobos dan cuero';
+    if (![...l.builds.values()].some((b) => b.piece === 'estacas' || b.piece === 'muro')) return `Cerca tu base con estacas (${key}): algunas noches la atacan`;
     const left = l.sites.length - l.looted.size;
     return left ? `Explora las ruinas: ${left === 1 ? 'queda 1 arca' : `quedan ${left} arcas`} con hierro` : 'Has saqueado todas las ruinas. Mejora tu base y tus armas';
+  }
+
+  /** Hora del día y marcha del asedio. */
+  function clock({ time, raid }: View) {
+    const h = hour(time), night = h >= DUSK;
+    text($('#day b'), `Día ${dayOf(time)}`);
+    $('#day').classList.toggle('night', night);
+    $('#raid').hidden = !raid;
+    if (!raid) return;
+    const left = Math.max(0, Math.ceil(raid.wave ? raid.t : h < NIGHT ? NIGHT - h : raid.t));
+    text($('#raid b'), raid.wave ? `Oleada ${raid.wave} de ${WAVES}` : 'Asedio en camino');
+    text($('#raid span'), raid.wave ? `${raid.left === 1 ? 'Queda 1 enemigo' : `Quedan ${raid.left} enemigos`}${raid.wave < WAVES ? ` · siguiente en ${left} s` : ''}` : `Llegan en ${left} s ${heading8(raid.a)}`);
   }
 
   let mapIn = 0;
@@ -353,12 +379,13 @@ export function createUi(icon: (name: string) => string, pieceIcon: (p: Piece) =
         if (use) { text($('#prompt kbd'), KEY.usar[device]); text($('#prompt span'), use.text); text($('#prompt small'), use.note); fill($('#prompt .bar'), use.k ?? 0); }
         $('#prompt').classList.toggle('hold', use?.k !== undefined);
         if (use) $('#prompt').style.transform = `translate(${use.at.x.toFixed(1)}px, ${use.at.y.toFixed(1)}px) translate(-50%, -100%)`;
-        $('#prompt').classList.toggle('no', use?.k === undefined && Boolean(use?.note));
-        $('#prompt kbd').hidden = use?.k === undefined && Boolean(use?.note);
+        $('#prompt').classList.toggle('no', Boolean(use?.no));
+        $('#prompt kbd').hidden = Boolean(use?.no);
         const i = land.sites.findIndex((s) => Math.hypot(s.x - me.x, s.z - me.z) < s.r + 1);
         if (i !== inSite) { inSite = i; if (i >= 0) title(land.sites[i].name, land.looted.has(i) ? 'Ya saqueado' : land.sites[i].ring > 1 ? 'Muy vigilado' : 'Vigilado'); }
         if ((mapIn -= dt) <= 0) { mapIn = 0.1; clouds(); drawMap(mini, me.x, me.z, 2.4, view, false); }
       }
+      clock(view);
       drawPanel(view);
       const others = players.filter((p) => p.id !== me?.id);
       for (const [id, e] of party) if (!others.some((p) => p.id === id)) { e.remove(); party.delete(id); }
