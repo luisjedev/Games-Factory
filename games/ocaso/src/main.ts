@@ -19,7 +19,7 @@ import { lifeMaterial, veil, wind } from './material.ts';
 import { readSave, type Save } from './save.ts';
 import { QUALITY, createStage, type Quality } from './scene.ts';
 import { ambience, play as sound, setSound, wake, type Sound } from './sound.ts';
-import { AID, GREED, NEED, PASS, abed, angleDiff, angleTo, biting, kin, isBoss, castSpot, type Vec, KINDS, STEP, addPlayer, canSleep, damaged, gatherTime, hurtPlayer, maxFood, maxHp, moveOf, newWorld, nodeAt, reachable, promote, spawnEnemy, type Act, type Cmd, type Enemy, type Ev, type Kind, type Player } from './sim.ts';
+import { AID, GREED, NEED, PASS, RESPAWN, abed, angleDiff, angleTo, biting, kin, isBoss, castSpot, type Vec, KINDS, STEP, addPlayer, canSleep, damaged, gatherTime, hurtPlayer, maxFood, maxHp, moveOf, newWorld, nodeAt, reachable, promote, spawnEnemy, type Act, type Cmd, type Enemy, type Ev, type Kind, type Player } from './sim.ts';
 import { RARITIES, rarityOf } from './rareza.ts';
 import { createTerrain } from './terrain.ts';
 import { createUi, heading8, type Prompt } from './ui.ts';
@@ -799,7 +799,7 @@ function press(k: Press) {
     if (!ui.open || input.device === 'teclado') ui.vote(k === 'necesidad' ? NEED : k === 'codicia' ? GREED : PASS);
     return;
   }
-  if (me.act === 'down') return;
+  if (me.act === 'down') { if (k === 'usar' && me.t >= RESPAWN) doAct(['revivir']); return; }
   if ((k === 'mapa' || k === 'equipo' || k === 'talentos') && ui.open !== k) { setBuilding(false); return ui.show(k); }
   if (ui.open) { if (k === 'bolsa' || k === 'usar' || k === 'mapa' || k === 'equipo' || k === 'talentos') closePanel(); return; }
   if (k === 'obra') return setBuilding(input.mode !== 'obra');
@@ -995,9 +995,10 @@ function tick(now: number, render: boolean) {
     // Un cambio de la isla se nota aquí: lo talado cae con su evento y lo que vuelve a crecer reaparece.
     if (land.looted.size !== lootedSize) { lootedSize = land.looted.size; land.sites.forEach((_, i) => terrain.show(-1 - i)); }
     if (land.gone.size !== goneSize) { goneSize = land.gone.size; for (let i = 0; i < land.nodes.length; i++) if (land.gone.has(i) !== goneSeen.has(i)) { if (land.gone.has(i)) goneSeen.add(i); else goneSeen.delete(i); terrain.show(i); } }
+    if (view.me?.act === 'down' && input.mode === 'obra') setBuilding(false); // caído, la A es de revivir
     building();
     const use = handy();
-    input.usable = use !== null && !ui.open; // con un panel abierto, la A es de sus botones
+    input.usable = (use !== null || view.me?.act === 'down') && !ui.open; // con un panel abierto, la A es de sus botones
     const node = use ? null : gatherable();
     input.gatherable = node?.ok === true && !ui.open;
     ui.update(view, frozen ? 0 : dt, fallen() ?? (use ? { text: use[1], note: use[2] ?? '', no: use[3], at: spotOf(use[0]) } : node?.prompt ?? null), input.device);

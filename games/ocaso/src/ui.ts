@@ -555,6 +555,7 @@ export function createUi(icon: (name: string, custom?: THREE.BufferGeometry) => 
   const cards = new Map<number, { e: HTMLElement; sign: string }>(), chosen = new Set<number>(), WORDS = ['Pasa', 'Codicia', 'Necesidad'];
   const VOTES = [[NEED, 'Necesidad', '3', '←'], [GREED, 'Codicia', '4', '→'], [PASS, 'Pasar', '5', 'R3']] as const;
   let ask: number | null = null; // el que responden las teclas
+  $('#down button').addEventListener('click', () => act(['revivir']));
   function cast(id: number, v: number) { if (!chosen.has(id) && act(['tirar', id, v])) chosen.add(id); }
   function rolls(view: View, device: Device) {
     const me = view.me?.id ?? -1, open = (r: Roll) => r.win === undefined && r.v[r.who.indexOf(me)] === -1 && !chosen.has(r.id);
@@ -665,7 +666,13 @@ export function createUi(icon: (name: string, custom?: THREE.BufferGeometry) => 
         });
         tools.forEach((e, i) => { e.classList.toggle('none', !me.tools[i]); text(e.lastElementChild!, ROMAN[me.tools[i]]); });
         $('#down').hidden = me.act !== 'down';
-        text($('#down small'), me.aid > 0 ? 'Te están levantando…' : `Vuelves en ${Math.max(0, Math.ceil(RESPAWN - me.t))}. ${view.players.some((p) => p.id !== me.id && p.act !== 'down' && Math.hypot(p.x - me.x, p.z - me.z) < 40) ? 'Un compañero puede levantarte si se queda a tu lado' : 'Tu bolsa se queda donde has caído'}.`);
+        if (me.act === 'down') {
+          const wait = Math.ceil(RESPAWN - me.t), mate = view.players.some((p) => p.id !== me.id && p.act !== 'down' && Math.hypot(p.x - me.x, p.z - me.z) < 40);
+          text($('#down small'), me.aid > 0 ? 'Te están levantando…' : mate ? 'Un compañero puede levantarte si se queda a tu lado' : 'Tu bolsa se queda donde has caído');
+          $<HTMLButtonElement>('#down button').disabled = wait > 0;
+          text($('#down kbd'), KEY.usar[device]);
+          text($('#down span'), wait > 0 ? `Revivir en ${wait}` : 'Revivir');
+        }
         const food = JSON.stringify(me.food.map((f) => [f.k, Math.ceil(f.t / 60)]));
         if (food !== foodSign) {
           foodSign = food;

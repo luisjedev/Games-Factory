@@ -32,8 +32,8 @@ export const SWING = 0.78;
 const SWING_REST = 0.3; // lo que sigue la animación tras el último, para que se vea clavarse
 const SWING_ROOM = 1; // sitio que pide la herramienta delante del recurso
 export const SWING_HIT = 0.62; // en qué parte de cada uno llega el golpe
-/** Segundos en el suelo: con un compañero cerca, el doble, para que le dé tiempo a levantarte quedándose a tu lado `AID` segundos. */
-export const RESPAWN = 12, AID = 2.5;
+/** Segundos en el suelo hasta poder pedir `revivir` (nunca es automático), y los que tarda en levantarte un compañero a tu lado. */
+export const RESPAWN = 3, AID = 2.5;
 
 export type Move = {
   /** `free`: desde aquí se puede encadenar otro golpe o salir andando; `lunge`: metros de avance. */
@@ -497,7 +497,7 @@ export function hurtPlayer(w: World, p: Player, dmg: number, a: number, by?: Ene
   if (p.hp === 0) {
     p.act = 'down';
     p.aid = 0;
-    p.t = w.players.some((o) => o !== p && o.act !== 'down' && dist(o, p) < 40) ? 0 : RESPAWN / 2;
+    p.t = 0;
     emit(w, 'down', p, 0, String(p.id));
     if (Object.keys(p.bag).length) { // lo que llevaba se queda donde ha caído
       dropSack(w, p, { tag: p.tag, name: p.name, bag: p.bag });
@@ -1240,14 +1240,15 @@ function populate(w: World) {
   for (let n = kind === 'lobo' ? 1 + Math.floor(rand(w) * (far > 45 ? 3 : 2)) : 1; n > 0; n--) spawnEnemy(w, kind, freeSpot(w, at, 0, 2.5) ?? at);
 }
 
-/** En el suelo: un compañero que se quede quieto a su lado lo levanta ahí mismo; si no, vuelve a su cama. */
+/** En el suelo: un compañero que se quede quieto a su lado lo levanta ahí mismo; si no, espera a que pida `revivir`, que lo lleva a su cama. */
 function lying(w: World, p: Player) {
   const mate = w.players.find((o) => o !== p && (o.act === 'idle' || o.act === 'cub') && dist(o, p) < 2);
+  p.t += STEP;
   p.aid = Math.max(0, p.aid + (mate ? STEP : -STEP));
   if (p.aid >= AID) {
     Object.assign(p, { act: 'idle', t: 0, aid: 0, hp: Math.round(maxHp(p) * 0.4), st: maxSt(p), inv: 2, mx: 0, mz: 0, vx: 0, vz: 0, q: 0, qt: 0 });
     emit(w, 'aid', p, 0, p.name, mate!.id);
-  } else if (!mate && (p.t += STEP) > RESPAWN) revive(w, p);
+  }
 }
 
 function revive(w: World, p: Player) {
@@ -1269,6 +1270,7 @@ export type Act =
   | ['tirar', number, number] // reparto y elección: `NEED`, `GREED` o `PASS`
   | ['saco', number] | ['soltar', number] // recoger el saco de otro, y dejar en el suelo uno de los que lleva
   | ['levantar'] // de la cama
+  | ['revivir'] // caído, pasados `RESPAWN` segundos
   | ['pescar'] // lanza el sedal y, cuando pica, lo recoge
   | ['talento', Talent] | ['olvidar', Tree] // olvidar devuelve todos los puntos de ese árbol
   | ['equipar', number, Slot] | ['guardar', Slot] | ['deshacer', number] | ['mejorar', string, Slot | number]; // número: lugar entre lo suelto
@@ -1351,6 +1353,11 @@ export function act(w: Pick<World, 'land'> & Partial<World>, p: Player, a: Act, 
     const r = w.rolls?.find((o) => o.id === x), i = r?.who.indexOf(p.id) ?? -1;
     if (!r || i < 0 || r.win !== undefined || r.v[i] >= 0 || ![PASS, GREED, NEED].includes(y as number)) return 'Ya está repartido';
     if (!dry) r.v[i] = y as number;
+    return null;
+  }
+  if (kind === 'revivir') {
+    if (p.act !== 'down' || p.t < RESPAWN) return 'Ahora no';
+    if (!dry) revive(real, p);
     return null;
   }
   if (p.act === 'down') return 'Ahora no';

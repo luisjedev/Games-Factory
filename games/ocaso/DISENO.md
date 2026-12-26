@@ -7,7 +7,7 @@ Supervivencia isométrica 3D en línea, 1-4 jugadores. Referentes: Valheim (estr
 - Mundo persistente generado por semilla; biomas de dificultad creciente, un jefe en cada uno.
 - Sin clases. Cuentan el arma, las gemas engarzadas (efectos, tipo Path of Exile pero simple) y los talentos: nivel + árbol común de 25-30, reasignable.
 - Supervivencia ligera: la comida sube vida y energía, no se muere de hambre.
-- Al morir reapareces en la base y tu botín queda donde caíste.
+- Al morir no se revive solo: a los 3 s se habilita el botón «Revivir» (E o A), que te lleva a la base, y tu botín queda donde caíste.
 - Base con piezas en cuadrícula. Algunas noches la atacan, con aviso; escala con jefes vencidos y jugadores. Las piezas se rompen y se reparan.
 - El anfitrión guarda el mundo y los datos de todos, para reanudar otro día. Exportar e importar la partida.
 - **Solo PC: teclado y ratón, o mando. Nada táctil ni para móvil.**
