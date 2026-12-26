@@ -1,11 +1,11 @@
 # Ocaso: cuentas, amigos y cooperativo en la nube (26-12-2026)
 
-**Estado:** hechas la pantalla de carga y la entrada con Google (`src/cuenta.ts`); el juego pide cuenta solo cuando Google esté activado en Supabase, y hasta entonces deja jugar sin ella. Los mundos siguen en `localStorage`: faltan tablas, amigos y anfitrión rotatorio. Lo de «Abierto» se confirma con el usuario antes de programarlo.
+**Estado:** hechas la pantalla de carga y la entrada con Google (`src/cuenta.ts`); Google está activado y abierto a cualquiera, así que el juego pide cuenta; si Supabase no responde (caído o en pausa), deja jugar sin ella. Los mundos siguen en `localStorage`: faltan tablas, amigos y anfitrión rotatorio. Lo de «Abierto» se confirma con el usuario antes de programarlo.
 
 ## Supabase
 - Proyecto `ocaso`, ref `xjquuizwmhzftsjufgdz`, París. Contraseña de la base en `games/ocaso/.env.local` (fuera de git).
 - El navegador lleva la clave pública: **toda tabla nueva nace con RLS y sus reglas**.
-- Solo se entra con Google. Para activarlo hacen falta id y secreto de un cliente OAuth de Google Cloud, con vuelta a `https://xjquuizwmhzftsjufgdz.supabase.co/auth/v1/callback`; los pone el usuario en el panel de Supabase.
+- Solo se entra con Google. El cliente OAuth es «Ocaso web», con vuelta a `https://xjquuizwmhzftsjufgdz.supabase.co/auth/v1/callback`; su secreto está solo en el panel de Supabase y lo cambia el usuario.
 - Google Cloud: proyecto `ocaso-518917`. Exige la política de privacidad `public/privacidad.html`: **actualizarla al guardar algo nuevo** (mundos en la nube, amigos).
 - Vueltas permitidas: `https://games-factory-six.vercel.app/ocaso/**` y `http://localhost:5188/**`. Otro dominio hay que añadirlo.
 - **`supabase config push` aplica sin preguntar** y pisa con los valores por defecto todo lo que no diga el `config.toml` (relajó el correo y apagaría Google). Cambiar ajustes en el panel.
