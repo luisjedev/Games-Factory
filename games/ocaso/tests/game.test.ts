@@ -1125,6 +1125,25 @@ test('el invitado construye, ve lo de los demás y al volver conserva lo suyo', 
   assert.deepEqual([...back.land.builds.keys()].sort(), [...host.land.builds.keys()].sort());
 });
 
+test('el invitado pesca con retraso en la red', () => {
+  const { host, guest, go } = pair(() => 5);
+  go(60);
+  const beto = host.world.players[1];
+  beto.tools = [0, 0, 1];
+  beto.x = 60 + host.land.shore(60, 0) - 2; beto.z = 0;
+  beto.x += host.land.shore(beto.x, 0) - 2;
+  go(30);
+  assert.equal(guest.act(['pescar']), null);
+  go(30);
+  assert.equal(guest.view(1).me!.act, 'pesca');
+  for (let k = 0; k < 900 && !biting(guest.view(1).me!); k++) go(1);
+  go(20); // lo que se tarda en reaccionar
+  guest.act(['pescar']);
+  go(30);
+  assert.equal(beto.bag.pescado, 1);
+  assert.equal(guest.view(1).me!.act, 'idle');
+});
+
 test('quien vuelve antes de notarse el corte recupera lo suyo, y nadie entra como el anfitrión', () => {
   const host = new HostSession({ id: 'mundo-1', name: 'M', seed: 5 }, 'Ana');
   const join = (key: string) => {

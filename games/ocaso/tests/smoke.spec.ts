@@ -353,6 +353,17 @@ test('se maneja entero con un mando de Xbox', async ({ page }) => {
   await expect(page.locator('#panel')).toBeHidden();
   await press(13);
   await expect.poll(async () => (await player()).food.length).toBe(1);
+
+  // Pescar: A en la orilla lanza, y A otra vez al picar saca el pez.
+  await hook(page, 'calm');
+  await hook(page, 'gear', { arma1: ['espada'] }, [], [1, 1, 3]);
+  await hook(page, 'place', 150, 160);
+  await frames(page); await frames(page);
+  await press(0);
+  await expect.poll(async () => (await player()).act).toBe('pesca');
+  await page.locator('#hud, body').getByText('¡Ha picado! Tira').first().waitFor({ timeout: 15_000 });
+  await press(0);
+  await expect.poll(async () => (await player()).bag.pescado ?? 0).toBeGreaterThan(0);
 });
 
 /** Crea una sala en una página y entra desde otra. */

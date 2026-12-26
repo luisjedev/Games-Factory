@@ -15,7 +15,7 @@ import { lifeMaterial, veil, wind } from './material.ts';
 import { readSave, type Save } from './save.ts';
 import { QUALITY, createStage, type Quality } from './scene.ts';
 import { ambience, play as sound, setSound, wake, type Sound } from './sound.ts';
-import { AID, angleDiff, angleTo, biting, castSpot, type Vec, KINDS, STEP, addPlayer, canSleep, damaged, gatherTime, hurtPlayer, maxHp, moveOf, newWorld, nodeAt, reachable, promote, spawnEnemy, type Act, type Cmd, type Enemy, type Ev, type Kind } from './sim.ts';
+import { AID, angleDiff, angleTo, biting, castSpot, type Vec, KINDS, STEP, addPlayer, canSleep, damaged, gatherTime, hurtPlayer, maxFood, maxHp, moveOf, newWorld, nodeAt, reachable, promote, spawnEnemy, type Act, type Cmd, type Enemy, type Ev, type Kind } from './sim.ts';
 import { createTerrain } from './terrain.ts';
 import { createUi, heading8, type Prompt } from './ui.ts';
 import { DAY, dark, dayOf, raidOn } from './noche.ts';
@@ -689,6 +689,7 @@ function handy(): [key: string, text: string, cost?: string, no?: boolean] | nul
   const me = view.me;
   if (!me || me.act === 'down' || input.mode === 'obra' || !session) return null;
   if (me.act === 'rec') return null;
+  if (me.act === 'pesca') return ['pesca', biting(me) ? '¡Ha picado! Tira' : 'Espera a que pique'];
   // Entre un árbol y un taller, la tecla es para lo que esté más cerca y de frente.
   const off = (o: Vec, r: number) => dist(o, me) - r - 0.7 * Math.cos(angleDiff(angleTo(me, o), me.a));
   const node = land.nodes[nodeAt(land, me, me.tools)], gap = node ? off(node, NODES[node.k].r) : Infinity;
@@ -701,7 +702,6 @@ function handy(): [key: string, text: string, cost?: string, no?: boolean] | nul
     return [worn.key, `Reparar: ${pieceInfo(land.builds.get(worn.key)!.piece).name.toLowerCase()}`, `${n} de ${ITEMS[k].toLowerCase()}`, (me.bag[k] ?? 0) < n];
   }
   if (!key && !node && !worn) {
-    if (me.act === 'pesca') return ['pesca', biting(me) ? '¡Ha picado! Tira' : 'Espera a que pique'];
     if (me.tools[ROD] && me.act === 'idle' && castSpot(land, me) && !view.enemies.some((e) => e.mad && dist(e, me) < 8)) return ['pesca', 'Pescar'];
   }
   if (!key) return null;
@@ -743,7 +743,7 @@ function press(k: Press) {
   if (k === 'comer') {
     // Lo que más alimente y aún no se haya comido; si no, lo que haga falta reponer.
     const foods = (Object.keys(FOOD) as Item[]).filter((f) => me.bag[f]).sort((a, b) => FOOD[b]!.hp - FOOD[a]!.hp);
-    const pick = foods.find((f) => !me.food.some((o) => o.k === f) && me.food.length < 2) ?? foods.find((f) => me.food.some((o) => o.k === f)) ?? foods[0];
+    const pick = foods.find((f) => !me.food.some((o) => o.k === f) && me.food.length < maxFood(me)) ?? foods.find((f) => me.food.some((o) => o.k === f)) ?? foods[0];
     if (pick) doAct(['comer', pick]); else ui.say('No tienes comida: busca higos o asa carne');
     return;
   }
