@@ -44,9 +44,9 @@ export type Move = {
 export type Weapon = { name: string; combo: Move[]; special: Move; cost: number; guard?: boolean };
 const TAU = Math.PI * 2;
 const sword: Move[] = [
-  { dur: 0.75, hits: [0.18], free: 0.42, dmg: 18, range: 2.3, arc: 2.2, lunge: 0.6, push: 2, walk: 0.3 },
-  { dur: 0.75, hits: [0.17], free: 0.42, dmg: 18, range: 2.3, arc: 2.2, lunge: 0.6, push: 2, walk: 0.3 },
-  { dur: 1.16, hits: [0.35], free: 0.78, dmg: 39, range: 2.6, arc: 2, lunge: 0.9, push: 6, heavy: true, walk: 0.1 },
+  { dur: 0.65, hits: [0.15], free: 0.36, dmg: 16, range: 2.3, arc: 2.2, lunge: 0.6, push: 2, walk: 0.3 },
+  { dur: 0.65, hits: [0.15], free: 0.36, dmg: 16, range: 2.3, arc: 2.2, lunge: 0.6, push: 2, walk: 0.3 },
+  { dur: 1, hits: [0.3], free: 0.67, dmg: 35, range: 2.6, arc: 2, lunge: 0.9, push: 6, heavy: true, walk: 0.1 },
 ];
 const far = { range: 0, arc: 0, lunge: 0, arrows: 1 };
 export const WEAPONS: Weapon[] = [
@@ -54,48 +54,48 @@ export const WEAPONS: Weapon[] = [
   {
     name: 'Lanza', cost: 45,
     combo: [
-      { dur: 0.85, hits: [0.22], free: 0.53, dmg: 24, range: 3.5, arc: 0.7, lunge: 0.5, push: 2.5, walk: 0.25 },
-      { dur: 0.85, hits: [0.21], free: 0.53, dmg: 24, range: 3.5, arc: 0.7, lunge: 0.5, push: 2.5, walk: 0.25 },
-      { dur: 1.29, hits: [0.39], free: 0.92, dmg: 45, range: 3.4, arc: 3.4, lunge: 0.4, push: 6.5, heavy: true, walk: 0.1 },
+      { dur: 0.73, hits: [0.19], free: 0.46, dmg: 22, range: 3.5, arc: 0.7, lunge: 0.5, push: 2.5, walk: 0.25 },
+      { dur: 0.73, hits: [0.18], free: 0.46, dmg: 22, range: 3.5, arc: 0.7, lunge: 0.5, push: 2.5, walk: 0.25 },
+      { dur: 1.11, hits: [0.34], free: 0.79, dmg: 40, range: 3.4, arc: 3.4, lunge: 0.4, push: 6.5, heavy: true, walk: 0.1 },
     ],
-    special: { dur: 1.12, hits: [0.27, 0.48, 0.68], free: 0.92, dmg: 19, range: 3.2, arc: 0.95, lunge: 2.2, push: 3, heavy: true, walk: 0 },
+    special: { dur: 0.96, hits: [0.23, 0.41, 0.58], free: 0.79, dmg: 19, range: 3.2, arc: 0.95, lunge: 2.2, push: 3, heavy: true, walk: 0 },
   },
   {
     name: 'Arco', cost: 45,
     combo: [
-      { ...far, dur: 0.88, hits: [0.27], free: 0.58, dmg: 21, push: 2, walk: 0.5 },
-      { ...far, dur: 0.88, hits: [0.27], free: 0.58, dmg: 21, push: 2, walk: 0.5 },
-      { ...far, dur: 1.19, hits: [0.42], free: 0.85, dmg: 39, push: 5, heavy: true, walk: 0.35 },
+      { ...far, dur: 0.76, hits: [0.23], free: 0.5, dmg: 19, push: 2, walk: 0.5 },
+      { ...far, dur: 0.76, hits: [0.23], free: 0.5, dmg: 19, push: 2, walk: 0.5 },
+      { ...far, dur: 1.02, hits: [0.36], free: 0.73, dmg: 35, push: 5, heavy: true, walk: 0.35 },
     ],
-    special: { dur: 1.33, hits: [0.51], free: 0.95, dmg: 15, range: 0, arc: 0.8, lunge: 0, push: 4, arrows: 5, heavy: true, walk: 0.15 },
+    special: { dur: 1.14, hits: [0.44], free: 0.82, dmg: 15, range: 0, arc: 0.8, lunge: 0, push: 4, arrows: 5, heavy: true, walk: 0.15 },
   },
   {
     name: 'Doble espada', cost: 45,
     combo: [
-      { dur: 0.61, hits: [0.14], free: 0.32, dmg: 14, range: 2.1, arc: 2.1, lunge: 0.55, push: 1.4, walk: 0.4 },
-      { dur: 0.61, hits: [0.14], free: 0.32, dmg: 14, range: 2.1, arc: 2.1, lunge: 0.55, push: 1.4, walk: 0.4 },
-      { dur: 0.61, hits: [0.14], free: 0.34, dmg: 15, range: 2.1, arc: 2.1, lunge: 0.55, push: 1.4, walk: 0.4 },
-      { dur: 1.05, hits: [0.26, 0.38], free: 0.71, dmg: 18, range: 2.4, arc: 2.6, lunge: 0.9, push: 4, heavy: true, walk: 0.15 },
+      { dur: 0.52, hits: [0.12], free: 0.28, dmg: 13, range: 2.1, arc: 2.1, lunge: 0.55, push: 1.4, walk: 0.4 },
+      { dur: 0.52, hits: [0.12], free: 0.28, dmg: 13, range: 2.1, arc: 2.1, lunge: 0.55, push: 1.4, walk: 0.4 },
+      { dur: 0.52, hits: [0.12], free: 0.29, dmg: 14, range: 2.1, arc: 2.1, lunge: 0.55, push: 1.4, walk: 0.4 },
+      { dur: 0.9, hits: [0.22, 0.33], free: 0.61, dmg: 16, range: 2.4, arc: 2.6, lunge: 0.9, push: 4, heavy: true, walk: 0.15 },
     ],
-    special: { dur: 1.26, hits: [0.24, 0.48, 0.71], free: 0.99, dmg: 15, range: 2.7, arc: TAU, lunge: 0.9, push: 2.5, heavy: true, walk: 0.55 },
+    special: { dur: 1.08, hits: [0.21, 0.41, 0.61], free: 0.85, dmg: 15, range: 2.7, arc: TAU, lunge: 0.9, push: 2.5, heavy: true, walk: 0.55 },
   },
   {
     name: 'Espadón', cost: 50,
     combo: [
-      { dur: 1.15, hits: [0.36], free: 0.73, dmg: 40, range: 3.1, arc: 2.7, lunge: 0.7, push: 5, heavy: true, walk: 0.15 },
-      { dur: 1.15, hits: [0.34], free: 0.73, dmg: 40, range: 3.1, arc: 2.7, lunge: 0.7, push: 5, heavy: true, walk: 0.15 },
-      { dur: 1.4, hits: [0.47], free: 0.98, dmg: 68, range: 3.4, arc: 1.7, lunge: 0.9, push: 8, heavy: true, walk: 0.05 },
+      { dur: 1.03, hits: [0.32], free: 0.66, dmg: 37, range: 3.1, arc: 2.7, lunge: 0.7, push: 5, heavy: true, walk: 0.15 },
+      { dur: 1.03, hits: [0.31], free: 0.66, dmg: 37, range: 3.1, arc: 2.7, lunge: 0.7, push: 5, heavy: true, walk: 0.15 },
+      { dur: 1.26, hits: [0.42], free: 0.88, dmg: 63, range: 3.4, arc: 1.7, lunge: 0.9, push: 8, heavy: true, walk: 0.05 },
     ],
-    special: { dur: 1.38, hits: [0.57], free: 1.05, dmg: 52, range: 3.7, arc: TAU, lunge: 0.6, push: 8, heavy: true, quake: true, walk: 0 },
+    special: { dur: 1.24, hits: [0.51], free: 0.95, dmg: 52, range: 3.7, arc: TAU, lunge: 0.6, push: 8, heavy: true, quake: true, walk: 0 },
   },
   {
     name: 'Bastón', cost: 50,
     combo: [
-      { ...far, dur: 0.85, hits: [0.26], free: 0.56, dmg: 18, push: 1.5, orb: 0.9, walk: 0.45 },
-      { ...far, dur: 0.85, hits: [0.26], free: 0.56, dmg: 18, push: 1.5, orb: 0.9, walk: 0.45 },
-      { ...far, dur: 1.22, hits: [0.41], free: 0.85, dmg: 31, push: 4, orb: 1.8, heavy: true, walk: 0.3 },
+      { ...far, dur: 0.73, hits: [0.22], free: 0.48, dmg: 16, push: 1.5, orb: 0.9, walk: 0.45 },
+      { ...far, dur: 0.73, hits: [0.22], free: 0.48, dmg: 16, push: 1.5, orb: 0.9, walk: 0.45 },
+      { ...far, dur: 1.05, hits: [0.35], free: 0.73, dmg: 28, push: 4, orb: 1.8, heavy: true, walk: 0.3 },
     ],
-    special: { ...far, dur: 1.42, hits: [0.63], free: 1.05, dmg: 44, push: 7, orb: 3.1, heavy: true, walk: 0.1 },
+    special: { ...far, dur: 1.22, hits: [0.54], free: 0.9, dmg: 44, push: 7, orb: 3.1, heavy: true, walk: 0.1 },
   },
 ];
 
