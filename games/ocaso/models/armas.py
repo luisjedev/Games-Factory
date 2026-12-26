@@ -56,11 +56,11 @@ m.objeto("lanza", ao=0.4, alcance=0.1, lejos=0)
 m = Figura()  # arco: se sujeta en el centro y dispara hacia +X
 a = np.linspace(-1, 1, 33)
 arco = np.stack([0.02 - 0.30 * np.abs(a) ** 1.9 + 0.11 * suave(0.82, 1.0, np.abs(a)), 0 * a, a * 0.68], 1)
-m.tubo(arco, 0.013 + 0.017 * (1 - np.abs(a)) ** 0.6, mezcla(np.broadcast_to(rgb("#9a5a2c"), (33, 3)), np.broadcast_to(rgb("#4d2a18"), (33, 3)), suave(0.5, 1, np.abs(a))), seg=12)
-m.tubo([(0.018, 0, z) for z in np.linspace(-0.09, 0.09, 5)], 0.036, CUERO, seg=14)
+m.tubo(arco, 0.017 + 0.019 * (1 - np.abs(a)) ** 0.6, mezcla(np.broadcast_to(rgb("#c07a3c"), (33, 3)), np.broadcast_to(rgb("#e2b87a"), (33, 3)), suave(0.5, 1, np.abs(a))), seg=12)
+m.tubo([(0.018, 0, z) for z in np.linspace(-0.09, 0.09, 5)], 0.042, rgb("#b3281c"), seg=14)
 for z in (-0.1, 0.1, -0.66, 0.66):
     x = np.interp(z, a * 0.68, arco[:, 0])
-    m.esfera((x, 0, z), (0.032, 0.032, 0.022), ORO, n=8, m=12, brillo=1.0)
+    m.esfera((x, 0, z), (0.045, 0.045, 0.024), ORO, n=8, m=12, brillo=1.0)
 m.objeto("arco", ao=0.4, alcance=0.1, lejos=0)
 
 
