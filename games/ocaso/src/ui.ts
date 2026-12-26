@@ -30,6 +30,10 @@ const KEY = {
 };
 
 export function createUi(icon: (name: string, custom?: THREE.BufferGeometry) => string, pieceIcon: (p: Piece) => string, terrain: Terrain, act: (a: Act) => boolean, portrait: (me: Player) => HTMLCanvasElement) {
+  // La interfaz está medida para 800 px de alto: en monitores mayores crece con la ventana.
+  const fit = () => document.documentElement.style.setProperty('--ui', Math.max(1, Math.min(2.5, innerHeight / 800, innerWidth / 1280)).toFixed(3));
+  fit();
+  addEventListener('resize', fit);
   const icons = new Map<string, string>();
   for (const k of [...Object.keys(ITEMS), ...GEM_LIST]) icons.set(k, icon(`item_${k}`));
   for (const k of ['hacha', 'pico']) icons.set(k, icon(k));
@@ -495,7 +499,7 @@ export function createUi(icon: (name: string, custom?: THREE.BufferGeometry) => 
         $('#prompt').hidden = !use;
         if (use) { text($('#prompt kbd'), KEY.usar[device]); text($('#prompt span'), use.text); text($('#prompt small'), use.note); fill($('#prompt .bar'), use.k ?? 0); }
         $('#prompt').classList.toggle('hold', use?.k !== undefined);
-        if (use) $('#prompt').style.transform = `translate(${use.at.x.toFixed(1)}px, ${use.at.y.toFixed(1)}px) translate(-50%, -100%)`;
+        if (use) $('#prompt').style.transform = `translate(calc(${use.at.x.toFixed(1)}px / var(--ui)), calc(${use.at.y.toFixed(1)}px / var(--ui))) translate(-50%, -100%)`;
         $('#prompt').classList.toggle('no', Boolean(use?.no));
         $('#prompt kbd').hidden = Boolean(use?.no);
         const i = land.sites.findIndex((s) => Math.hypot(s.x - me.x, s.z - me.z) < s.r + 1);
