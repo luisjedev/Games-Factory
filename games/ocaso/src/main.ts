@@ -459,7 +459,7 @@ let snapCamera = true, far = 28;
 let lastAct = 'idle';
 
 /** Barra de vida sobre un enemigo herido. El jefe tiene la suya arriba. */
-const lives = new Map<number, HTMLElement>(), TALL: Record<Kind, number> = { lobo: 1.75, satiro: 2.3, legionario: 2.6, arpia: 2.4, ciervo: 2.5, minotauro: 0 };
+const lives = new Map<number, HTMLElement>(), TALL: Record<Kind, number> = { lobo: 1.75, satiro: 2.3, legionario: 2.6, arpia: 2.4, ciervo: 2.5, jabali: 2, minotauro: 0 };
 function life(e: Enemy, dt: number) {
   let el = lives.get(e.id);
   if (e.hp >= e.top || e.hp <= 0 || e.k === 'minotauro' || dt <= 0) { if (dt > 0 && el) { el.remove(); lives.delete(e.id); } return; }
@@ -509,7 +509,7 @@ function react(e: Ev) {
     if (e.k === 'fell' && !hard && !soft) play('fell');
     return;
   }
-  if (e.k === 'got') { if (mine) { ui.got(e.who, e.n); if (isGem(e.who)) { ui.title(GEMS[e.who].name, 'Engárzala en un arma desde la bolsa'); play('gem'); } else play('got'); } return; }
+  if (e.k === 'got') { if (mine) { ui.got(e.who, e.n); if (isGem(e.who)) { ui.title(GEMS[e.who].name, 'Engárzala en un arma: pestaña Gemas'); play('gem'); } else play('got'); } return; }
   if (e.k === 'build' || e.k === 'unbuild') { fx.dust(e.x, e.z, 7, 1.1); play('build'); return; }
   if (e.k === 'burn') { fx.number(e.x, e.z, String(e.n), 'burn'); return; }
   if (e.k === 'zap') { const [x, z] = e.who.split('|').map(Number); fx.bolt(e.x, e.z, x, z); play('zap'); return; }
@@ -804,11 +804,11 @@ function draw(dt: number) {
       stage.scene.add(a.root);
       foes.set(e.id, a);
     }
-    if (e.act === 'wind' && a.act !== 'wind') { if (e.k === 'arpia') sound('screech', e.x, e.z); else if (e.k === 'lobo') sound('growl', e.x, e.z); }
+    if (e.act === 'wind' && a.act !== 'wind') { if (e.k === 'arpia') sound('screech', e.x, e.z); else if (e.k === 'lobo' || e.k === 'jabali') sound('growl', e.x, e.z); }
     a.act = e.act;
     poseEnemy(a, e, dt);
     life(e, dt);
-    if (e.k !== 'arpia') walk(a, e.x, e.z, e.act === 'move' || (e.k === 'minotauro' && e.act === 'atk'), e.k === 'minotauro' ? 'stomp' : 'step');
+    if (e.k !== 'arpia') walk(a, e.x, e.z, e.act === 'move' || ((e.k === 'minotauro' || e.k === 'jabali') && e.act === 'atk'), e.k === 'minotauro' ? 'stomp' : 'step');
     a.mat.u.uCold.value += ((e.cold > 0 ? 1 : 0) - a.mat.u.uCold.value) * (1 - Math.exp(-dt * 10));
     if ((e.burn > 0 || e.cold > 0) && Math.random() < dt * 14) fx.ail(e.x, e.z, e.burn > 0, e.cold > 0);
     if (!players.some((p) => Math.hypot(p.x - e.x, p.z - e.z) < 11)) a.warn!.visible = false; // el aviso es para esquivar
@@ -911,7 +911,7 @@ setBusy(false); // antes de home(): un botón desactivado no recibe el foco
 home();
 // Compila de antemano los shaders de la pelea: si no, el primer enemigo da un tirón. No se liberan a propósito.
 {
-  const warm: THREE.Object3D[] = [createPlayer(0).root, ...(['lobo', 'satiro', 'legionario', 'arpia', 'minotauro', 'ciervo'] as const).map((k) => {
+  const warm: THREE.Object3D[] = [createPlayer(0).root, ...(['lobo', 'satiro', 'legionario', 'arpia', 'minotauro', 'ciervo', 'jabali'] as const).map((k) => {
     const a = createEnemy(k);
     a.warn!.visible = true;
     return a.root;

@@ -555,6 +555,27 @@ test('en la mesa la comida dura más, y luego no se acorta', () => {
   assert.equal(p.food[0].t, 900);
 });
 
+test('el jabalí que falla y choca queda aturdido y recibe más; si acierta, no', () => {
+  const w = arena(), p = w.players[0];
+  const charge = (wall: boolean) => {
+    w.enemies = []; w.events = [];
+    Object.assign(p, { x: 0, z: 0, hp: 100, inv: 0, act: 'idle' });
+    const e = spawnEnemy(w, 'jabali', { x: 0.98, z: 5 });
+    Object.assign(e, { mad: true, act: 'atk', t: 0, a: Math.PI });
+    if (wall) { p.x = 6; w.land.apply(['b', 'h|0|0', 'sillar', 0]); }
+    run(w, 0.7);
+    return e;
+  };
+  charge(false);
+  assert.equal(p.hp, 76, 'de frente, te lleva por delante');
+  const e = charge(true);
+  assert.equal(e.act, 'stun');
+  assert.equal(p.hp, 100);
+  const hp = e.hp;
+  hurtEnemy(w, e, { dmg: 20, push: 0 }, 0);
+  assert.equal(hp - e.hp, 30);
+});
+
 test('el ciervo huye de quien se acerca, no ataca y se calma lejos', () => {
   const w = arena(), p = w.players[0];
   Object.assign(p, { x: 0, z: 0 });

@@ -110,7 +110,7 @@ export type Player = Vec & {
 const KEEP = ['x', 'z', 'hp', 'w', 'kills', 'bag', 'eq', 'pack', 'hand', 'food', 'bed', 'tools', 'gems', 'xp', 'tal'] as const;
 /** Lo que se guarda de un jugador entre partidas. */
 export type SavedPlayer = Pick<Player, (typeof KEEP)[number]>;
-export type Kind = 'lobo' | 'satiro' | 'legionario' | 'arpia' | 'minotauro' | 'ciervo';
+export type Kind = 'lobo' | 'satiro' | 'legionario' | 'arpia' | 'minotauro' | 'ciervo' | 'jabali';
 export type EnemyAct = 'move' | 'wind' | 'atk' | 'rest' | 'stun';
 export type Enemy = Vec & {
   id: number; k: Kind; a: number; hp: number; act: EnemyAct; t: number;
@@ -153,6 +153,7 @@ export const KINDS: Record<Kind, Strike & { hp: number; r: number; speed: number
   satiro: { hp: 48, r: 0.5, speed: 3.9, near: 10, wind: 0.65, atk: 0.15, rest: 1.3, dmg: 14, range: 0, arc: 0, dash: 0 },
   legionario: { hp: 105, r: 0.6, speed: 2.7, near: 2.3, wind: 0.68, atk: 0.22, rest: 0.9, dmg: 22, range: 2.8, arc: 2, dash: 0 },
   arpia: { hp: 38, r: 0.5, speed: 4.6, near: 6.5, wind: 0.6, atk: 0.46, rest: 1.25, dmg: 15, range: 1.15, arc: TAU, dash: 18 },
+  jabali: { hp: 92, r: 0.62, speed: 3.5, near: 8, wind: 0.8, atk: 0.75, rest: 1.1, dmg: 24, range: 1.25, arc: TAU, dash: 14 }, // embiste en línea recta: si se estampa, queda aturdido
   ciervo: { hp: 34, r: 0.5, speed: 7.4, near: 0, wind: 1, atk: 0, rest: 0.4, dmg: 0, range: 0, arc: 0, dash: 0 }, // no ataca: huye
   minotauro: {
     hp: 2000, r: 1.05, speed: 3.3, near: 3.4, wind: 0.8, atk: 0.24, rest: 0.8, dmg: 26, range: 4.1, arc: 2.5, dash: 0,
@@ -418,7 +419,7 @@ export function hurtPlayer(w: World, p: Player, dmg: number, a: number, by?: Ene
 
 const LOOT: Record<Kind, [Item, number][]> = {
   lobo: [['cuero', 1], ['carne', 1]], satiro: [['carne', 1], ['higo', 1], ['cuero', 1]], legionario: [['hierro', 2]],
-  ciervo: [['carne', 2], ['cuero', 1]], arpia: [['fibra', 2], ['carne', 1]], minotauro: [['hierro', 9], ['cuero', 6]],
+  jabali: [['carne', 2], ['cuero', 2]], ciervo: [['carne', 2], ['cuero', 1]], arpia: [['fibra', 2], ['carne', 1]], minotauro: [['hierro', 9], ['cuero', 6]],
 };
 export function drop(w: World, at: Vec, k: Drop['k'], n: number): Drop {
   const a = rand(w) * TAU, d: Drop = { id: w.nextId++, x: at.x + Math.sin(a) * 0.7, z: at.z + Math.cos(a) * 0.7, k, n, t: 0, v: 0 };
@@ -456,11 +457,11 @@ export function hurtEnemy(w: World, e: Enemy, hit: { dmg: number; push: number; 
   const shielded = e.k === 'legionario' && (e.act === 'move' || e.act === 'wind') && !hit.heavy
     && Math.abs(angleDiff(a + Math.PI, e.a)) < 1.1;
   const boss = e.k === 'minotauro';
-  const dmg = shielded ? Math.ceil(hit.dmg * 0.2) : boss && e.act === 'stun' ? Math.round(hit.dmg * 1.5) : hit.dmg; // aturdido, recibe más
+  const dmg = shielded ? Math.ceil(hit.dmg * 0.2) : (boss || e.k === 'jabali') && e.act === 'stun' && e.t < 0 ? Math.round(hit.dmg * 1.5) : hit.dmg; // aturdido, recibe más
   e.hp -= dmg;
   anger(w, e);
   emit(w, shielded ? 'block' : 'hit', e, dmg, e.k, p?.id);
-  const push = hit.push * (boss ? 0.06 : e.k === 'legionario' ? 0.5 : 1) * (shielded ? 0.3 : 1);
+  const push = hit.push * (boss ? 0.06 : e.k === 'legionario' || e.k === 'jabali' ? 0.5 : 1) * (shielded ? 0.3 : 1);
   e.vx += Math.sin(a) * push;
   e.vz += Math.cos(a) * push;
   if (e.hp <= 0) {
@@ -490,7 +491,7 @@ function gain(w: World, who: Player[], xp: number) {
     emit(w, 'level', p, n, String(p.id), p.id);
   }
 }
-const XP: Record<Kind, number> = { ciervo: 4, lobo: 8, satiro: 11, legionario: 20, arpia: 12, minotauro: 220 };
+const XP: Record<Kind, number> = { ciervo: 4, jabali: 16, lobo: 8, satiro: 11, legionario: 20, arpia: 12, minotauro: 220 };
 function slain(w: World, e: Enemy, a: number, p?: Player) {
   emit(w, 'die', e, a, e.k, p?.id);
   gain(w, w.players.filter((o) => dist(o, e) < 30), XP[e.k]); // todo el grupo que esté cerca
@@ -511,7 +512,7 @@ function slain(w: World, e: Enemy, a: number, p?: Player) {
   if (rand(w) < GEM_LUCK[e.k] * (1 + (p ? statsFor(p).luck : 0))) drop(w, e, pickGem(w), 1);
   if (e.k === 'legionario' && rand(w) < 0.1) dropGear(w, e, 'hierro', 1);
 }
-const GEM_LUCK: Record<Kind, number> = { ciervo: 0, lobo: 0.02, satiro: 0.04, legionario: 0.07, arpia: 0.05, minotauro: 0 };
+const GEM_LUCK: Record<Kind, number> = { ciervo: 0, jabali: 0.05, lobo: 0.02, satiro: 0.04, legionario: 0.07, arpia: 0.05, minotauro: 0 };
 /** Una gema al azar, entre las que menos tiene el grupo: así no salen siempre las mismas. */
 function pickGem(w: World): Gem {
   const count = (g: Gem) => w.players.reduce((n, p) => n + (p.gems[g] ?? 0) + [...Object.values(p.eq), ...p.pack].filter((o) => o?.g?.includes(g)).length, 0) + w.drops.filter((d) => d.k === g).length;
@@ -744,9 +745,9 @@ function stepEnemy(w: World, e: Enemy) {
   e.vz *= 0.88;
   if (flies && e.act !== 'rest' && e.act !== 'stun') return; // en el aire no choca con nada
   const n = w.land.collide(e, K.r, false);
-  if (n && boss && e.act === 'atk' && e.mv === 1 && !e.hit && e.t > 0.08) { // se estampa: es el momento de pegarle
+  if (n && ((boss && e.mv === 1) || e.k === 'jabali') && e.act === 'atk' && !e.hit && e.t > 0.08) { // se estampa: es el momento de pegarle
     setAct(e, 'stun');
-    e.t = -2.4;
+    e.t = boss ? -2.4 : -1.8;
     emit(w, 'stagger', e);
   }
   if (n && e.act === 'move') { // rodea el obstáculo en vez de empujarlo
@@ -905,7 +906,7 @@ function populate(w: World) {
   const at = freeSpot(w, p, 20, 27), wild = w.enemies.filter((e) => e.site < 0 && !e.raid && e.k !== 'ciervo' && dist(e, p) < 40).length;
   if (!at || Math.hypot(at.x, at.z) < 26 || wild >= 3 + Math.floor(far / 40) || alive.some((o) => dist(o, at) < 18)) return;
   if (land.sites.some((o) => dist(o, at) < o.r + 6) || [...land.builds.keys()].some((k) => dist(spot(k), at) < 14)) return;
-  const k = rand(w), kind: Kind = far > 70 && k < 0.2 ? 'legionario' : far > 55 && k < 0.36 ? 'arpia' : far > 40 && k < 0.5 ? 'satiro' : 'lobo';
+  const k = rand(w), kind: Kind = far > 70 && k < 0.2 ? 'legionario' : far > 55 && k < 0.36 ? 'arpia' : far > 40 && k < 0.5 ? 'satiro' : far > 32 && k < 0.68 ? 'jabali' : 'lobo';
   for (let n = kind === 'lobo' ? 1 + Math.floor(rand(w) * (far > 45 ? 3 : 2)) : 1; n > 0; n--) spawnEnemy(w, kind, freeSpot(w, at, 0, 2.5) ?? at);
 }
 

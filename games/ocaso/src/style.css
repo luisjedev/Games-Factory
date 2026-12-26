@@ -116,6 +116,7 @@ kbd { display: inline-block; min-width: 27px; margin-right: 9px; padding: 1px 7p
 #why:empty { display: none; }
 #keys { font-size: 15px; color: var(--tinta2); }
 #down { position: absolute; top: 32%; width: 100%; text-align: center; font: 600 46px Cinzel, serif; }
+body:has(#down:not([hidden])) #labels { visibility: hidden; }
 #down small { display: block; font: 500 19px Alegreya, serif; }
 #net { position: absolute; top: 76px; width: 100%; text-align: center; color: #ffcf5a; }
 

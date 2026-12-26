@@ -50,7 +50,7 @@ type Mark = { size: [number, number]; arc?: number };
 const sector = (s: Strike): Mark => ({ size: [s.range + 0.3, 0], arc: s.arc });
 const [chopB, runB, slamB] = KINDS.minotauro.moves!;
 const MARKS: Record<Kind, Mark[]> = {
-  ciervo: [{ size: [0.1, 0.1] }], lobo: [{ size: [4.6, 1.1] }], satiro: [{ size: [11, 0.2] }], legionario: [sector(KINDS.legionario)], arpia: [{ size: [KINDS.arpia.dash * KINDS.arpia.atk + 0.8, 1.2] }],
+  ciervo: [{ size: [0.1, 0.1] }], jabali: [{ size: [KINDS.jabali.dash * KINDS.jabali.atk + 1, 1.5] }], lobo: [{ size: [4.6, 1.1] }], satiro: [{ size: [11, 0.2] }], legionario: [sector(KINDS.legionario)], arpia: [{ size: [KINDS.arpia.dash * KINDS.arpia.atk + 0.8, 1.2] }],
   minotauro: [sector(chopB), { size: [runB.dash * runB.atk + 1, 2.4] }, sector(slamB)],
 };
 const telegraphMat = ({ size, arc = 0 }: Mark) => new THREE.ShaderMaterial({
@@ -185,7 +185,7 @@ export function createEnemy(k: Kind): Actor {
   if (k === 'satiro') a.held.right = item('jabalina', a);
   a.root.traverse((o) => { if (o instanceof THREE.SkinnedMesh && o.name.endsWith('_ojos')) { o.material = eyeGlow; o.castShadow = false; } });
   if (k === 'minotauro') { a.held.right = item('labrys', a); a.rig.reach = -0.26; }
-  const size = { legionario: 1.12, minotauro: 1.85, arpia: 1.08, ciervo: 1, lobo: 1, satiro: 1 }[k];
+  const size = { legionario: 1.12, minotauro: 1.85, arpia: 1.08, ciervo: 1, jabali: 1.12, lobo: 1, satiro: 1 }[k];
   a.root.scale.setScalar(size);
   a.warns = telegraphs[k].map((shape, i) => {
     const m = new THREE.Mesh(shape, telegraphMat(MARKS[k][i]));
@@ -397,7 +397,7 @@ export function poseEnemy(a: Actor, foe: Enemy, dt: number) {
   a.warn.visible = wind > 0;
   // Se llena según se acerca el golpe y da un destello justo antes.
   a.warn.material.uniforms.uT.value = wind;
-  if (foe.k === 'lobo' || foe.k === 'ciervo') { poseWolf(a, foe, wind, atk, dt); return; }
+  if (foe.k === 'lobo' || foe.k === 'ciervo' || foe.k === 'jabali') { poseWolf(a, foe, wind, atk, dt); return; }
 
   if (foe.k === 'arpia') { poseHarpy(a, foe, wind, atk, dt); return; }
 
@@ -478,7 +478,14 @@ function poseWolf(a: Actor, foe: Enemy, wind: number, atk: number, dt: number) {
     if (graze) { g.chest = -0.16; rate = 5; }
     if (foe.mad) g.y += Math.max(0, s) * 0.16 * go;
   }
-  if (wind) { // se agazapa, enseñando los dientes
+  if (foe.k === 'jabali' && (wind || foe.act === 'atk')) { // escarba con la pata y embiste con la cabeza baja
+    g.head = -0.45;
+    g.tail = 1.1;
+    if (wind) {
+      const paw = Math.sin(foe.t * 15);
+      Object.assign(g, { y: -0.08 * wind, x: -0.14 * wind, pitch: -0.1 * wind, feet: [0.3 + paw * 0.2, 0.05 + Math.max(0, paw) * 0.14, 0.3, 0.05, -0.42, 0.05, -0.42, 0.05] });
+    } else rate = 40;
+  } else if (wind) { // se agazapa, enseñando los dientes
     Object.assign(g, { y: -0.2 * wind, x: -0.2 * wind, pitch: 0.12 * wind, chest: -0.22 * wind, head: 0.05, jaw: 0.45 * wind, tail: 0.9 });
     g.feet = [0.42, 0.05, 0.4, 0.05, -0.42, 0.05, -0.36, 0.05];
   } else if (foe.act === 'atk') {
