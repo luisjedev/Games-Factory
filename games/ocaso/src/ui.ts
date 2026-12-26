@@ -1,7 +1,7 @@
 // Interfaz durante la partida: barras, bolsa, mapa, avisos, construcción y paneles de taller, cocina y cofre.
 import { COLORS, gearShape } from './actors.ts';
 import { ARMS, FAMILIES, GEAR, PACK, ROMAN, SLOTS, SLOT_NAMES, fitsSlot, gearName, gearNote, homeOf, isGear, make, statsOf, tellStats, upgradeCost, type Family, type Gear, type Slot } from './equipo.ts';
-import { FOOD, GEMS, GEM_LIST, ITEMS, MAX_LEVEL, POWER, PIECE_LIST, TOOLS, nameOf, pieceInfo, recipes, type Bag, type Gem, type Item, type Piece, type Station } from './items.ts';
+import { FOOD, GEMS, GEM_LIST, ITEMS, MAX_LEVEL, POWER, PIECE_LIST, TOOLS, foodNote, nameOf, pieceInfo, recipes, type Bag, type Gem, type Item, type Piece, type Station } from './items.ts';
 import { SEEN, seenAt, spot, type Land } from './land.ts';
 import { WAVES, maxHp, maxSt, specialCost, statsFor, RESPAWN, type Act, type Player } from './sim.ts';
 import { BRANCHES, TALENTS, TOP_LEVEL, inBranch, levelOf, pointsLeft, whyNot, type Branch } from './talentos.ts';
@@ -256,9 +256,8 @@ export function createUi(icon: (name: string, custom?: THREE.BufferGeometry) => 
     for (let i = keys.length; i < room; i++) g.append(el('div', 'slot free'));
     return g;
   }
-  const foodNote = (k: Item) => {
-    const f = FOOD[k];
-    return f ? `Pulsa para comer: +${f.hp} de vida${f.st ? ` y +${f.st} de energía` : ''} durante ${f.time / 60} min` : k === 'carne' ? 'Cruda no se come: ásala en una hoguera' : 'Material para construir y fabricar';
+  const bagNote = (k: Item) => {
+    return FOOD[k] ? `Pulsa para comer: ${foodNote(k)}` : k === 'carne' ? 'Cruda no se come: ásala en una hoguera' : 'Material para construir y fabricar';
   };
 
   function drawPanel(view: View) {
@@ -297,7 +296,7 @@ export function createUi(icon: (name: string, custom?: THREE.BufferGeometry) => 
       gear.append(
         ...TOOLS.map((t, i) => worn(t.id, t.name, `${t.use}. Se usa sola y se mejora en el taller`, me.tools[i], 'Se hace a mano, aquí mismo')),
       );
-      list.append(heading('Herramientas'), gear, heading('Llevas'), grid(me.bag, foodNote, (k) => { if (FOOD[k]) act(['comer', k]); }, 14));
+      list.append(heading('Herramientas'), gear, heading('Llevas'), grid(me.bag, bagNote, (k) => { if (FOOD[k]) act(['comer', k]); }, 14));
       body.append(list);
     } else if (key === 'equipo') {
       const doll = el('div', 'doll'), column = (names: Slot[]) => { const c = el('div'); c.append(...names.map(place)); return c; };

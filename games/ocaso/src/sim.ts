@@ -197,6 +197,8 @@ export const specialCost = (p: Pick<Player, 'w' | 'tal'>) => WEAPONS[p.w].cost *
 const rollCost = (p: Player) => ROLL.cost * (p.tal.includes('reflejos') ? 0.67 : 1);
 export const maxHp = (p: Body) => p.food.reduce((n, f) => n + FOOD[f.k]!.hp, MAX_HP + Math.round(statsFor(p).hp));
 export const maxSt = (p: Body) => p.food.reduce((n, f) => n + FOOD[f.k]!.st, MAX_ST + Math.round(statsFor(p).st));
+/** Lo que suman las comidas a una cualidad. */
+const fed = (p: Pick<Player, 'food'>, k: 'dmg' | 'regen') => p.food.reduce((n, f) => n + (FOOD[f.k]![k] ?? 0), 0);
 export const weaponOf = (p: Pick<Player, 'eq' | 'hand'>) => p.eq[ARMS[p.hand]]!;
 
 export function addPlayer(w: World, id: number, name: string, saved?: SavedPlayer): Player {
@@ -252,7 +254,7 @@ export function stepPlayer(p: Player, cmd: Cmd, land: Land): Blow[] {
   const out: Blow[] = [];
   p.inv = Math.max(0, p.inv - STEP);
   if (p.act === 'down') return out;
-  if ((p.wait = Math.max(0, p.wait - STEP)) <= 0) p.st = Math.min(maxSt(p), p.st + REGEN * (1 + statsFor(p).regen) * (p.act === 'cub' ? 0.4 : 1) * STEP);
+  if ((p.wait = Math.max(0, p.wait - STEP)) <= 0) p.st = Math.min(maxSt(p), p.st + REGEN * (1 + statsFor(p).regen + fed(p, 'regen')) * (p.act === 'cub' ? 0.4 : 1) * STEP);
   p.gap = Math.max(0, p.gap - STEP);
 
   const len = Math.hypot(cmd.x, cmd.z);
@@ -575,7 +577,7 @@ function defend(w: World) {
 }
 
 function strike(w: World, p: Player, move: Move) {
-  const arm = weaponOf(p), m = { ...move, dmg: Math.round(move.dmg * POWER[arm.n] * (1 + statsFor(p).dmg) * (bannered(w.land, p) ? 1.1 : 1)) };
+  const arm = weaponOf(p), m = { ...move, dmg: Math.round(move.dmg * POWER[arm.n] * (1 + statsFor(p).dmg + fed(p, 'dmg')) * (bannered(w.land, p) ? 1.1 : 1)) };
   if (m.quake) emit(w, 'quake', p, m.range, '', p.id);
   if (m.arrows) {
     for (let i = 0; i < m.arrows; i++) {

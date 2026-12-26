@@ -449,6 +449,27 @@ test('las seis armas hieren con el ataque normal y con el especial', () => {
   }
 });
 
+test('la brocheta da daño y el vino devuelve antes la energía', () => {
+  const blow = (food: 'brocheta' | null) => {
+    const w = arena(), p = w.players[0];
+    if (food) { p.bag = { [food]: 1 }; assert.equal(act(w, p, ['comer', food]), null); }
+    const e = spawnEnemy(w, 'legionario', { x: p.x, z: p.z + 1.6 });
+    e.act = 'rest'; e.t = 9; e.a = 0; // de espaldas, sin escudo por medio
+    run(w, 0.4, { b: 1 });
+    return e.top - e.hp;
+  };
+  const plain = blow(null);
+  assert.ok(plain > 0 && blow('brocheta') > plain);
+  const rest = (food: 'vino' | null) => {
+    const w = arena(), p = w.players[0];
+    if (food) { p.bag = { vino: 1 }; act(w, p, ['comer', food]); }
+    p.st = 0; p.wait = 0;
+    run(w, 1);
+    return p.st;
+  };
+  assert.ok(rest('vino') > rest(null) * 1.25);
+});
+
 test('escorpión, huerto y estandarte hacen lo suyo', () => {
   const w = arena(), p = w.players[0];
   p.bag = { ...rich };

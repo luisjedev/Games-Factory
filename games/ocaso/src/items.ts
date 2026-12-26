@@ -1,18 +1,24 @@
 // Objetos, piezas de construcción y recetas. Solo datos y cuentas, sin estado.
 export const ITEMS = {
   madera: 'Madera', piedra: 'Piedra', fibra: 'Fibra', hierro: 'Hierro', cuero: 'Cuero',
-  higo: 'Higos', carne: 'Carne cruda', asado: 'Carne asada', guiso: 'Guiso',
+  higo: 'Higos', carne: 'Carne cruda', asado: 'Carne asada', guiso: 'Guiso', brocheta: 'Brocheta de Marte', vino: 'Vino dulce',
 } as const;
 export type Item = keyof typeof ITEMS;
 export type Bag = Partial<Record<Item, number>>;
 export const isItem = (k: unknown): k is Item => typeof k === 'string' && Object.hasOwn(ITEMS, k);
 
-/** Lo que se puede comer: cura al momento y sube los máximos durante `time` segundos. */
-export const FOOD: Partial<Record<Item, { heal: number; hp: number; st: number; time: number }>> = {
+/** Lo que se puede comer: cura al momento y sube los máximos durante `time` segundos. `dmg` y `regen`: daño y vuelta de la energía, en tanto por uno. */
+export const FOOD: Partial<Record<Item, { heal: number; hp: number; st: number; dmg?: number; regen?: number; time: number }>> = {
   higo: { heal: 12, hp: 10, st: 0, time: 240 },
   asado: { heal: 30, hp: 30, st: 10, time: 600 },
   guiso: { heal: 45, hp: 35, st: 40, time: 900 },
+  brocheta: { heal: 20, hp: 15, st: 0, dmg: 0.12, time: 480 },
+  vino: { heal: 5, hp: 0, st: 20, regen: 0.3, time: 480 },
 };
+export function foodNote(k: Item) {
+  const f = FOOD[k]!, parts = [f.hp && `+${f.hp} de vida`, f.st && `+${f.st} de energía`, f.dmg && `${Math.round(f.dmg * 100)} % más de daño`, f.regen && `la energía vuelve un ${Math.round(f.regen * 100)} % más rápido`].filter(Boolean);
+  return `${parts.join(' y ')} durante ${f.time / 60} min`;
+}
 export const MAX_FOOD = 2; // comidas distintas a la vez
 
 export const has = (bag: Bag, cost: Bag) => Object.entries(cost).every(([k, n]) => (bag[k as Item] ?? 0) >= n);
@@ -79,8 +85,8 @@ function toolRecipe(p: Hands, i: number): Recipe {
 export function recipes(at: Station, p: Hands): Recipe[] {
   if (at === 'mano') return TOOLS.flatMap((_, i) => (p.tools[i] ? [] : [toolRecipe(p, i)]));
   if (at === 'hoguera') return [
-    { id: 'asado', name: 'Carne asada', note: '+30 de vida y +10 de energía durante 10 min', icon: 'asado', cost: { carne: 1 } },
-    { id: 'guiso', name: 'Guiso', note: '+35 de vida y +40 de energía durante 15 min', icon: 'guiso', cost: { carne: 2, higo: 2 } },
+    ...([['asado', { carne: 1 }], ['guiso', { carne: 2, higo: 2 }], ['brocheta', { carne: 2, madera: 1, fibra: 1 }], ['vino', { higo: 4 }]] as [Item, Bag][])
+      .map(([k, cost]) => ({ id: k, name: ITEMS[k], note: foodNote(k), icon: k, cost })),
   ];
   return TOOLS.map((_, i) => toolRecipe(p, i));
 }

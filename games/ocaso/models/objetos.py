@@ -117,6 +117,23 @@ for k in range(11):
     m.bloque((r * np.cos(a), r * np.sin(a), 0.178), (0.034, 0.028, 0.022), [rgb("#7a3a1c"), rgb("#e0892e"), rgb("#7f9a45")][k % 3], forma=0.6, n=8, m=12, brillo=0.3)
 m.objeto("item_guiso", ao=0.4, alcance=0.12, lejos=0)
 
+m = Figura()  # brocheta: carne e higos en un palo
+m.tubo([(-0.34, 0, 0.13), (0.34, 0, 0.17)], [0.016, 0.012], rgb("#a98660"), seg=10)
+for k, x in enumerate((-0.17, -0.06, 0.05, 0.16)):
+    if k % 2:
+        m.esfera((x, 0, 0.15 + 0.06 * x), 0.062, mezcla(rgb("#4a2350")[None], rgb("#8a4a78")[None], [0.4])[0], n=16, m=22, brillo=0.45)
+    else:
+        m.esfera((x, 0, 0.15 + 0.06 * x), (0.062, 0.1, 0.085), lambda D: mezcla(lleno(rgb("#5e2a14"), D), lleno(rgb("#c0702e"), D), suave(-0.3, 0.3, np.sin(D[..., 1] * 12))), n=20, m=26, brillo=0.45)
+m.objeto("item_brocheta", ao=0.4, alcance=0.12, lejos=0)
+
+m = Figura()  # jarra de vino
+barro = lambda t, a, P: mezcla(mezcla(lleno(rgb("#a8522c"), P), lleno(rgb("#cf7f4c"), P), suave(-0.3, 0.3, ruido(P * [1, 1, 5], 6, 2))), lleno(rgb("#2c1a16"), P), suave(0.012, 0.004, np.abs(P[..., 2] - 0.27)))
+m.torno([(0.4, 0.045, 0.045), (0.49, 0.06, 0.06), (0.515, 0.095, 0.095), (0.49, 0.098, 0.098), (0.42, 0.06, 0.06), (0.35, 0.09, 0.09), (0.24, 0.165, 0.165), (0.12, 0.13, 0.13), (0.03, 0.075, 0.075), (0.0, 0.09, 0.09)], barro, seg=36, anillos=34)
+m.esfera((0, 0, 0.465), (0.058, 0.058, 0.01), rgb("#5a1230"), n=8, m=24, brillo=0.7)
+for s in (-1, 1):
+    m.tubo([(0, s * (0.07 + 0.125 * np.sin(q) + 0.035 * q / np.pi), 0.36 + 0.095 * np.cos(q)) for q in np.linspace(0, np.pi, 13)], 0.018, rgb("#b8683a"), seg=10)
+m.objeto("item_vino", ao=0.4, alcance=0.12, lejos=0)
+
 m = Figura()  # saco del caído
 def tela(D):
     return mezcla(lleno(rgb("#8f7145"), D), lleno(rgb("#d0ae78"), D), suave(-0.35, 0.35, ruido(D, 2.4, 3) + 0.2 * D[..., 2]))
