@@ -2,11 +2,11 @@ import { TOP_LEVEL, cleanTalents, levelOf } from '../src/talentos.ts';
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import {
-  AID, ATTACK, DODGE, GATHER, GUARD, KINDS, MAX_HP, WEAPONS, maxSt, statsFor, RESPAWN, SPECIAL, STEP, act, addPlayer, angleTo, gatherTime, hurtEnemy, hurtPlayer, canSleep, damaged, maxHp, newWorld, reachable, ruined, waveOf, spawnEnemy, step,
+  AID, ATTACK, DODGE, GATHER, GUARD, KINDS, MAX_HP, WEAPONS, maxSt, statsFor, RESPAWN, SPECIAL, STEP, act, addPlayer, angleTo, gatherTime, hurtEnemy, hurtPlayer, canSleep, damaged, maxHp, newWorld, promote, reachable, ruined, waveOf, spawnEnemy, step,
   type Cmd, type World,
 } from '../src/sim.ts';
 import { GEAR, SLOTS, bare as naked, make, wield } from '../src/equipo.ts';
-import { PIECES, PIECE_LIST } from '../src/items.ts';
+import { GEM_LIST, PIECES, PIECE_LIST } from '../src/items.ts';
 import { Land, NODES, dist, keyAt, spot } from '../src/land.ts';
 import { DAWN, DAY, DUSK, NIGHT, dark, raidOn } from '../src/noche.ts';
 import { packSave, readSave } from '../src/save.ts';
@@ -119,6 +119,17 @@ test('rodar justo antes o durante el golpe lo esquiva entero', () => {
     run(w, 0.8, { x: 1, a: 0, b: DODGE });
     assert.equal(p.hp, MAX_HP, `${k} ${early}`);
   }
+});
+
+test('un capitán aguanta más, pega más y siempre suelta una gema', () => {
+  const w = arena(), p = w.players[0], e = spawnEnemy(w, 'lobo', { x: 0, z: 1.4 });
+  promote(e);
+  assert.ok(e.hp > KINDS.lobo.hp * 2);
+  Object.assign(e, { a: Math.PI, act: 'atk', mad: true });
+  step(w, new Map());
+  assert.ok(MAX_HP - p.hp > KINDS.lobo.dmg);
+  hurtEnemy(w, e, { dmg: 999, push: 0 }, 0, p);
+  assert.ok(w.drops.some((d) => GEM_LIST.includes(d.k as any)));
 });
 
 test('cada pulsación es un golpe, tres son el combo, y el especial de la lanza avanza poco', () => {

@@ -128,6 +128,8 @@ export type Enemy = Vec & {
   burn: number; sear: number; by: number; cold: number;
   /** Vida con la que empezó, ataque elegido entre los de `moves`, y si ya se ha enfurecido. */
   top: number; mv: number; rage: boolean;
+  /** Más grande y duro, y siempre suelta una gema. */
+  elite: boolean;
 };
 export type Shot = Vec & { id: number; a: number; v: number; own: number; dmg: number; push: number; heavy: boolean; life: number; /** Radio en que estalla un orbe. */ orb?: number; set?: (Gem | null)[] };
 export type Ev = {
@@ -467,7 +469,7 @@ export function hurtEnemy(w: World, e: Enemy, hit: { dmg: number; push: number; 
   e.hp -= dmg;
   anger(w, e);
   emit(w, shielded ? 'block' : 'hit', e, dmg, e.k, p?.id);
-  const push = hit.push * (boss ? 0.06 : e.k === 'legionario' || e.k === 'jabali' ? 0.5 : 1) * (shielded ? 0.3 : 1);
+  const push = hit.push * (boss ? 0.06 : e.k === 'legionario' || e.k === 'jabali' || e.elite ? 0.5 : 1) * (shielded ? 0.3 : 1);
   e.vx += Math.sin(a) * push;
   e.vz += Math.cos(a) * push;
   if (e.hp <= 0) {
@@ -480,7 +482,7 @@ export function hurtEnemy(w: World, e: Enemy, hit: { dmg: number; push: number; 
       emit(w, 'roar', e);
       for (let i = 0; i <= w.players.length; i++) spawnEnemy(w, 'lobo', freeSpot(w, e, 5, 8) ?? e, e.site).mad = true;
     }
-  } else if (!shielded && (hit.heavy || e.k !== 'legionario')) {
+  } else if (!shielded && (hit.heavy || (e.k !== 'legionario' && !e.elite))) {
     e.act = 'stun';
     e.t = hit.heavy ? -0.1 : -0.06; // hasta 0 se queda clavado: es la micropausa del impacto
   }
@@ -500,7 +502,7 @@ function gain(w: World, who: Player[], xp: number) {
 const XP: Record<Kind, number> = { ciervo: 4, jabali: 16, lobo: 8, satiro: 11, legionario: 20, arpia: 12, minotauro: 220 };
 function slain(w: World, e: Enemy, a: number, p?: Player) {
   emit(w, 'die', e, a, e.k, p?.id);
-  gain(w, w.players.filter((o) => dist(o, e) < 30), XP[e.k]); // todo el grupo que esté cerca
+  gain(w, w.players.filter((o) => dist(o, e) < 30), XP[e.k] * (e.elite ? ELITE.xp : 1)); // todo el grupo que esté cerca
   if (p) {
     p.kills++;
     if (p.act !== 'down' && p.tal.includes('sed')) { p.hp = Math.min(maxHp(p), p.hp + 8); p.st = Math.min(maxSt(p), p.st + 15); }
@@ -515,7 +517,7 @@ function slain(w: World, e: Enemy, a: number, p?: Player) {
     change(w, ['m']);
     emit(w, 'won', e);
   }
-  if (rand(w) < GEM_LUCK[e.k] * (1 + (p ? statsFor(p).luck : 0))) drop(w, e, pickGem(w), 1);
+  if (e.elite || rand(w) < GEM_LUCK[e.k] * (1 + (p ? statsFor(p).luck : 0))) drop(w, e, pickGem(w), 1);
   if (e.k === 'legionario' && rand(w) < 0.1) dropGear(w, e, 'hierro', 1);
 }
 const GEM_LUCK: Record<Kind, number> = { ciervo: 0, jabali: 0.05, lobo: 0.02, satiro: 0.04, legionario: 0.07, arpia: 0.05, minotauro: 0 };
@@ -667,7 +669,7 @@ function stepEnemy(w: World, e: Enemy) {
       if (e.k === 'satiro') {
         w.shots.push({
           id: w.nextId++, x: e.x + Math.sin(e.a) * 0.7, z: e.z + Math.cos(e.a) * 0.7, a: e.a, v: SHOT_SPEED,
-          own: -1, dmg: K.dmg, push: 0, heavy: e.raid, life: 1.4, // `heavy`: rompe piezas
+          own: -1, dmg: K.dmg * (e.elite ? ELITE.dmg : 1), push: 0, heavy: e.raid, life: 1.4, // `heavy`: rompe piezas
         });
       }
     }
@@ -684,7 +686,7 @@ function stepEnemy(w: World, e: Enemy) {
       for (const p of w.players) {
         if (dist(p, e) > M.range + PLAYER_R || Math.abs(angleDiff(angleTo(e, p), e.a)) > M.arc / 2 + 0.2 || apart(p) || e.miss?.includes(p.id)) continue;
         if (p.act === 'roll' && p.t < ROLL.safe) (e.miss ??= []).push(p.id);
-        else if (hurtPlayer(w, p, M.dmg, angleTo(e, p), e)) hit = true;
+        else if (hurtPlayer(w, p, Math.round(M.dmg * (e.elite ? ELITE.dmg : 1)), angleTo(e, p), e)) hit = true;
       }
       if (hit) e.hit = true;
     }
@@ -766,10 +768,15 @@ function stepEnemy(w: World, e: Enemy) {
   }
 }
 
+const ELITE = { hp: 2.4, dmg: 1.35, xp: 3 };
+export function promote(e: Enemy) {
+  e.elite = true;
+  e.hp = e.top = Math.round(e.top * ELITE.hp);
+}
 export function spawnEnemy(w: World, k: Kind, at: Vec, site = -1): Enemy {
   const e: Enemy = {
     id: w.nextId++, k, x: at.x, z: at.z, a: rand(w) * TAU, hp: KINDS[k].hp, act: 'move', t: rand(w) * 3,
-    hit: false, side: rand(w) < 0.5 ? -1 : 1, vx: 0, vz: 0, mad: false, home: { x: at.x, z: at.z }, site, raid: false, prey: '', burn: 0, sear: 0, by: -1, cold: 0, top: KINDS[k].hp, mv: 0, rage: false,
+    hit: false, side: rand(w) < 0.5 ? -1 : 1, vx: 0, vz: 0, mad: false, home: { x: at.x, z: at.z }, site, raid: false, prey: '', burn: 0, sear: 0, by: -1, cold: 0, top: KINDS[k].hp, mv: 0, rage: false, elite: false,
   };
   w.enemies.push(e);
   return e;
@@ -842,7 +849,11 @@ function siege(w: World) {
     w.raid = null;
   } else if (r.wave < WAVES && ((r.t -= 0.5) <= 0 || (r.wave > 0 && !foes.length))) {
     const from = { x: r.x + Math.sin(r.a) * 27, z: r.z + Math.cos(r.a) * 27 }, kinds = waveOf(day + 3 * w.land.beaten, ++r.wave, w.players.length);
-    for (const k of kinds) { const e = spawnEnemy(w, k, freeSpot(w, from, 0, 5) ?? from); e.raid = e.mad = true; }
+    kinds.forEach((k, i) => {
+      const e = spawnEnemy(w, k, freeSpot(w, from, 0, 5) ?? from);
+      e.raid = e.mad = true;
+      if (!i && r.wave === WAVES && day + 3 * w.land.beaten > 4) promote(e); // al frente de la última, uno grande
+    });
     r.t = 32;
     r.left = kinds.length;
     emit(w, 'wave', from, r.wave);
@@ -894,7 +905,11 @@ function populate(w: World) {
       w.clear.delete(i);
       w.guards.add(i);
       if (i === land.lair) { const e = spawnEnemy(w, 'minotauro', freeSpot(w, site, 0, 2) ?? site, i); e.hp = e.top = Math.round(e.top * (0.4 + 0.6 * w.players.length)); }
-      else for (const k of guardsOf(site.ring, w.players.length)) spawnEnemy(w, k, freeSpot(w, site, 1.5, site.r - 1) ?? site, i);
+      else {
+        const all = guardsOf(site.ring, w.players.length).map((k) => spawnEnemy(w, k, freeSpot(w, site, 1.5, site.r - 1) ?? site, i));
+        // Con los días, y tras el Minotauro, las ruinas tienen un capitán; las lejanas, antes.
+        if (dayOf(w.time) + 3 * land.beaten > (site.ring > 1 ? 3 : 5)) promote(all[0]);
+      }
     }
   });
   if (dayOf(w.time) > dayOf(w.time - 0.51) && dayOf(w.time) % REFILL === 1) { // cada pocos días hay motivo para volver a las ruinas

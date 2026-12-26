@@ -13,7 +13,7 @@ import { lifeMaterial, veil, wind } from './material.ts';
 import { readSave, type Save } from './save.ts';
 import { QUALITY, createStage, type Quality } from './scene.ts';
 import { ambience, play as sound, setSound, wake, type Sound } from './sound.ts';
-import { AID, angleDiff, angleTo, type Vec, KINDS, STEP, addPlayer, canSleep, damaged, gatherTime, hurtPlayer, maxHp, moveOf, newWorld, nodeAt, reachable, spawnEnemy, type Act, type Cmd, type Enemy, type Ev, type Kind } from './sim.ts';
+import { AID, angleDiff, angleTo, type Vec, KINDS, STEP, addPlayer, canSleep, damaged, gatherTime, hurtPlayer, maxHp, moveOf, newWorld, nodeAt, reachable, promote, spawnEnemy, type Act, type Cmd, type Enemy, type Ev, type Kind } from './sim.ts';
 import { createTerrain } from './terrain.ts';
 import { createUi, heading8, type Prompt } from './ui.ts';
 import { DAY, dark, dayOf, raidOn } from './noche.ts';
@@ -466,13 +466,13 @@ function life(e: Enemy, dt: number) {
   if (e.hp >= e.top || e.hp <= 0 || e.k === 'minotauro' || dt <= 0) { if (dt > 0 && el) { el.remove(); lives.delete(e.id); } return; }
   if (!el) {
     el = document.createElement('span');
-    el.className = 'life';
+    el.className = e.elite ? 'life elite' : 'life';
     el.append(document.createElement('i'));
     labels.append(el);
     lives.set(e.id, el);
   }
   (el.firstChild as HTMLElement).style.transform = `scaleX(${(e.hp / e.top).toFixed(3)})`;
-  fx.project(el, e.x, TALL[e.k], e.z);
+  fx.project(el, e.x, TALL[e.k] * (e.elite ? 1.24 : 1), e.z);
 }
 function clearActors() {
   for (const a of [...actors.values(), ...foes.values()]) release(a);
@@ -808,7 +808,7 @@ function draw(dt: number) {
   for (const e of enemies) {
     let a = foes.get(e.id);
     if (!a) {
-      a = Object.assign(createEnemy(e.k), { k: e.k, x: e.x, z: e.z });
+      a = Object.assign(createEnemy(e.k, e.elite), { k: e.k, x: e.x, z: e.z });
       stage.scene.add(a.root);
       foes.set(e.id, a);
     }
@@ -1023,7 +1023,7 @@ if (testing) {
       zoom: (distance = 28) => { far = distance; snapCamera = true; },
       /** Quita los enemigos y no deja que vengan más, para probar sin sobresaltos. */
       calm: () => { Object.assign(host().world, { enemies: [], wild: 1e9 }); },
-      spawn: (k: Kind, x: number, z: number) => { spawnEnemy(host().world, k, { x, z }).mad = true; },
+      spawn: (k: Kind, x: number, z: number, elite = false) => { const e = spawnEnemy(host().world, k, { x, z }); e.mad = true; if (elite) promote(e); },
       /** Cambia al último enemigo aparecido, para preparar una escena. */
       foe: (o: object) => { Object.assign(host().world.enemies.at(-1)!, o); },
       give: (bag: Record<string, number>, id = 0) => { const p = host().world.players.find((o) => o.id === id)!; p.bag = { ...p.bag, ...bag } as typeof p.bag; },

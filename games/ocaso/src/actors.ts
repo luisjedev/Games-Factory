@@ -195,13 +195,14 @@ export function createPlayer(id: number): Actor {
   return a;
 }
 
-export function createEnemy(k: Kind): Actor {
+export function createEnemy(k: Kind, elite = false): Actor {
   const a = shell(k, '#ffffff', ghosts[COLORS.length]);
   if (k === 'legionario') { a.held.right = item('espada', a); a.held.left = item('escudo', a); }
   if (k === 'satiro') a.held.right = item('jabalina', a);
   a.root.traverse((o) => { if (o instanceof THREE.SkinnedMesh && o.name.endsWith('_ojos')) { o.material = eyeGlow; o.castShadow = false; } });
   if (k === 'minotauro') { a.held.right = item('labrys', a); a.rig.reach = -0.26; }
-  const size = { legionario: 1.12, minotauro: 1.85, arpia: 1.08, ciervo: 1, jabali: 1.12, lobo: 1, satiro: 1 }[k];
+  const size = { legionario: 1.12, minotauro: 1.85, arpia: 1.08, ciervo: 1, jabali: 1.12, lobo: 1, satiro: 1 }[k] * (elite ? 1.24 : 1);
+  if (elite) (a.mat as ReturnType<typeof lifeMaterial>).emissive.set('#ffb52e').multiplyScalar(0.85);
   a.root.scale.setScalar(size);
   a.warns = telegraphs[k].map((shape, i) => {
     const m = new THREE.Mesh(shape, telegraphMat(MARKS[k][i]));

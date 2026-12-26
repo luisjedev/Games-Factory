@@ -7,7 +7,7 @@ import {
   type Act, type Cmd, type Drop, type Enemy, type Ev, type Kind, type Player, type Raid, type SavedPlayer, type Shot, type World,
 } from './sim.ts';
 
-export const VERSION = 21; // súbelo al cambiar el protocolo o las reglas
+export const VERSION = 22; // súbelo al cambiar el protocolo o las reglas
 const SNAP_EVERY = 3; // pasos entre fotos: 20 por segundo
 const DELAY = 6; // pasos de retraso con los que el invitado ve a los demás, para interpolar
 const SILENCE = 8; // segundos sin noticias para dar por perdido a alguien
@@ -156,7 +156,7 @@ export class HostSession implements Session {
     if (w.tick % SNAP_EVERY === 0) {
       const base = {
         t: 's', k: w.tick, v: w.events, h: r2(w.time), r: w.raid,
-        e: w.enemies.map((e) => [e.id, e.k, r2(e.x), r2(e.z), r2(e.a), e.hp, e.act, r2(e.t), (e.burn > 0 ? 1 : 0) + (e.cold > 0 ? 2 : 0) + (e.mad ? 4 : 0) + (e.rage ? 8 : 0), e.mv, e.top]),
+        e: w.enemies.map((e) => [e.id, e.k, r2(e.x), r2(e.z), r2(e.a), e.hp, e.act, r2(e.t), (e.burn > 0 ? 1 : 0) + (e.cold > 0 ? 2 : 0) + (e.mad ? 4 : 0) + (e.rage ? 8 : 0) + (e.elite ? 16 : 0), e.mv, e.top]),
         s: w.shots.map((s) => [s.id, r2(s.x), r2(s.z), r2(s.a), s.own, s.heavy, s.orb ?? 0]),
       };
       for (const g of this.guests) {
@@ -263,7 +263,7 @@ export class GuestSession implements Session {
     const snap: Snap = {
       ...msg,
       e: msg.e.map(([id, k, x, z, a, hp, act, t, f, mv, top]: [number, Kind, number, number, number, number, Enemy['act'], number, number, number, number]) =>
-        ({ id, k, x, z, a, hp, act, t, hit: false, side: 1, vx: 0, vz: 0, mad: (f & 4) > 0, rage: (f & 8) > 0, mv, top, home: { x, z }, site: -1, raid: false, prey: '', burn: f & 1, sear: 0, by: -1, cold: f & 2 })),
+        ({ id, k, x, z, a, hp, act, t, hit: false, side: 1, vx: 0, vz: 0, mad: (f & 4) > 0, rage: (f & 8) > 0, elite: (f & 16) > 0, mv, top, home: { x, z }, site: -1, raid: false, prey: '', burn: f & 1, sear: 0, by: -1, cold: f & 2 })),
       s: msg.s.map(([id, x, z, a, own, heavy, orb]: [number, number, number, number, number, boolean, number]) =>
         ({ id, x, z, a, own, heavy, orb, v: 0, dmg: 0, push: 0, life: 1 })),
       d: msg.d.map(([id, x, z, k, name]: [number, number, number, Drop['k'], string]) => ({ id, x, z, k, name, n: 1, t: 1, v: 0 })),
