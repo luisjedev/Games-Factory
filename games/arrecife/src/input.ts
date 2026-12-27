@@ -76,11 +76,11 @@ export function createInput(canvas: HTMLCanvasElement, pedals: Iterable<HTMLElem
       input.throttle += KEYS[code].throttle ?? 0;
     }
     for (const value of pressed.values()) input.throttle += value;
-    // Stick izquierdo o cruceta para dirigir; RT acelera, LT frena y da marcha atrás.
+    // Stick izquierdo o cruceta para dirigir; A o RT aceleran, LT frena y da marcha atrás.
     for (const { axes, buttons } of gamepads()) {
       input.turn += stick(axes[0]) + Number(buttons[15].pressed) - Number(buttons[14].pressed);
       input.pitch += -stick(axes[1]) + Number(buttons[12].pressed) - Number(buttons[13].pressed);
-      input.throttle += buttons[7].value - buttons[6].value;
+      input.throttle += Math.max(buttons[7].value, Number(buttons[0].pressed)) - buttons[6].value;
     }
     return input;
   };
